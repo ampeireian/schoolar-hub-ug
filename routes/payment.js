@@ -362,3 +362,4 @@ router.post('/nardo-webhook', async function (req, res, next) {
 /* POST /api/payments/status (auth; owner/admin of the payment only)   */
 /* Never trusts client-supplied userId/amount.                         */
 /* ------------------------------------------------------------------ */
+module.exports = router;
