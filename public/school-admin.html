@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="School admin portal — manage your school profile, approve accounts, add users, link parents to students by email and reset passwords on Schoolar Hub UG.">
+  <meta name="theme-color" content="#2d5a27">
+  <title>School admin portal · Schoolar Hub UG</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="school-admin" class="portal-body">
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+
+  <div class="portal-shell">
+    <aside class="portal-sidebar" id="portalSidebar" aria-label="School admin portal navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="school-admin.html" aria-label="Schoolar Hub UG school admin portal">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub</span>
+            <span class="brand-sub">School admin</span>
+          </span>
+        </a>
+        <button type="button" class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close navigation">×</button>
+      </div>
+
+      <div class="side-profile">
+        <span class="avatar lg gold js-user-avatar" aria-hidden="true">?</span>
+        <div class="side-profile-copy">
+          <strong class="js-user-name">School admin</strong>
+          <span class="js-user-role">School admin</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Dashboard sections">
+        <span class="side-nav-label">Menu</span>
+        <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">◈</span>Overview</a>
+        <a class="side-link" href="#users"><span class="side-ico" aria-hidden="true">◉</span>School users</a>
+        <a class="side-link" href="#pending"><span class="side-ico" aria-hidden="true">◔</span>Pending approvals</a>
+        <a class="side-link" href="#profile"><span class="side-ico" aria-hidden="true">▤</span>School profile</a>
+      </nav>
+
+      <div class="side-foot">
+        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Blue</span>
+        </button>
+        <button type="button" class="btn outline sm js-logout">Log out</button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <div class="portal-main">
+      <header class="portal-topbar">
+        <div class="portal-topbar-left">
+          <button type="button" class="icon-btn js-sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-controls="portalSidebar" aria-expanded="false">☰</button>
+          <div>
+            <div class="topbar-page-title">School administration</div>
+            <p class="topbar-page-sub js-school-name">Your school</p>
+          </div>
+        </div>
+        <div class="portal-topbar-right">
+          <span class="chip topbar-code">School code <strong class="js-school-code">—</strong></span>
+          <span class="avatar gold js-user-avatar" aria-hidden="true">?</span>
+        </div>
+      </header>
+
+      <main class="portal-content" id="mainContent">
+        <section class="dash-hero gold" id="overview" aria-labelledby="saGreeting">
+          <div>
+            <span class="eyebrow">School administration</span>
+            <h1 id="saGreeting">Welcome, Administrator.</h1>
+            <p id="saHeroMeta">Your school · School administration</p>
+          </div>
+          <div class="row hero-chips">
+            <span class="chip">Manage your school roster</span>
+            <span class="chip">Link parents by registered email</span>
+            <span class="chip">Approve new accounts</span>
+          </div>
+        </section>
+
+        <section class="stats-grid" id="saStatsGrid" aria-label="School roster summary">
+          <div class="stat purple">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Students</div>
+            <div class="stat-value" id="saStatStudents">0</div>
+            <div class="stat-meta">Student accounts in your school</div>
+          </div>
+          <div class="stat blue">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Teachers</div>
+            <div class="stat-value" id="saStatTeachers">0</div>
+            <div class="stat-meta">Teacher accounts in your school</div>
+          </div>
+          <div class="stat green">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Parents</div>
+            <div class="stat-value" id="saStatParents">0</div>
+            <div class="stat-meta">Parents who can top up and approve</div>
+          </div>
+          <div class="stat gold">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Pending accounts</div>
+            <div class="stat-value" id="saStatPending">0</div>
+            <div class="stat-meta">Waiting for your approval</div>
+          </div>
+        </section>
+
+        <div class="dash-widgets">
+          <section class="card widget-card" aria-labelledby="saDonutTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="saDonutTitle">Roster mix</h2>
+                <p>Accounts at your school by role.</p>
+              </div>
+            </div>
+            <div class="donut-layout">
+              <div class="donut-ring" id="dashDonutRing" role="img" aria-label="Roster mix by role">
+                <div class="donut-hole">
+                  <strong class="money" id="dashDonutValue">0</strong>
+                  <span id="dashDonutLabel">Accounts</span>
+                </div>
+              </div>
+              <div class="donut-legend" id="dashDonutLegend"></div>
+            </div>
+          </section>
+
+          <section class="card widget-card" aria-labelledby="saCalTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="saCalTitle">Roster calendar</h2>
+                <p id="dashCalendarMeta">Account registration dates this month.</p>
+              </div>
+            </div>
+            <div class="calendar" id="dashCalendar" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <div class="section layout-main">
+          <div class="stack">
+            <section class="card flush" id="users" aria-labelledby="saUsersTitle">
+              <div class="card-body-pad" style="padding-bottom: 0;">
+                <div class="card-head" style="margin-bottom: 16px;">
+                  <div>
+                    <h2 id="saUsersTitle">School users</h2>
+                    <p>Search and manage every student, parent and teacher at your school.</p>
+                  </div>
+                  <button type="button" class="btn" id="addUserBtn">+ Add user</button>
+                </div>
+                <div class="toolbar">
+                  <label class="sr-only" for="saSearch">Search users</label>
+                  <input id="saSearch" class="input" type="search" placeholder="Search by name, email, class or phone…" autocomplete="off">
+                  <label class="sr-only" for="saRoleFilter">Filter by role</label>
+                  <select id="saRoleFilter" class="select">
+                    <option value="">All roles</option>
+                    <option value="STUDENT">Students</option>
+                    <option value="PARENT">Parents</option>
+                    <option value="TEACHER">Teachers</option>
+                    <option value="SCHOOL_ADMIN">School admins</option>
+                  </select>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <caption class="sr-only">Users at your school</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">User</th>
+                      <th scope="col">Role</th>
+                      <th scope="col">Details</th>
+                      <th scope="col">Phone</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="saUsersBody">
+                    <tr><td colspan="6"><div class="empty">Loading school users…</div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="card warm" id="profile" aria-labelledby="profileTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="profileTitle">School profile</h2>
+                  <p>Your school's registration details on Schoolar Hub UG.</p>
+                </div>
+                <span class="badge green" id="profileStatusBadge">Approved</span>
+              </div>
+              <div class="profile-facts">
+                <div class="profile-fact"><span>School name</span><strong id="profileName">—</strong></div>
+                <div class="profile-fact"><span>School code</span><strong id="profileCode" class="num">—</strong></div>
+                <div class="profile-fact"><span>Owner</span><strong id="profileOwner">—</strong></div>
+                <div class="profile-fact"><span>Owner email</span><strong id="profileEmail">—</strong></div>
+                <div class="profile-fact"><span>Status</span><strong id="profileStatus">—</strong></div>
+              </div>
+              <div class="alert info mt-4">
+                Students log in with the school code shown here. Share it with parents and teachers when they sign in to this school.
+              </div>
+            </section>
+
+            <section class="card" id="pending" aria-labelledby="pendingTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="pendingTitle">Pending approvals</h2>
+                  <p>New accounts that need your approval before they can sign in.</p>
+                </div>
+              </div>
+              <div id="pendingList" aria-live="polite">
+                <div class="empty">Loading pending accounts…</div>
+              </div>
+            </section>
+
+            <section class="card accent-tint" aria-labelledby="saGuideTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="saGuideTitle">Admin quick guide</h2>
+                </div>
+              </div>
+              <ul class="payout-list">
+                <li><span class="tier-chip">Add</span><span>Create students, parents and teachers with a secure password chosen by you or a generated temporary one.</span></li>
+                <li><span class="tier-chip green">Link</span><span>Link each student to one parent using the parent's registered email on the platform.</span></li>
+                <li><span class="tier-chip gold">Reset</span><span>Reset a forgotten password from the actions column, then share it privately.</span></li>
+              </ul>
+            </section>
+          </div>
+        </div>
+
+        <p class="footer-note">Schoolar Hub UG · School admin portal. You can only manage users within your own school.</p>
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

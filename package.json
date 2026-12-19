@@ -1,0 +1,29 @@
+{
+  "name": "schoolar-hub-ug",
+  "version": "1.0.0",
+  "description": "Schoolar Hub UG - academic staking and micro-savings platform for Ugandan schools (Express + Supabase + MTN MoMo demo mode).",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "smoke": "node smoke-test.js",
+    "render": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "body-parser": "^1.20.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0"
+  },
+  "optionalDependencies": {
+    "morgan": "^1.10.0",
+    "winston": "^3.15.0"
+  }
+}

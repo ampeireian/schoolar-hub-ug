@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Schoolar Hub UG — academic staking and micro-savings for Ugandan schools. Sign in to the student, parent, teacher, school admin or super admin portal.">
+  <meta name="theme-color" content="#2d5a27">
+  <title>Sign in · Schoolar Hub UG</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="login">
+  <a class="skip-link" href="#loginForm">Skip to sign-in form</a>
+
+  <div class="auth-shell">
+    <!-- Brand / hero panel -->
+    <aside class="auth-brand" aria-label="About Schoolar Hub UG">
+      <div class="auth-hero-image" role="img" aria-label="Students learning together in a Ugandan classroom"></div>
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-text">
+          <span class="brand-name">Schoolar Hub UG</span>
+          <span class="brand-sub">Learn · Stake · Save</span>
+        </span>
+      </a>
+
+      <div class="auth-hero">
+        <span class="auth-kicker"><span class="spark" aria-hidden="true"></span>Academic staking for Ugandan schools</span>
+        <h1>Study smart.<em>Stake on your knowledge.</em></h1>
+        <p class="auth-lead">Every quiz is a chance to grow. Stake a small amount from your play wallet, answer teacher-timed questions, and watch your effort turn into savings for school.</p>
+
+        <ul class="auth-points">
+          <li class="auth-point">
+            <span class="tick" aria-hidden="true">✓</span>
+            <div><strong>Teacher-set timing</strong><span>Teachers choose how long each question gets — more time for complex calculations.</span></div>
+          </li>
+          <li class="auth-point">
+            <span class="tick" aria-hidden="true">✓</span>
+            <div><strong>Rewards for effort</strong><span>Score 30%+ to earn up to 4× your stake on winning tiers, with a 10% developer fee on profit.</span></div>
+          </li>
+          <li class="auth-point">
+            <span class="tick" aria-hidden="true">✓</span>
+            <div><strong>Weak attempts build savings</strong><span>Below 30%, 90% of the stake moves into protected savings and 10% is the developer fee.</span></div>
+          </li>
+        </ul>
+
+        <blockquote class="auth-quote">
+          “Small stakes, real revision, and savings that stay in school.”
+          <strong>Built for students, parents, teachers &amp; school admins</strong>
+        </blockquote>
+      </div>
+
+      <footer class="auth-brand-foot">
+        <span>© <span id="loginYear">2026</span> Schoolar Hub UG</span>
+        <span>MTN MoMo-ready · Secure signed sessions</span>
+      </footer>
+    </aside>
+
+    <!-- Sign-in panel -->
+    <main class="auth-panel">
+      <div class="auth-topline">
+        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Blue</span>
+        </button>
+      </div>
+
+      <div class="auth-card">
+        <div class="auth-card-head">
+          <div class="auth-mobile-brand">
+            <span class="brand">
+              <span class="brand-mark" aria-hidden="true">S</span>
+              <span class="brand-text">
+                <span class="brand-name">Schoolar Hub UG</span>
+                <span class="brand-sub">Learn · Stake · Save</span>
+              </span>
+            </span>
+          </div>
+          <span class="eyebrow">Welcome back</span>
+          <h2 class="auth-title">Sign in to your portal</h2>
+          <p class="auth-sub">Choose your role, enter your email and password, then continue to your dashboard.</p>
+        </div>
+
+        <div id="loginAlert" class="alert" role="alert" hidden></div>
+
+        <form id="loginForm" class="auth-form" novalidate>
+          <div class="field">
+            <span class="field-label" id="roleLabel">I am signing in as</span>
+            <div class="seg" role="group" aria-labelledby="roleLabel">
+              <button type="button" class="seg-btn role-option active" data-role="STUDENT" aria-pressed="true">Student</button>
+              <button type="button" class="seg-btn role-option" data-role="PARENT" aria-pressed="false">Parent</button>
+              <button type="button" class="seg-btn role-option" data-role="TEACHER" aria-pressed="false">Teacher</button>
+              <button type="button" class="seg-btn role-option" data-role="SCHOOL_ADMIN" aria-pressed="false">School admin</button>
+              <button type="button" class="seg-btn role-option" data-role="ADMIN" aria-pressed="false">Super admin</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="loginEmail">Email address</label>
+            <input id="loginEmail" class="input" type="email" name="email" autocomplete="username" placeholder="you@school.ac.ug" required>
+          </div>
+
+          <div class="field">
+            <div class="field-label-row">
+              <label for="loginPassword">Password</label>
+              <a href="#" id="forgotLink" class="forgot-link">Forgot password?</a>
+            </div>
+            <div class="input-wrap">
+              <input id="loginPassword" class="input" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
+              <button type="button" class="input-addon" id="togglePasswordBtn" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="loginSchoolCode">School code <span class="optional">(optional)</span></label>
+            <input id="loginSchoolCode" class="input" type="text" name="schoolCode" autocomplete="off" placeholder="e.g. your school code" maxlength="20" aria-describedby="schoolCodeHelp">
+            <span class="help" id="schoolCodeHelp">Only needed if your account email is registered at more than one school.</span>
+          </div>
+
+          <button type="submit" class="btn lg block" id="loginSubmit">Sign in</button>
+        </form>
+
+        <p class="auth-footnote">Protected by rate limiting, signed sessions and role-based access. Never share your password with anyone.</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

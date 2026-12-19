@@ -1,0 +1,26 @@
+service:
+  name: schoolar-hub-ug
+  env: node
+  plan: free
+  buildCommand: npm install
+  startCommand: node server.js
+  envVars:
+    PORT: 3000
+    NODE_ENV: production
+    # These must be set in Render dashboard (never commit!)
+    YOOLA_API_KEY: <your-yoola-key>
+    YOOLA_BASE_URL: https://yoolasms.com/api/v1
+    YOOLA_SENDER_ID: YoolaSMS
+    YOOLA_TIMEOUT_MS: 12000
+    YOOLA_SANDBOX: false
+    YOOLA_SIMULATE: false
+    EXPOSE_RESET_CODE: false
+    OTP_TTL_MINUTES: 10
+    OTP_RESEND_COOLDOWN_SECONDS: 60
+    TOKEN_SECRET: <strong-256-bit-hmac-secret>
+    TOKEN_TTL_SECONDS: 43200
+    BOOTSTRAP_ADMIN_EMAIL: <your-admin-email>
+    BOOTSTRAP_ADMIN_PASSWORD: <your-admin-password>
+    CORS_ORIGIN: ''
+    APP_NAME: Schoolar Hub UG
+    SUPPORT_EMAIL: support@schoolarhub.ug

@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Parent portal — follow your children's wallets, approve withdrawal requests, top up and pay out via MTN MoMo and chat with your child on Schoolar Hub UG.">
+  <meta name="theme-color" content="#2d5a27">
+  <title>Parent portal · Schoolar Hub UG</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="parent" class="portal-body">
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+
+  <div class="portal-shell">
+    <aside class="portal-sidebar" id="portalSidebar" aria-label="Parent portal navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="parent.html" aria-label="Schoolar Hub UG parent portal">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub</span>
+            <span class="brand-sub">Parent portal</span>
+          </span>
+        </a>
+        <button type="button" class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close navigation">×</button>
+      </div>
+
+      <div class="side-profile">
+        <span class="avatar lg green js-user-avatar" aria-hidden="true">?</span>
+        <div class="side-profile-copy">
+          <strong class="js-user-name">Parent</strong>
+          <span class="js-user-role">Parent</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Dashboard sections">
+        <span class="side-nav-label">Menu</span>
+        <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">◈</span>Overview</a>
+        <a class="side-link" href="#children"><span class="side-ico" aria-hidden="true">◉</span>Your children</a>
+        <a class="side-link" href="#wallet"><span class="side-ico" aria-hidden="true">▤</span>Child wallet</a>
+        <a class="side-link" href="#transactions"><span class="side-ico" aria-hidden="true">◔</span>Transactions</a>
+        <a class="side-link" href="#requests"><span class="side-ico" aria-hidden="true">⇩</span>Withdrawal requests</a>
+        <a class="side-link" href="#chat"><span class="side-ico" aria-hidden="true">✉</span>Family chat</a>
+      </nav>
+
+      <div class="side-foot">
+        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Blue</span>
+        </button>
+        <button type="button" class="btn outline sm js-logout">Log out</button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <div class="portal-main">
+      <header class="portal-topbar">
+        <div class="portal-topbar-left">
+          <button type="button" class="icon-btn js-sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-controls="portalSidebar" aria-expanded="false">☰</button>
+          <div>
+            <div class="topbar-page-title">Parent dashboard</div>
+            <p class="topbar-page-sub js-school-name">Your school</p>
+          </div>
+        </div>
+        <div class="portal-topbar-right">
+          <span class="chip topbar-code">School code <strong class="js-school-code">—</strong></span>
+          <span class="avatar green js-user-avatar" aria-hidden="true">?</span>
+        </div>
+      </header>
+
+      <main class="portal-content" id="mainContent">
+        <section class="dash-hero forest" id="overview" aria-labelledby="parentGreeting">
+          <div>
+            <span class="eyebrow">Parent dashboard</span>
+            <h1 id="parentGreeting">Welcome, Parent.</h1>
+            <p id="parentHeroMeta">Your school · Parent account</p>
+          </div>
+          <div class="row hero-chips">
+            <span class="chip">Top up with MTN MoMo</span>
+            <span class="chip">Approve withdrawals</span>
+            <span class="chip">Chat with your child</span>
+          </div>
+        </section>
+
+        <section class="stats-grid" aria-label="Family summary">
+          <div class="stat purple">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Linked children</div>
+            <div class="stat-value" id="parentStatChildren">0</div>
+            <div class="stat-meta">Students linked to your parent account</div>
+          </div>
+          <div class="stat gold">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Play balances</div>
+            <div class="stat-value money" id="parentStatPlay">UGX 0</div>
+            <div class="stat-meta">Combined across your children</div>
+          </div>
+          <div class="stat green">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Protected savings</div>
+            <div class="stat-value money" id="parentStatSavings">UGX 0</div>
+            <div class="stat-meta">Saved from weak quiz attempts</div>
+          </div>
+          <div class="stat blue">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Pending approvals</div>
+            <div class="stat-value" id="parentStatPending">0</div>
+            <div class="stat-meta">Withdrawal requests waiting for you</div>
+          </div>
+        </section>
+
+        <div class="dash-widgets">
+          <section class="card widget-card" aria-labelledby="parentDonutTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="parentDonutTitle">Family balance mix</h2>
+                <p>Play and savings across your linked children.</p>
+              </div>
+            </div>
+            <div class="donut-layout">
+              <div class="donut-ring" id="dashDonutRing" role="img" aria-label="Family balance split">
+                <div class="donut-hole">
+                  <strong class="money" id="dashDonutValue">UGX 0</strong>
+                  <span id="dashDonutLabel">Family total</span>
+                </div>
+              </div>
+              <div class="donut-legend" id="dashDonutLegend"></div>
+            </div>
+          </section>
+
+          <section class="card widget-card" aria-labelledby="parentCalTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="parentCalTitle">Family calendar</h2>
+                <p id="dashCalendarMeta">Withdrawal request dates and quiz deadlines this month.</p>
+              </div>
+            </div>
+            <div class="calendar" id="dashCalendar" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <div class="section layout-main">
+          <div class="stack">
+            <section class="card" id="children" aria-labelledby="childrenTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="childrenTitle">Your children</h2>
+                  <p>Select a child to see their wallet, transactions, chat and withdrawal requests.</p>
+                </div>
+              </div>
+              <div id="childrenList" aria-live="polite">
+                <div class="empty">Loading linked children…</div>
+              </div>
+            </section>
+
+            <section class="card" id="wallet" aria-labelledby="childWalletTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="childWalletTitle">Child wallet</h2>
+                  <p id="selectedChildMeta">Select a linked child to see their wallet.</p>
+                </div>
+                <button type="button" class="btn forest" id="depositBtn" disabled>Deposit via MoMo</button>
+              </div>
+              <div class="row mb-4">
+                <span class="avatar lg green" aria-hidden="true" id="selectedChildAvatar">?</span>
+                <div class="grow">
+                  <div class="strong" id="selectedChildName">No child selected</div>
+                  <div class="tiny muted">Linked student</div>
+                </div>
+              </div>
+              <div class="wallet-panel" aria-label="Child wallet balances">
+                <div class="wallet-balance play">
+                  <span>Play balance</span>
+                  <strong class="money" id="childPlay">UGX 0</strong>
+                </div>
+                <div class="wallet-balance savings">
+                  <span>Protected savings</span>
+                  <strong class="money" id="childSavings">UGX 0</strong>
+                </div>
+              </div>
+              <div class="alert info mt-4">
+                Deposits credit your child's play balance after a 10% developer fee. In live mode, MTN MoMo sends a payment prompt to the phone number you enter and credits the wallet once you approve it. When MTN MoMo is not configured, payments settle in simulated mode without moving real money.
+              </div>
+            </section>
+
+            <section class="card flush" id="transactions" aria-labelledby="childTxTitle">
+              <div class="card-body-pad" style="padding-bottom: 0;">
+                <div class="card-head" style="margin-bottom: 16px;">
+                  <div>
+                    <h2 id="childTxTitle">Recent transactions</h2>
+                    <p>Stakes, payouts, deposits, savings redirects and approved withdrawals for the selected child.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <caption class="sr-only">Transactions for the selected child</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col">Type</th>
+                      <th scope="col">Description</th>
+                      <th scope="col" class="num">Amount</th>
+                      <th scope="col" class="num">Balance after</th>
+                    </tr>
+                  </thead>
+                  <tbody id="childTxBody">
+                    <tr><td colspan="5"><div class="empty">Select a child to view transactions.</div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="card" id="requests" aria-labelledby="parentRequestsTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="parentRequestsTitle">Withdrawal requests</h2>
+                  <p>Approve or reject requests from play or savings, then withdraw approved funds via MTN MoMo. A 10% developer fee applies to withdrawals.</p>
+                </div>
+                <button type="button" class="btn outline sm" id="refreshRequestsBtn">Refresh</button>
+              </div>
+              <div id="parentRequests" aria-live="polite">
+                <div class="empty">Loading withdrawal requests…</div>
+              </div>
+            </section>
+
+            <section class="card" id="chat" aria-labelledby="chatTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="chatTitle">Family chat</h2>
+                  <p>Private messages between you and your linked child.</p>
+                </div>
+                <button type="button" class="btn ghost sm" id="chatRefreshBtn">Refresh chat</button>
+              </div>
+              <div class="chat">
+                <div class="chat-thread" id="chatThread" aria-live="polite" aria-label="Chat messages">
+                  <div class="chat-empty">Select a child to start chatting.</div>
+                </div>
+                <form class="chat-form" id="chatForm" novalidate>
+                  <label class="sr-only" for="chatInput">Message</label>
+                  <input id="chatInput" class="input" type="text" maxlength="1000" autocomplete="off" placeholder="Write a message to your child…" disabled>
+                  <button type="submit" class="btn" id="chatSendBtn" disabled>Send</button>
+                </form>
+              </div>
+            </section>
+
+            <section class="card warm" aria-labelledby="parentTipsTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="parentTipsTitle">Supporting your child</h2>
+                </div>
+              </div>
+              <ul class="payout-list">
+                <li><span class="tier-chip green">Top up</span><span>Add MTN MoMo deposits to your child's play balance before quizzes — 10% developer fee applies per deposit.</span></li>
+                <li><span class="tier-chip gold">Review</span><span>Ask what a withdrawal is for before approving. Rejections need a short reason.</span></li>
+                <li><span class="tier-chip">Payout</span><span>Approved withdrawals are paid from the developer MoMo account to your phone, with a 10% developer fee retained.</span></li>
+                <li><span class="tier-chip green">Savings</span><span>Weak attempts below 30% move 90% of the stake into protected savings — the money stays safe.</span></li>
+              </ul>
+            </section>
+          </div>
+        </div>
+
+        <p class="footer-note">Schoolar Hub UG · Parent portal. Only linked parents and children can see family chat.</p>
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

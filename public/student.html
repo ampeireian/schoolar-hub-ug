@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Student portal — stake on teacher-timed quizzes, track payouts, withdraw from play or savings and chat with your linked parent on Schoolar Hub UG.">
+  <meta name="theme-color" content="#2d5a27">
+  <title>Student portal · Schoolar Hub UG</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="student" class="portal-body">
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+
+  <div class="portal-shell">
+    <aside class="portal-sidebar" id="portalSidebar" aria-label="Student portal navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="student.html" aria-label="Schoolar Hub UG student portal">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub</span>
+            <span class="brand-sub">Student portal</span>
+          </span>
+        </a>
+        <button type="button" class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close navigation">×</button>
+      </div>
+
+      <div class="side-profile">
+        <span class="avatar lg js-user-avatar" aria-hidden="true">?</span>
+        <div class="side-profile-copy">
+          <strong class="js-user-name">Student</strong>
+          <span class="js-user-role">Student</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Dashboard sections">
+        <span class="side-nav-label">Menu</span>
+        <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">◈</span>Overview</a>
+        <a class="side-link" href="#quizzes"><span class="side-ico" aria-hidden="true">▤</span>Available quizzes</a>
+        <a class="side-link" href="#attempts"><span class="side-ico" aria-hidden="true">◔</span>Attempt history</a>
+        <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">⇩</span>Withdrawals</a>
+        <a class="side-link" href="#chat"><span class="side-ico" aria-hidden="true">✉</span>Family chat</a>
+      </nav>
+
+      <div class="side-foot">
+        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Blue</span>
+        </button>
+        <button type="button" class="btn outline sm js-logout">Log out</button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <div class="portal-main">
+      <header class="portal-topbar">
+        <div class="portal-topbar-left">
+          <button type="button" class="icon-btn js-sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-controls="portalSidebar" aria-expanded="false">☰</button>
+          <div>
+            <div class="topbar-page-title">Student dashboard</div>
+            <p class="topbar-page-sub js-school-name">Your school</p>
+          </div>
+        </div>
+        <div class="portal-topbar-right">
+          <span class="chip topbar-code">School code <strong class="js-school-code">—</strong></span>
+          <span class="avatar js-user-avatar" aria-hidden="true">?</span>
+        </div>
+      </header>
+
+      <main class="portal-content" id="mainContent">
+        <section class="dash-hero" id="overview" aria-labelledby="studentGreeting">
+          <div>
+            <span class="eyebrow">Student dashboard</span>
+            <h1 id="studentGreeting">Karibu, Student.</h1>
+            <p id="studentHeroMeta">Your school · Learn, stake and save</p>
+          </div>
+          <div class="row hero-chips">
+            <span class="chip">Teacher-set timing</span>
+            <span class="chip">One attempt per quiz</span>
+            <span class="chip">Weak attempts feed savings</span>
+          </div>
+        </section>
+
+        <section class="stats-grid" aria-label="Your wallet and quiz summary">
+          <div class="stat purple">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Play balance</div>
+            <div class="stat-value money" id="statPlay">UGX 0</div>
+            <div class="stat-meta" id="statPlayMeta">Available to stake on quizzes</div>
+          </div>
+          <div class="stat green">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Protected savings</div>
+            <div class="stat-value money" id="statSavings">UGX 0</div>
+            <div class="stat-meta" id="statSavingsMeta">Protected savings from weak attempts</div>
+          </div>
+          <div class="stat gold">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Quizzes published</div>
+            <div class="stat-value money" id="statQuizzes">0</div>
+            <div class="stat-meta" id="statQuizzesMeta">Quizzes available at your school</div>
+          </div>
+          <div class="stat blue">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Your attempts</div>
+            <div class="stat-value money" id="statAttempts">0</div>
+            <div class="stat-meta" id="statAttemptsMeta">Graded attempts</div>
+          </div>
+        </section>
+
+        <div class="dash-widgets">
+          <section class="card widget-card" aria-labelledby="studentDonutTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="studentDonutTitle">Wallet mix</h2>
+                <p>How your money is split between play and savings.</p>
+              </div>
+            </div>
+            <div class="donut-layout">
+              <div class="donut-ring" id="dashDonutRing" role="img" aria-label="Wallet balance split">
+                <div class="donut-hole">
+                  <strong class="money" id="dashDonutValue">UGX 0</strong>
+                  <span id="dashDonutLabel">Total balance</span>
+                </div>
+              </div>
+              <div class="donut-legend" id="dashDonutLegend"></div>
+            </div>
+          </section>
+
+          <section class="card widget-card" aria-labelledby="studentCalTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="studentCalTitle">Quiz calendar</h2>
+                <p id="dashCalendarMeta">Quiz closing dates this month.</p>
+              </div>
+            </div>
+            <div class="calendar" id="dashCalendar" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <div class="section layout-main">
+          <div class="stack">
+            <section class="card" id="quizzes" aria-labelledby="quizListTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="quizListTitle">Available quizzes</h2>
+                  <p id="quizListMeta">Pick a quiz, choose a stake and beat the teacher-set timer.</p>
+                </div>
+              </div>
+              <div class="quiz-list" id="quizList">
+                <div class="empty"><strong>Loading quizzes…</strong>Fetching the latest quizzes from your school.</div>
+              </div>
+            </section>
+
+            <section class="card flush" id="attempts" aria-labelledby="attemptsTitle">
+              <div class="card-body-pad" style="padding-bottom: 0;">
+                <div class="card-head" style="margin-bottom: 16px;">
+                  <div>
+                    <h2 id="attemptsTitle">Attempt history</h2>
+                    <p>Every graded attempt, its payout and where the money went.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <caption class="sr-only">Your quiz attempts with stake, score, payout, status and date</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Quiz</th>
+                      <th scope="col" class="num">Stake</th>
+                      <th scope="col" class="num">Score</th>
+                      <th scope="col">Payout</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody id="attemptsBody">
+                    <tr><td colspan="6"><div class="empty">Loading your attempts…</div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card" id="chat" aria-labelledby="studentChatTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="studentChatTitle">Family chat</h2>
+                  <p id="studentChatMeta">Chat with your linked parent — students can send up to 2 messages per day.</p>
+                </div>
+                <button type="button" class="btn ghost sm" id="studentChatRefreshBtn">Refresh chat</button>
+              </div>
+              <div class="chat">
+                <div class="chat-quota" id="studentChatQuota">Checking today's message quota…</div>
+                <div class="chat-thread" id="studentChatThread" aria-live="polite" aria-label="Chat messages with your parent">
+                  <div class="chat-empty">Loading family chat…</div>
+                </div>
+                <form class="chat-form" id="studentChatForm" novalidate>
+                  <label class="sr-only" for="studentChatInput">Message to your parent</label>
+                  <input id="studentChatInput" class="input" type="text" maxlength="1000" autocomplete="off" placeholder="Write a message to your parent…" disabled>
+                  <button type="submit" class="btn" id="studentChatSendBtn" disabled>Send</button>
+                </form>
+              </div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="card accent-tint" aria-labelledby="payoutRulesTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="payoutRulesTitle">How staking works</h2>
+                  <p>Stakes are held from your play balance when you start a quiz. Each question runs on the teacher's chosen time limit.</p>
+                </div>
+              </div>
+              <ul class="payout-list">
+                <li><span class="tier-chip red">Below 30%</span><span>Stake moves to protected savings — 90% saved, 10% developer fee. No play payout.</span></li>
+                <li><span class="tier-chip">30 – 39%</span><span>Stake returned 1× to your play balance.</span></li>
+                <li><span class="tier-chip green">40 – 59%</span><span>2× payout, minus a 10% developer fee on the profit.</span></li>
+                <li><span class="tier-chip green">60 – 79%</span><span>3× payout, minus a 10% developer fee on the profit.</span></li>
+                <li><span class="tier-chip gold">80% +</span><span>4× payout, minus a 10% developer fee on the profit.</span></li>
+              </ul>
+            </section>
+
+            <section class="card" id="withdrawals" aria-labelledby="withdrawTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="withdrawTitle">Request a withdrawal</h2>
+                  <p>Ask your linked parent to approve a withdrawal from your play balance or protected savings. Your parent pays out through MTN MoMo, minus a 10% developer fee.</p>
+                </div>
+              </div>
+              <div id="withdrawAlert" class="alert" role="alert" hidden></div>
+              <div class="stack-sm mt-3">
+                <div class="field">
+                  <label for="withdrawSource">Withdraw from</label>
+                  <select id="withdrawSource" class="select">
+                    <option value="PLAY">Play balance</option>
+                    <option value="SAVINGS">Protected savings</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="withdrawAmount">Amount (UGX)</label>
+                  <div class="input-prefix-wrap">
+                    <span class="input-prefix">UGX</span>
+                    <input id="withdrawAmount" class="input" type="number" inputmode="numeric" min="1" step="50" placeholder="e.g. 500">
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="withdrawReason">What is it for? <span class="optional">(optional)</span></label>
+                  <input id="withdrawReason" class="input" type="text" maxlength="200" placeholder="e.g. Exercise book and pens">
+                </div>
+                <button type="button" class="btn block" id="withdrawRequestBtn">Request withdrawal</button>
+              </div>
+            </section>
+
+            <section class="card warm" aria-labelledby="myRequestsTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="myRequestsTitle">My withdrawal requests</h2>
+                  <p>Track what your parent has approved, rejected or still needs to review.</p>
+                </div>
+              </div>
+              <div id="myRequests" aria-live="polite">
+                <div class="empty">Loading your requests…</div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <p class="footer-note">Schoolar Hub UG · Student portal. Play responsibly — staking is for revision motivation, not gambling.</p>
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

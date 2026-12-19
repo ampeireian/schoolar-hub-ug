@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Super admin portal — platform overview, school approvals, user management, top students, developer fee ledger and platform lock controls for Schoolar Hub UG.">
+  <meta name="theme-color" content="#2d5a27">
+  <title>Super admin portal · Schoolar Hub UG</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="admin" class="portal-body">
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+
+  <div class="portal-shell">
+    <aside class="portal-sidebar" id="portalSidebar" aria-label="Super admin portal navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="admin.html" aria-label="Schoolar Hub UG super admin portal">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub</span>
+            <span class="brand-sub">Super admin</span>
+          </span>
+        </a>
+        <button type="button" class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close navigation">×</button>
+      </div>
+
+      <div class="side-profile">
+        <span class="avatar lg gold js-user-avatar" aria-hidden="true">?</span>
+        <div class="side-profile-copy">
+          <strong class="js-user-name">Super admin</strong>
+          <span class="js-user-role">Super admin</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Dashboard sections">
+        <span class="side-nav-label">Menu</span>
+        <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">◈</span>Overview</a>
+        <a class="side-link" href="#roster"><span class="side-ico" aria-hidden="true">◉</span>Platform roster</a>
+        <a class="side-link" href="#schools"><span class="side-ico" aria-hidden="true">▤</span>Schools</a>
+        <a class="side-link" href="#users"><span class="side-ico" aria-hidden="true">✎</span>All users</a>
+        <a class="side-link" href="#top-students"><span class="side-ico" aria-hidden="true">★</span>Top students</a>
+        <a class="side-link" href="#developer-fees"><span class="side-ico" aria-hidden="true">₵</span>Developer fees</a>
+        <a class="side-link" href="#register-school"><span class="side-ico" aria-hidden="true">＋</span>Register a school</a>
+        <a class="side-link" href="#lock"><span class="side-ico" aria-hidden="true">⚙</span>Platform lock</a>
+      </nav>
+
+      <div class="side-foot">
+        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Blue</span>
+        </button>
+        <button type="button" class="btn outline sm js-logout">Log out</button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <div class="portal-main">
+      <header class="portal-topbar">
+        <div class="portal-topbar-left">
+          <button type="button" class="icon-btn js-sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-controls="portalSidebar" aria-expanded="false">☰</button>
+          <div>
+            <div class="topbar-page-title">Platform dashboard</div>
+            <p class="topbar-page-sub">Schoolar Hub UG · Super administration</p>
+          </div>
+        </div>
+        <div class="portal-topbar-right">
+          <span class="chip topbar-code">Role <strong>Super admin</strong></span>
+          <span class="avatar gold js-user-avatar" aria-hidden="true">?</span>
+        </div>
+      </header>
+
+      <main class="portal-content" id="mainContent">
+        <section class="dash-hero" id="overview" aria-labelledby="adminGreeting">
+          <div>
+            <span class="eyebrow">Super administrator</span>
+            <h1 id="adminGreeting">Welcome back, Admin.</h1>
+            <p id="adminHeroMeta">Super administrator · Schoolar Hub UG platform overview</p>
+          </div>
+          <div class="row hero-chips">
+            <span class="chip">Platform lock</span>
+            <span class="chip">School approvals</span>
+            <span class="chip">10% developer fees</span>
+          </div>
+        </section>
+
+        <section class="stats-grid" aria-label="Platform totals">
+          <div class="stat purple">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Total staked</div>
+            <div class="stat-value money" id="adminStatStaked">UGX 0</div>
+            <div class="stat-meta" id="adminStakedMeta">0 quiz attempts recorded</div>
+          </div>
+          <div class="stat green">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Total protected savings</div>
+            <div class="stat-value money" id="adminStatSavings">UGX 0</div>
+            <div class="stat-meta" id="adminSavingsMeta">Across student wallets</div>
+          </div>
+          <div class="stat gold">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Developer fees collected</div>
+            <div class="stat-value money" id="adminStatDevFees">UGX 0</div>
+            <div class="stat-meta" id="adminDevMeta">Payouts and fees</div>
+          </div>
+          <div class="stat blue">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Average quiz score</div>
+            <div class="stat-value money" id="adminStatAvgScore">0%</div>
+            <div class="stat-meta" id="adminScoreMeta">Across graded attempts</div>
+          </div>
+        </section>
+
+        <div class="dash-widgets">
+          <section class="card widget-card" aria-labelledby="adminDonutTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="adminDonutTitle">Platform mix</h2>
+                <p>Registered accounts by role.</p>
+              </div>
+            </div>
+            <div class="donut-layout">
+              <div class="donut-ring" id="dashDonutRing" role="img" aria-label="Platform accounts by role">
+                <div class="donut-hole">
+                  <strong class="money" id="dashDonutValue">0</strong>
+                  <span id="dashDonutLabel">Accounts</span>
+                </div>
+              </div>
+              <div class="donut-legend" id="dashDonutLegend"></div>
+            </div>
+          </section>
+
+          <section class="card widget-card" aria-labelledby="adminCalTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="adminCalTitle">Platform calendar</h2>
+                <p id="dashCalendarMeta">School registration dates this month.</p>
+              </div>
+            </div>
+            <div class="calendar" id="dashCalendar" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <section class="card warm mt-5" id="roster" aria-labelledby="rosterTitle">
+          <div class="card-head">
+            <div>
+              <h2 id="rosterTitle">Platform roster</h2>
+              <p id="rosterSummary">Loading platform accounts…</p>
+            </div>
+          </div>
+          <div class="row" aria-label="Account counts by role">
+            <span class="chip">Students: <strong class="num" id="rosterStudents">0</strong></span>
+            <span class="chip">Parents: <strong class="num" id="rosterParents">0</strong></span>
+            <span class="chip">Teachers: <strong class="num" id="rosterTeachers">0</strong></span>
+            <span class="chip">School admins: <strong class="num" id="rosterSchoolAdmins">0</strong></span>
+            <span class="chip">Super admins: <strong class="num" id="rosterAdmins">0</strong></span>
+            <span class="chip">Schools: <strong class="num" id="rosterSchools">0</strong></span>
+            <span class="chip">Pending schools: <strong class="num" id="rosterPending">0</strong></span>
+          </div>
+        </section>
+
+        <div class="section layout-even">
+          <section class="card lock-card" id="lock" aria-labelledby="lockTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="lockTitle">Platform lock</h2>
+                <p>Maintenance mode for every portal. Use during upgrades, exams or emergencies.</p>
+              </div>
+              <span class="badge green" id="lockStateBadge">Unlocked</span>
+            </div>
+            <div class="stack-sm">
+              <p class="small" id="lockMessage">Loading lock status…</p>
+              <div class="fee-box" id="lockFeeInfo">Fees: 5,000 Ugx per parent per term; 10% developer fee on transactions.</div>
+              <div class="field">
+                <label for="lockMessageInput">Maintenance message <span class="optional">(optional)</span></label>
+                <textarea id="lockMessageInput" class="textarea" rows="2" maxlength="600" placeholder="Shown to everyone while locked. Leave blank for the default notice." style="min-height:74px"></textarea>
+              </div>
+              <div class="row between">
+                <button type="button" class="btn danger" id="lockToggleBtn">Lock platform</button>
+                <span class="tiny muted">Only a super admin can lock or unlock.</span>
+              </div>
+              <div class="alert warning">
+                While locked, every portal — including sign-in — shows a "Webapp maintenance" notice with the fee information. Students, parents, teachers and school admins see a Close button only; super admins also see an Unlock button.
+              </div>
+            </div>
+          </section>
+
+          <section class="card" id="register-school" aria-labelledby="registerSchoolTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="registerSchoolTitle">Register a school</h2>
+                <p>Onboard a new school. Choose the owner's password now and share it privately; the owner can change it after approval.</p>
+              </div>
+            </div>
+            <div id="schoolRegAlert" class="alert" role="alert" hidden></div>
+            <form id="schoolRegisterForm" class="stack-sm mt-3" novalidate>
+              <div class="form-grid two">
+                <div class="field span-2">
+                  <label for="schoolRegName">School name</label>
+                  <input id="schoolRegName" class="input" type="text" maxlength="120" placeholder="e.g. Kampala Parents Senior School" autocomplete="organization">
+                </div>
+                <div class="field">
+                  <label for="schoolRegOwner">Owner full name</label>
+                  <input id="schoolRegOwner" class="input" type="text" maxlength="100" placeholder="e.g. Sarah Namukasa" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="schoolRegEmail">Owner email</label>
+                  <input id="schoolRegEmail" class="input" type="email" maxlength="120" placeholder="owner@school.ac.ug" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="schoolRegPhone">Owner phone <span class="optional">(optional)</span></label>
+                  <input id="schoolRegPhone" class="input" type="tel" maxlength="20" placeholder="e.g. 0700123456 or +256700123456" autocomplete="off">
+                  <span class="help">Ugandan numbers only. A school code like SCH-001 is generated automatically.</span>
+                </div>
+                <div class="field">
+                  <label for="schoolRegPassword">Owner password</label>
+                  <input id="schoolRegPassword" class="input" type="password" minlength="8" maxlength="128" placeholder="At least 8 characters" autocomplete="new-password">
+                  <span class="help">Share this password with the school owner privately.</span>
+                </div>
+              </div>
+              <div class="row">
+                <button type="submit" class="btn forest" id="schoolRegSubmit">Register school</button>
+                <span class="help">New schools start as pending until a super admin approves them.</span>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <section class="card flush mt-5" id="schools" aria-labelledby="schoolsTitle">
+          <div class="card-body-pad" style="padding-bottom: 0;">
+            <div class="card-head" style="margin-bottom: 16px;">
+              <div>
+                <h2 id="schoolsTitle">Schools</h2>
+                <p>Approve new schools so their owners can sign in, or revoke access if needed.</p>
+              </div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <caption class="sr-only">Registered schools</caption>
+              <thead>
+                <tr>
+                  <th scope="col">School</th>
+                  <th scope="col">Code</th>
+                  <th scope="col">Owner</th>
+                  <th scope="col" class="num">Students</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="schoolsBody">
+                <tr><td colspan="6"><div class="empty">Loading schools…</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="section layout-main">
+          <section class="card flush" id="users" aria-labelledby="adminUsersTitle">
+            <div class="card-body-pad" style="padding-bottom: 0;">
+              <div class="card-head" style="margin-bottom: 16px;">
+                <div>
+                  <h2 id="adminUsersTitle">All users</h2>
+                  <p id="adminUsersCount">Loading accounts…</p>
+                </div>
+                <button type="button" class="btn" id="adminAddUserBtn">+ Add user</button>
+              </div>
+              <div class="toolbar">
+                <label class="sr-only" for="adminSearch">Search all users</label>
+                <input id="adminSearch" class="input" type="search" placeholder="Search name, email, school or phone…" autocomplete="off">
+                <label class="sr-only" for="adminSchoolFilter">Filter by school</label>
+                <select id="adminSchoolFilter" class="select">
+                  <option value="">All schools</option>
+                </select>
+                <label class="sr-only" for="adminRoleFilter">Filter by role</label>
+                <select id="adminRoleFilter" class="select">
+                  <option value="">All roles</option>
+                  <option value="STUDENT">Students</option>
+                  <option value="PARENT">Parents</option>
+                  <option value="TEACHER">Teachers</option>
+                  <option value="SCHOOL_ADMIN">School admins</option>
+                  <option value="ADMIN">Super admins</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <caption class="sr-only">All platform users</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">User</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">School</th>
+                    <th scope="col">Details</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="adminUsersBody">
+                  <tr><td colspan="6"><div class="empty">Loading users…</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="stack">
+            <section class="card flush" id="top-students" aria-labelledby="topStudentsTitle">
+              <div class="card-body-pad" style="padding-bottom: 0;">
+                <div class="card-head" style="margin-bottom: 16px;">
+                  <div>
+                    <h2 id="topStudentsTitle">Top students</h2>
+                    <p>Ranked by average score across graded attempts.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="table" style="min-width: 460px;">
+                  <caption class="sr-only">Top students by average quiz score</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Rank</th>
+                      <th scope="col">Student</th>
+                      <th scope="col" class="num">Attempts</th>
+                      <th scope="col" class="num">Avg score</th>
+                      <th scope="col" class="num">Payouts</th>
+                      <th scope="col" class="num">Play balance</th>
+                    </tr>
+                  </thead>
+                  <tbody id="topStudentsBody">
+                    <tr><td colspan="6"><div class="empty">Loading top students…</div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <section class="card flush mt-5" id="developer-fees" aria-labelledby="devTitle">
+          <div class="card-body-pad">
+            <div class="card-head" style="margin-bottom: 16px;">
+              <div>
+                <h2 id="devTitle">Developer fee ledger</h2>
+                <p>Every 10% developer fee on deposits, withdrawals, quiz profits and weak stakes, collected into the platform wallet.</p>
+              </div>
+            </div>
+            <div class="stats-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+              <div class="wallet-balance play">
+                <span>Total developer fees</span>
+                <strong class="money" id="devTotalFees">UGX 0</strong>
+              </div>
+              <div class="wallet-balance">
+                <span>Fee entries</span>
+                <strong class="num" id="devFeeCount">0</strong>
+              </div>
+              <div class="wallet-balance savings">
+                <span>Platform wallet balance</span>
+                <strong class="money" id="devPlatformBalance">UGX 0</strong>
+              </div>
+            </div>
+            <p class="tiny muted mt-3" id="devFeeConfigText">Developer fee: 10% on deposits, withdrawals, quiz profits on winning tiers (2×+) and weak stakes. Parent term fee: UGX 5,000.</p>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <caption class="sr-only">Developer fee transaction ledger</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Description</th>
+                  <th scope="col">Collected into</th>
+                  <th scope="col" class="num">Amount</th>
+                  <th scope="col" class="num">Balance after</th>
+                </tr>
+              </thead>
+              <tbody id="devLogsBody">
+                <tr><td colspan="5"><div class="empty">Loading developer fee ledger…</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <p class="footer-note">Schoolar Hub UG · Super admin portal. Locking the platform is logged with your name and time.</p>
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Teacher portal — create subjects, build quizzes with teacher-set time per question and publish them to students on Schoolar Hub UG.">
+  <meta name="theme-color" content="#2d5a27">
+  <title>Teacher portal · Schoolar Hub UG</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="teacher" class="portal-body">
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+
+  <div class="portal-shell">
+    <aside class="portal-sidebar" id="portalSidebar" aria-label="Teacher portal navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="teacher.html" aria-label="Schoolar Hub UG teacher portal">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub</span>
+            <span class="brand-sub">Teacher portal</span>
+          </span>
+        </a>
+        <button type="button" class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close navigation">×</button>
+      </div>
+
+      <div class="side-profile">
+        <span class="avatar lg blue js-user-avatar" aria-hidden="true">?</span>
+        <div class="side-profile-copy">
+          <strong class="js-user-name">Teacher</strong>
+          <span class="js-user-role">Teacher</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Dashboard sections">
+        <span class="side-nav-label">Menu</span>
+        <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">◈</span>Overview</a>
+        <a class="side-link" href="#builder"><span class="side-ico" aria-hidden="true">✎</span>Create a quiz</a>
+        <a class="side-link" href="#subjects"><span class="side-ico" aria-hidden="true">▤</span>Subjects</a>
+        <a class="side-link" href="#published"><span class="side-ico" aria-hidden="true">◔</span>Published quizzes</a>
+      </nav>
+
+      <div class="side-foot">
+        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Blue</span>
+        </button>
+        <button type="button" class="btn outline sm js-logout">Log out</button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <div class="portal-main">
+      <header class="portal-topbar">
+        <div class="portal-topbar-left">
+          <button type="button" class="icon-btn js-sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-controls="portalSidebar" aria-expanded="false">☰</button>
+          <div>
+            <div class="topbar-page-title">Teacher workspace</div>
+            <p class="topbar-page-sub js-school-name">Your school</p>
+          </div>
+        </div>
+        <div class="portal-topbar-right">
+          <span class="chip topbar-code">School code <strong class="js-school-code">—</strong></span>
+          <span class="avatar blue js-user-avatar" aria-hidden="true">?</span>
+        </div>
+      </header>
+
+      <main class="portal-content" id="mainContent">
+        <section class="dash-hero" id="overview" aria-labelledby="teacherGreeting">
+          <div>
+            <span class="eyebrow">Teacher workspace</span>
+            <h1 id="teacherGreeting">Karibu, Teacher.</h1>
+            <p id="teacherHeroMeta">Your school · Build quizzes for your students</p>
+          </div>
+          <div class="row hero-chips">
+            <span class="chip">Teacher-set time per question</span>
+            <span class="chip">Up to 10 questions per quiz</span>
+            <span class="chip">Stakes from UGX 100</span>
+          </div>
+        </section>
+
+        <section class="stats-grid" aria-label="Teaching summary">
+          <div class="stat purple">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Subjects</div>
+            <div class="stat-value" id="tStatSubjects">0</div>
+            <div class="stat-meta">Subjects offered at your school</div>
+          </div>
+          <div class="stat gold">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Published quizzes</div>
+            <div class="stat-value" id="tStatQuizzes">0</div>
+            <div class="stat-meta">Quizzes students can attempt</div>
+          </div>
+          <div class="stat green">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Questions written</div>
+            <div class="stat-value" id="tStatQuestions">0</div>
+            <div class="stat-meta">Across all published quizzes</div>
+          </div>
+          <div class="stat blue">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Students</div>
+            <div class="stat-value" id="tStatStudents">0</div>
+            <div class="stat-meta">Students at your school</div>
+          </div>
+        </section>
+
+        <div class="dash-widgets">
+          <section class="card widget-card" aria-labelledby="teacherDonutTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="teacherDonutTitle">Quiz mix</h2>
+                <p>Published quizzes by subject.</p>
+              </div>
+            </div>
+            <div class="donut-layout">
+              <div class="donut-ring" id="dashDonutRing" role="img" aria-label="Quiz mix by subject">
+                <div class="donut-hole">
+                  <strong class="money" id="dashDonutValue">0</strong>
+                  <span id="dashDonutLabel">Quizzes</span>
+                </div>
+              </div>
+              <div class="donut-legend" id="dashDonutLegend"></div>
+            </div>
+          </section>
+
+          <section class="card widget-card" aria-labelledby="teacherCalTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="teacherCalTitle">Quiz schedule</h2>
+                <p id="dashCalendarMeta">Quiz closing dates this month.</p>
+              </div>
+            </div>
+            <div class="calendar" id="dashCalendar" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <div class="section layout-main">
+          <div class="stack">
+            <section class="card" id="builder" aria-labelledby="quizBuilderTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="quizBuilderTitle">Create a quiz</h2>
+                  <p>Add a title, choose a subject and write up to 10 multiple-choice questions. Set a default time per question for the quiz and override individual questions when they need more time for calculations.</p>
+                </div>
+              </div>
+
+              <div id="quizAlert" class="alert" role="alert" hidden></div>
+
+              <form id="quizForm" class="stack-sm mt-3" novalidate>
+                <div class="form-grid two">
+                  <div class="field span-2">
+                    <label for="quizTitle">Quiz title</label>
+                    <input id="quizTitle" class="input" type="text" maxlength="120" placeholder="e.g. Simultaneous Equations Revision" required>
+                  </div>
+                  <div class="field">
+                    <label for="quizSubject">Subject</label>
+                    <select id="quizSubject" class="select" required>
+                      <option value="">Loading subjects…</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="quizClass">Publish to class</label>
+                    <input id="quizClass" class="input" type="text" list="quizClassOptions" maxlength="80" placeholder="e.g. S.2 West" required>
+                    <datalist id="quizClassOptions"></datalist>
+                    <label class="checkbox-row mt-2"><input type="checkbox" id="quizAllClasses"> Publish to all classes</label>
+                    <span class="help">Only students in the selected class will see and attempt this quiz. Use the exact class name shown on student profiles.</span>
+                  </div>
+                  <div class="field">
+                    <label for="quizExpires">Available until <span class="optional">(optional)</span></label>
+                    <input id="quizExpires" class="input" type="date">
+                    <span class="help">Defaults to 30 days from today when left blank.</span>
+                  </div>
+                  <div class="field">
+                    <label for="quizDefaultTime">Default time per question (seconds)</label>
+                    <input id="quizDefaultTime" class="input" type="number" inputmode="numeric" min="5" max="600" step="5" value="30" placeholder="30">
+                    <span class="help">Between 5 and 600 seconds. Each question can override this below — give complex calculations more time.</span>
+                  </div>
+                </div>
+
+                <div class="row between mt-4">
+                  <span class="section-label" style="margin-bottom: 0;">Questions</span>
+                  <span class="tiny muted" id="builderCount">5 of up to 10 questions</span>
+                </div>
+                <div id="questionBuilders"></div>
+
+                <div class="row between mt-4">
+                  <button type="button" class="btn outline" id="addQuestionBtn">+ Add another question</button>
+                  <button type="submit" class="btn" id="quizSubmit">Publish quiz</button>
+                </div>
+              </form>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="card" id="subjects" aria-labelledby="subjectFormTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="subjectFormTitle">Add a subject</h2>
+                  <p>Subjects group quizzes for your school. Students see the latest quiz for the grade.</p>
+                </div>
+              </div>
+              <div id="subjectAlert" class="alert" role="alert" hidden></div>
+              <form id="subjectForm" class="stack-sm mt-3" novalidate>
+                <div class="field">
+                  <label for="subjectName">Subject name</label>
+                  <input id="subjectName" class="input" type="text" maxlength="80" placeholder="e.g. Chemistry">
+                </div>
+                <div class="field">
+                  <label for="subjectTimeLimit">Suggested time limit in seconds <span class="optional">(optional)</span></label>
+                  <input id="subjectTimeLimit" class="input" type="number" inputmode="numeric" min="1" max="600" placeholder="e.g. 30">
+                  <span class="help">A reference value for your department. Quiz timers are set on each quiz and can be overridden per question.</span>
+                </div>
+                <button type="submit" class="btn forest" id="subjectSubmit">Add subject</button>
+              </form>
+              <hr class="divider">
+              <div class="section-label">Subjects at your school</div>
+              <div id="subjectsList" class="row" aria-live="polite">
+                <span class="chip">Loading subjects…</span>
+              </div>
+            </section>
+
+            <section class="card" id="published" aria-labelledby="publishedTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="publishedTitle">Published quizzes</h2>
+                  <p>Preview every quiz, including the correct answer key and timing.</p>
+                </div>
+              </div>
+              <div id="quizzesList" aria-live="polite">
+                <div class="empty">Loading published quizzes…</div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <p class="footer-note">Schoolar Hub UG · Teacher portal. Questions are auto-graded the moment a student finishes.</p>
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
