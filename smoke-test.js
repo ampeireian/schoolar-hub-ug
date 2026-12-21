@@ -140,6 +140,7 @@ async function main() {
     { path: '/parent.html', page: 'parent' },
     { path: '/teacher.html', page: 'teacher' },
     { path: '/school-admin.html', page: 'school-admin' },
+    { path: '/finance.html', page: 'finance' },
     { path: '/admin.html', page: 'admin' }
   ];
   const pageTexts = {};
@@ -181,6 +182,7 @@ async function main() {
   check('app.js wires parent payout modal and student chat', appJs.indexOf('js-payout-action') !== -1 && appJs.indexOf('studentChatThread') !== -1 && appJs.indexOf('withdrawSource') !== -1);
   check('app.js wires class targeting, teacher analytics and class leaderboards', appJs.indexOf('quizClass') !== -1 && appJs.indexOf('js-quiz-results') !== -1 && appJs.indexOf('js-quiz-leaderboard') !== -1 && appJs.indexOf('/analytics') !== -1 && appJs.indexOf('/leaderboard') !== -1 && appJs.indexOf('openQuizAnalyticsModal') !== -1 && appJs.indexOf('openQuizLeaderboard') !== -1);
   check('app.js wires SMS OTP password reset and phone verification', appJs.indexOf('/api/auth/phone/send-code') !== -1 && appJs.indexOf('/api/auth/phone/verify') !== -1 && appJs.indexOf('phoneVerifyTopBtn') !== -1 && appJs.indexOf('Email or phone number') !== -1);
+  check('app.js wires finance portal and central withdrawal management', appJs.indexOf('function initFinance') !== -1 && appJs.indexOf("page === 'finance'") !== -1 && appJs.indexOf('finance.html') !== -1 && appJs.indexOf('adminWithdrawalsBody') !== -1 && appJs.indexOf('financeDepositForm') !== -1);
   check('CSS styles the phone verification control', css.indexOf('.phone-verify-top') !== -1);
   check('teacher portal exposes class-targeted publishing controls', pageTexts['/teacher.html'].indexOf('id="quizClass"') !== -1 && pageTexts['/teacher.html'].indexOf('id="quizAllClasses"') !== -1);
   check('CSS styles analytics and leaderboard views', css.indexOf('.analytics-students') !== -1 && css.indexOf('.failure-bullets') !== -1 && css.indexOf('.leader-current') !== -1);
@@ -778,30 +780,38 @@ async function main() {
   group('8. Withdrawal requests, approval, rejection and MoMo payouts');
   /* ------------------------------------------------------------------ */
 
-  const badSourceReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'BONUS', reason: 'Invalid source' }, tokens.STUDENT);
+  const missingTeacherPhoneReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', reason: 'No teacher phone' }, tokens.STUDENT);
+  check('Withdrawal request without a teacher phone is rejected (400)', missingTeacherPhoneReq.status === 400 && /teacher phone/i.test(String(missingTeacherPhoneReq.data && missingTeacherPhoneReq.data.message || '')), 'status ' + missingTeacherPhoneReq.status);
+  const badTeacherPhoneReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', teacherPhone: '12345', reason: 'Bad teacher phone' }, tokens.STUDENT);
+  check('Withdrawal request with an invalid teacher phone is rejected (400)', badTeacherPhoneReq.status === 400, 'status ' + badTeacherPhoneReq.status);
+  const longStudentNameReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', teacherPhone: '0771000010', studentName: 'A'.repeat(101), reason: 'Long name' }, tokens.STUDENT);
+  check('Withdrawal request with a student name over 100 characters is rejected (400)', longStudentNameReq.status === 400, 'status ' + longStudentNameReq.status);
+  const badSourceReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'BONUS', teacherPhone: '0771000010', reason: 'Invalid source' }, tokens.STUDENT);
   check('Withdrawal request with invalid source is rejected (400)', badSourceReq.status === 400, 'status ' + badSourceReq.status);
-  const tooMuchSavings = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 5000, source: 'SAVINGS', reason: 'Too much' }, tokens.STUDENT);
+  const tooMuchSavings = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 5000, source: 'SAVINGS', teacherPhone: '0771000010', reason: 'Too much' }, tokens.STUDENT);
   check('Withdrawal request above balance is rejected (400)', tooMuchSavings.status === 400, 'status ' + tooMuchSavings.status);
-  const otherStudentReq = await req('POST', '/api/users/' + encodeURIComponent(U.student2.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', reason: 'Not mine' }, tokens.STUDENT);
+  const otherStudentReq = await req('POST', '/api/users/' + encodeURIComponent(U.student2.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', teacherPhone: '0771000010', reason: 'Not mine' }, tokens.STUDENT);
   check('Student cannot request a withdrawal from another wallet (403)', otherStudentReq.status === 403, 'status ' + otherStudentReq.status);
 
-  const saveReq1 = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 200, source: 'SAVINGS', reason: 'Books for term' }, tokens.STUDENT);
+  const saveReq1 = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 200, source: 'SAVINGS', teacherPhone: '0771000010', studentName: 'Student Alpha', reason: 'Books for term' }, tokens.STUDENT);
   check('Student requests a UGX 200 SAVINGS withdrawal (201)', saveReq1.status === 201 && saveReq1.data && saveReq1.data.requestId !== undefined, 'status ' + saveReq1.status);
   check('Request is PENDING and records the SAVINGS source', saveReq1.data && saveReq1.data.status === 'PENDING' && saveReq1.data.source === 'SAVINGS');
+  check('Request stores normalised teacher phone 256771000010 and submitted student name', saveReq1.data && saveReq1.data.teacherPhone === '256771000010' && saveReq1.data.studentName === 'Student Alpha', saveReq1.data && JSON.stringify({ teacherPhone: saveReq1.data.teacherPhone, studentName: saveReq1.data.studentName }));
   const saveReq1Id = saveReq1.data && saveReq1.data.requestId;
 
-  const pendingGuard = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 300, source: 'SAVINGS', reason: 'Pending guard' }, tokens.STUDENT);
+  const pendingGuard = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 300, source: 'SAVINGS', teacherPhone: '0771000010', reason: 'Pending guard' }, tokens.STUDENT);
   check('Pending request amount is reserved against the balance (400)', pendingGuard.status === 400, 'status ' + pendingGuard.status);
 
-  const playReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', reason: 'School shoes' }, tokens.STUDENT);
+  const playReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', teacherPhone: '0771000020', reason: 'School shoes' }, tokens.STUDENT);
   check('Student requests a UGX 100 PLAY withdrawal (201)', playReq.status === 201 && playReq.data && playReq.data.requestId !== undefined, 'status ' + playReq.status);
   check('PLAY request defaults to the PLAY source', playReq.data && playReq.data.source === 'PLAY' && playReq.data.status === 'PENDING');
+  check('Omitted student name defaults to the student account name', playReq.data && playReq.data.studentName === 'Student Alpha' && playReq.data.teacherPhone === '256771000020', playReq.data && JSON.stringify({ studentName: playReq.data.studentName, teacherPhone: playReq.data.teacherPhone }));
   const playReqId = playReq.data && playReq.data.requestId;
 
   const parentLists = await req('GET', '/api/users/' + encodeURIComponent(U.parent.id) + '/withdrawal-requests', null, tokens.PARENT);
   check('Parent lists their child withdrawal requests (200)', ok(parentLists) && arr(parentLists.data).length === 2, 'status ' + parentLists.status);
   const listedSave = ok(parentLists) ? byId(parentLists.data, saveReq1Id) : null;
-  check('Request rows include student name, source and reason', listedSave && listedSave.student_name === 'Student Alpha' && listedSave.source === 'SAVINGS' && listedSave.reason === 'Books for term' && listedSave.student_email === studentEmail);
+  check('Request rows include student name, teacher phone, source and reason', listedSave && listedSave.student_name === 'Student Alpha' && listedSave.teacher_phone === '256771000010' && listedSave.source === 'SAVINGS' && listedSave.reason === 'Books for term' && listedSave.student_email === studentEmail && listedSave.school_code === U.codeA);
   const parentListsByPayments = await req('GET', '/api/payments/withdraw-requests', null, tokens.PARENT);
   check('Payments surface returns the same scoped requests', ok(parentListsByPayments) && arr(parentListsByPayments.data).length === 2);
 
@@ -843,7 +853,7 @@ async function main() {
   const rejectAgain = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(saveReq1Id) + '/reject', { reason: 'Again' }, tokens.PARENT);
   check('Rejected request cannot be reviewed again (400)', rejectAgain.status === 400, 'status ' + rejectAgain.status);
 
-  const saveReq2 = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 200, source: 'SAVINGS', reason: 'Books for term retry' }, tokens.STUDENT);
+  const saveReq2 = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 200, source: 'SAVINGS', teacherPhone: '0771000010', studentName: 'Student Alpha', reason: 'Books for term retry' }, tokens.STUDENT);
   check('Student resubmits a UGX 200 SAVINGS request (201)', saveReq2.status === 201 && saveReq2.data && saveReq2.data.requestId !== undefined, 'status ' + saveReq2.status);
   const saveReq2Id = saveReq2.data && saveReq2.data.requestId;
   const approveSave = await req('PUT', '/api/users/withdrawal-requests/' + encodeURIComponent(saveReq2Id) + '/approve', { action: 'approve', reason: 'Approved for books' }, tokens.PARENT);
@@ -1160,6 +1170,111 @@ async function main() {
   check('Rankings endpoint returns all 3 students', ok(reportRanking) && arr(reportRanking.data).length === 3);
   const reportMissing = await req('GET', '/api/reports/SCH-999', null, tokens.ADMIN);
   check('Report for an unknown school returns 404', reportMissing.status === 404, 'status ' + reportMissing.status);
+
+  /* ------------------------------------------------------------------ */
+  group('13. Finance super admin: school-scoped deposits, reviews and payouts');
+  /* ------------------------------------------------------------------ */
+
+  const financeEmail = 'finance.a.' + suffix + '@example.com';
+  const gammaEmail = 'student.gamma.' + suffix + '@example.com';
+  const ownerCreatesFinance = await req('POST', '/api/users/register', { username: 'Rogue Finance', email: 'rogue.finance.' + suffix + '@example.com', role: 'FINANCE_ADMIN', schoolCode: U.codeA }, tokens.OWNER);
+  check('School admin cannot create a finance super admin (403)', ownerCreatesFinance.status === 403, 'status ' + ownerCreatesFinance.status);
+  const financeNoSchool = await req('POST', '/api/users/register', { username: 'Finance No School', email: 'finance.noschool.' + suffix + '@example.com', role: 'FINANCE_ADMIN' }, tokens.ADMIN);
+  check('Finance super admin requires a selected school (400)', financeNoSchool.status === 400, 'status ' + financeNoSchool.status);
+  const financeReg = await req('POST', '/api/users/register', { username: 'Finance Alpha', email: financeEmail, role: 'FINANCE_ADMIN', schoolCode: U.codeA }, tokens.ADMIN);
+  check('Super admin creates a finance admin for School A (201)', financeReg.status === 201 && financeReg.data && financeReg.data.user && financeReg.data.user.role === 'FINANCE_ADMIN' && financeReg.data.user.school_code === U.codeA && typeof financeReg.data.temporaryPassword === 'string', 'status ' + financeReg.status);
+  U.finance = financeReg.data && financeReg.data.user;
+
+  const financeWrongSchool = await login(financeEmail, financeReg.data && financeReg.data.temporaryPassword, 'FINANCE_ADMIN', U.codeB);
+  check('Finance admin cannot sign in with another school code (401)', financeWrongSchool.status === 401, 'status ' + financeWrongSchool.status);
+  const financeWrongRole = await login(financeEmail, financeReg.data && financeReg.data.temporaryPassword, 'ADMIN', U.codeA);
+  check('Finance admin cannot sign in with a different role (401)', financeWrongRole.status === 401, 'status ' + financeWrongRole.status);
+  const financeLogin = await login(financeEmail, financeReg.data && financeReg.data.temporaryPassword, 'FINANCE_ADMIN', U.codeA);
+  check('Finance admin signs in for their selected school', ok(financeLogin) && financeLogin.data && financeLogin.data.user && financeLogin.data.user.role === 'FINANCE_ADMIN' && financeLogin.data.user.school_code === U.codeA, 'status ' + financeLogin.status);
+  tokens.FINANCE = financeLogin.data && financeLogin.data.token;
+
+  const financeUsers = await req('GET', '/api/users', null, tokens.FINANCE);
+  const financeUserRows = ok(financeUsers) ? arr(financeUsers.data) : [];
+  check('Finance admin user list is scoped to School A', ok(financeUsers) && financeUserRows.length === 7 && financeUserRows.every(function (u) { return u.school_code === U.codeA; }) && !financeUserRows.some(function (u) { return u.email === ownerBEmail || u.id === U.parentB.id; }), 'count ' + financeUserRows.length);
+  check('Finance admin sees School A students and wallets', financeUserRows.some(function (u) { return u.id === U.student2.id; }) && financeUserRows.some(function (u) { return u.id === U.student.id; }));
+  const financeOwnSchoolView = await req('GET', '/api/schools/' + encodeURIComponent(U.codeA), null, tokens.FINANCE);
+  check('Finance admin can read their selected school (200)', ok(financeOwnSchoolView) && financeOwnSchoolView.data && financeOwnSchoolView.data.code === U.codeA, 'status ' + financeOwnSchoolView.status);
+  const financeOtherSchoolView = await req('GET', '/api/schools/' + encodeURIComponent(U.codeB), null, tokens.FINANCE);
+  check('Finance admin cannot read another school (403)', financeOtherSchoolView.status === 403, 'status ' + financeOtherSchoolView.status);
+  const financeReadsStudentWallet = await req('GET', '/api/users/' + encodeURIComponent(U.student.id) + '/wallet', null, tokens.FINANCE);
+  check('Finance admin can view a School A student wallet (200)', ok(financeReadsStudentWallet) && Number(financeReadsStudentWallet.data.play_balance) === 3000 && Number(financeReadsStudentWallet.data.savings_balance) === 250, 'status ' + financeReadsStudentWallet.status);
+  const financeReadsOtherWallet = await req('GET', '/api/wallet/' + encodeURIComponent(U.parentB.id), null, tokens.FINANCE);
+  check('Finance admin cannot view a School B wallet (403)', financeReadsOtherWallet.status === 403, 'status ' + financeReadsOtherWallet.status);
+  const financeSummary = await req('GET', '/api/dashboard/summary', null, tokens.FINANCE);
+  check('Finance admin cannot access the platform super-admin dashboard (403)', financeSummary.status === 403, 'status ' + financeSummary.status);
+  const financeCreatesUser = await req('POST', '/api/users/register', { username: 'Finance Made', email: 'finance.made.' + suffix + '@example.com', role: 'STUDENT', schoolCode: U.codeA }, tokens.FINANCE);
+  check('Finance admin cannot create user accounts (403)', financeCreatesUser.status === 403, 'status ' + financeCreatesUser.status);
+
+  const financeOldDepositStatus = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.FINANCE);
+  check('Finance admin can check a same-school deposit initiated by someone else (200)', ok(financeOldDepositStatus) && financeOldDepositStatus.data && financeOldDepositStatus.data.status === 'SUCCESSFUL', 'status ' + financeOldDepositStatus.status);
+
+  const financeCrossDeposit = await req('POST', '/api/payments/deposit', { userId: U.parentB.id, phone: '0771000050', amount: 1000 }, tokens.FINANCE);
+  check('Finance admin cannot deposit into a School B wallet (403)', financeCrossDeposit.status === 403, 'status ' + financeCrossDeposit.status);
+  const financeDeposit = await req('POST', '/api/payments/deposit', { userId: U.student2.id, phone: '0771000050', amount: 1000 }, tokens.FINANCE);
+  check('Finance admin deposits UGX 1,000 for a School A student (200)', ok(financeDeposit) && financeDeposit.data && financeDeposit.data.status === 'SUCCESSFUL' && financeDeposit.data.mode === 'simulated', 'status ' + financeDeposit.status);
+  check('Finance deposit credits UGX 900 net after the UGX 100 developer fee', financeDeposit.data && Number(financeDeposit.data.fee) === 100 && Number(financeDeposit.data.netAmount) === 900 && Number(financeDeposit.data.newBalance) === 900 && financeDeposit.data.phone === '256771000050' && financeDeposit.data.credited === true);
+  const financeDepositRef = financeDeposit.data && financeDeposit.data.referenceId;
+  const financeStatus = await req('POST', '/api/payments/status', { referenceId: financeDepositRef }, tokens.FINANCE);
+  check('Finance admin can check their own deposit status (200)', ok(financeStatus) && financeStatus.data && financeStatus.data.status === 'SUCCESSFUL' && Number(financeStatus.data.newBalance) === 900, 'status ' + financeStatus.status);
+  const devWalletAfterFinanceDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  check('Developer fee wallet rises to UGX 580 after the finance deposit', Number(devWalletAfterFinanceDeposit.data.play_balance) === 580);
+
+  const gammaReg = await req('POST', '/api/users/register', { username: 'Student Gamma', email: gammaEmail, role: 'STUDENT', schoolCode: U.codeB, className: 'S.1 East' }, tokens.ADMIN);
+  check('Super admin creates a School B student for scoping checks (201)', gammaReg.status === 201 && gammaReg.data && gammaReg.data.user && gammaReg.data.user.school_code === U.codeB, 'status ' + gammaReg.status);
+  const gammaLogin = await login(gammaEmail, gammaReg.data && gammaReg.data.temporaryPassword, 'STUDENT', U.codeB);
+  check('School B student signs in', ok(gammaLogin) && gammaLogin.data && gammaLogin.data.token, 'status ' + gammaLogin.status);
+  const gammaToken = gammaLogin.data && gammaLogin.data.token;
+  const gammaDeposit = await req('POST', '/api/payments/deposit', { userId: gammaReg.data && gammaReg.data.user.id, phone: '0771000051', amount: 100 }, tokens.ADMIN);
+  check('Super admin deposits UGX 100 for the School B student (200)', ok(gammaDeposit) && gammaDeposit.data && gammaDeposit.data.status === 'SUCCESSFUL' && Number(gammaDeposit.data.newBalance) === 90, 'status ' + gammaDeposit.status);
+  const financeCrossStatus = await req('POST', '/api/payments/status', { referenceId: gammaDeposit.data && gammaDeposit.data.referenceId }, tokens.FINANCE);
+  check('Finance admin cannot check a School B deposit status (403)', financeCrossStatus.status === 403, 'status ' + financeCrossStatus.status);
+  const gammaRequest = await req('POST', '/api/users/' + encodeURIComponent(gammaReg.data && gammaReg.data.user.id) + '/withdrawal-request', { amount: 50, source: 'PLAY', teacherPhone: '0771000052', studentName: 'Student Gamma', reason: 'School B request' }, gammaToken);
+  check('School B student submits a withdrawal request (201)', gammaRequest.status === 201 && gammaRequest.data && gammaRequest.data.requestId !== undefined, 'status ' + gammaRequest.status);
+  const gammaRequestId = gammaRequest.data && gammaRequest.data.requestId;
+
+  const financeRequest = await req('POST', '/api/users/' + encodeURIComponent(U.student2.id) + '/withdrawal-request', { amount: 300, source: 'PLAY', teacherPhone: '0771000055', studentName: 'Student Beta', reason: 'Finance payout test' }, tokens.STUDENT2);
+  check('School A student submits a UGX 300 withdrawal request with teacher phone (201)', financeRequest.status === 201 && financeRequest.data && financeRequest.data.requestId !== undefined && financeRequest.data.teacherPhone === '256771000055' && financeRequest.data.studentName === 'Student Beta', 'status ' + financeRequest.status);
+  const financeRequestId = financeRequest.data && financeRequest.data.requestId;
+
+  const financeReqList = await req('GET', '/api/payments/withdraw-requests', null, tokens.FINANCE);
+  const financeReqRows = ok(financeReqList) ? arr(financeReqList.data) : [];
+  const financeReqRow = financeReqRows.find(function (r) { return String(r.id) === String(financeRequestId); }) || null;
+  check('Finance admin withdrawal list is scoped to School A only', ok(financeReqList) && financeReqRows.length > 0 && financeReqRows.every(function (r) { return r.school_code === U.codeA; }) && !financeReqRows.some(function (r) { return String(r.id) === String(gammaRequestId); }), 'count ' + financeReqRows.length);
+  check('Finance admin sees submitted student name and teacher phone on the request', financeReqRow && financeReqRow.student_name === 'Student Beta' && financeReqRow.student_account_name === 'Student Beta' && financeReqRow.teacher_phone === '256771000055' && financeReqRow.status === 'PENDING');
+  const financeCrossReview = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(gammaRequestId) + '/approve', { reason: 'Not my school' }, tokens.FINANCE);
+  check('Finance admin cannot approve another school withdrawal request (403)', financeCrossReview.status === 403, 'status ' + financeCrossReview.status);
+  const financeCrossPayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(gammaRequestId) + '/payout', { phone: '0771000052' }, tokens.FINANCE);
+  check('Finance admin cannot pay out another school withdrawal request (403)', financeCrossPayout.status === 403, 'status ' + financeCrossPayout.status);
+
+  const financeApprove = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/approve', { reason: 'Approved by finance' }, tokens.FINANCE);
+  check('Finance admin approves a same-school withdrawal request (200)', ok(financeApprove) && financeApprove.data && financeApprove.data.status === 'APPROVED', 'status ' + financeApprove.status);
+  check('Finance approval deducts UGX 300 gross (balance UGX 600), fee UGX 30 and net UGX 270', financeApprove.data && Number(financeApprove.data.newBalance) === 600 && Number(financeApprove.data.fee) === 30 && Number(financeApprove.data.netAmount) === 270);
+  const financeApproveAgain = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/approve', {}, tokens.FINANCE);
+  check('Finance admin cannot review an already approved request (400)', financeApproveAgain.status === 400, 'status ' + financeApproveAgain.status);
+  const financePayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/payout', { phone: '0771000055' }, tokens.FINANCE);
+  check('Finance admin pays out the approved withdrawal via MoMo (200)', ok(financePayout) && financePayout.data && financePayout.data.status === 'PAID' && financePayout.data.mode === 'simulated', 'status ' + financePayout.status);
+  check('Finance payout reports gross 300, fee 30, net 270 and teacher phone 256771000055', financePayout.data && Number(financePayout.data.grossAmount) === 300 && Number(financePayout.data.fee) === 30 && Number(financePayout.data.netAmount) === 270 && financePayout.data.phone === '256771000055' && financePayout.data.payoutSourcePhone === '256778212576');
+  const financePaidRowList = await req('GET', '/api/payments/withdraw-requests', null, tokens.FINANCE);
+  const financePaidRow = ok(financePaidRowList) ? byId(financePaidRowList.data, financeRequestId) : null;
+  check('Finance-admin paid request stores PAID, net and payout phone', financePaidRow && financePaidRow.status === 'PAID' && Number(financePaidRow.fee) === 30 && Number(financePaidRow.net_amount) === 270 && financePaidRow.payout_phone === '256771000055' && financePaidRow.teacher_phone === '256771000055' && financePaidRow.reviewer_name === 'Finance Alpha');
+
+  const financeRejectRequest = await req('POST', '/api/users/' + encodeURIComponent(U.student2.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', teacherPhone: '0771000056', studentName: 'Student Beta', reason: 'Reject test' }, tokens.STUDENT2);
+  check('School A student submits a second request for finance rejection (201)', financeRejectRequest.status === 201 && financeRejectRequest.data && financeRejectRequest.data.requestId !== undefined, 'status ' + financeRejectRequest.status);
+  const financeRejectId = financeRejectRequest.data && financeRejectRequest.data.requestId;
+  const financeReject = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRejectId) + '/reject', { reason: 'Missing receipt' }, tokens.FINANCE);
+  check('Finance admin rejects a same-school withdrawal request with a reason (200)', ok(financeReject) && financeReject.data && financeReject.data.status === 'REJECTED' && financeReject.data.reason === 'Missing receipt', 'status ' + financeReject.status);
+  const financeWalletAfter = await req('GET', '/api/users/' + encodeURIComponent(U.student2.id) + '/wallet', null, tokens.FINANCE);
+  check('Rejected request leaves student2 balance at UGX 600 after the paid withdrawal', ok(financeWalletAfter) && Number(financeWalletAfter.data.play_balance) === 600 && Number(financeWalletAfter.data.savings_balance) === 0, 'status ' + financeWalletAfter.status);
+
+  const financeDevSummary = await req('GET', '/api/dashboard/developer', null, tokens.ADMIN);
+  check('Developer ledger records 9 fee events totalling UGX 620 after finance flows', ok(financeDevSummary) && Number(financeDevSummary.data.feeCount) === 9 && Number(financeDevSummary.data.totalDevFees) === 620 && Number(financeDevSummary.data.platformWalletBalance) === 620, financeDevSummary.data && JSON.stringify({ feeCount: financeDevSummary.data.feeCount, totalDevFees: financeDevSummary.data.totalDevFees, balance: financeDevSummary.data.platformWalletBalance }));
+  const financeAdminSummaryCheck = await req('GET', '/api/users', null, tokens.FINANCE);
+  check('Finance admin remains scoped after processing flows', ok(financeAdminSummaryCheck) && arr(financeAdminSummaryCheck.data).every(function (u) { return u.school_code === U.codeA; }));
 
   const logout = await req('POST', '/api/auth/logout', {}, tokens.ADMIN);
   check('Logout endpoint responds successfully', ok(logout), 'status ' + logout.status);

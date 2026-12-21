@@ -5,7 +5,7 @@
  * before touching the store; responses are consistent 400 JSON errors.
  */
 
-const ROLES = ['STUDENT', 'PARENT', 'TEACHER', 'SCHOOL_ADMIN', 'ADMIN'];
+const ROLES = ['STUDENT', 'PARENT', 'TEACHER', 'SCHOOL_ADMIN', 'FINANCE_ADMIN', 'ADMIN'];
 const WITHDRAWAL_SOURCES = ['PLAY', 'SAVINGS'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -200,6 +200,15 @@ function validateWithdrawalRequest(req, res, next) {
   const source = isBlank(b.source) ? 'PLAY' : String(b.source).toUpperCase();
   if (WITHDRAWAL_SOURCES.indexOf(source) === -1) {
     return bad(res, 'Choose a valid withdrawal source: PLAY or SAVINGS.');
+  }
+  const rawTeacherPhone = b.teacherPhone !== undefined ? b.teacherPhone : b.teacher_phone;
+  const teacherPhone = normalizeUgandaPhone(rawTeacherPhone);
+  if (!teacherPhone) {
+    return bad(res, 'Enter a valid Ugandan teacher phone number for the payout, e.g. 0700123456.');
+  }
+  const rawStudentName = b.studentName !== undefined ? b.studentName : b.student_name;
+  if (!isBlank(rawStudentName) && cleanStr(rawStudentName, 101).length > 100) {
+    return bad(res, 'Student name must be 100 characters or fewer.');
   }
   if (b.reason !== undefined && b.reason !== null && String(b.reason).length > 200) {
     return bad(res, 'Reason must be 200 characters or fewer.');

@@ -18,6 +18,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const bodyParser = require('body-parser');
+const env = require('../config/env');
 const {
   sameValue,
   round2,
@@ -33,7 +34,7 @@ const {
   withLock
 } = require('../supabase');
 const momo = require('../momoService');
-const { computeDeveloperFee, creditDeveloperFee } = require('../walletService');
+const { computeDeveloperFee, creditDeveloperFee, sourceField, sourceLabel } = require('../walletService');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { validateDeposit, validateWithdrawal } = require('../middleware/validation');
 const usersRouter = require('./users');
@@ -57,7 +58,9 @@ function canManageWallet(caller, target) {
   if (role === 'ADMIN') return true;
   if (sameValue(caller.id, target.id)) return true;
   if (role === 'PARENT') return sameValue(target.parent_id, caller.id);
-  if (role === 'SCHOOL_ADMIN') return Boolean(caller.school_code && target.school_code && sameValue(caller.school_code, target.school_code));
+  if (role === 'SCHOOL_ADMIN' || role === 'FINANCE_ADMIN') {
+    return Boolean(caller.school_code && target.school_code && sameValue(caller.school_code, target.school_code));
+  }
   return false;
 }
 
@@ -362,4 +365,195 @@ router.post('/nardo-webhook', async function (req, res, next) {
 /* POST /api/payments/status (auth; owner/admin of the payment only)   */
 /* Never trusts client-supplied userId/amount.                         */
 /* ------------------------------------------------------------------ */
+router.post('/status', requireAuth, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const ref = String(body.referenceId || body.reference || '').trim();
+    if (!ref) return res.status(400).json({ message: 'A payment reference is required.' });
+
+    const payment = await getPaymentByReference(ref);
+    if (!payment) return res.status(404).json({ message: 'Payment not found.' });
+    let canView = canViewPayment(req.user, payment);
+    if (!canView && String(req.user.role || '').toUpperCase() === 'FINANCE_ADMIN') {
+      const owner = await getUserById(payment.target_user_id);
+      canView = Boolean(req.user.school_code && owner && owner.school_code && sameValue(req.user.school_code, owner.school_code));
+    }
+    if (!canView) {
+      return res.status(403).json({ message: 'You cannot check this payment status.' });
+    }
+
+    let status = String(payment.status || 'PENDING').toUpperCase();
+    if (status !== 'SUCCESSFUL' && status !== 'FAILED' && status !== 'EXPIRED') {
+      try {
+        const provider = await momo.checkPaymentStatus(ref);
+        const nextStatus = String((provider && provider.status) || status).toUpperCase();
+        if (nextStatus === 'SUCCESSFUL' || nextStatus === 'FAILED' || nextStatus === 'EXPIRED') {
+          status = nextStatus;
+          await updatePaymentByReference(ref, {
+            status: status,
+            completed_at: status === 'SUCCESSFUL' ? new Date().toISOString() : payment.completed_at || null
+          });
+        }
+      } catch (providerErr) {
+        /* Keep the stored status when the provider cannot be reached. */
+      }
+    }
+
+    if (status === 'SUCCESSFUL' && payment.credited !== true) {
+      try { await creditDepositOnce(payment); } catch (creditErr) { /* status endpoint stays read-safe */ }
+    }
+
+    const fresh = (await getPaymentByReference(ref)) || payment;
+    let wallet = await getWalletByUserId(fresh.target_user_id);
+    if (!wallet) wallet = await ensureWalletForUser(fresh.target_user_id);
+    const finalStatus = String(fresh.status || status).toUpperCase();
+    return res.json({
+      referenceId: fresh.reference_id,
+      status: finalStatus,
+      mode: fresh.mode || momo.getMode(),
+      amount: round2(Number(fresh.amount || 0)),
+      fee: round2(Number(fresh.fee || 0)),
+      netAmount: round2(Number(fresh.net_amount !== undefined && fresh.net_amount !== null ? fresh.net_amount : fresh.amount || 0)),
+      phone: fresh.phone || null,
+      credited: fresh.credited === true,
+      newBalance: round2(Number(wallet.play_balance || 0))
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/withdraw (auth; non-student own wallet/admin)    */
+/* Students must use the withdrawal request flow.                      */
+/* ------------------------------------------------------------------ */
+router.post('/withdraw', requireAuth, validateWithdrawal, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const callerRole = String(req.user.role || '').toUpperCase();
+    if (callerRole === 'STUDENT') {
+      return res.status(403).json({ message: 'Students must request withdrawals from the student portal.' });
+    }
+    const target = await getUserById(body.userId);
+    if (!target) return res.status(404).json({ message: 'Wallet user not found.' });
+    if (!canManageWallet(req.user, target)) {
+      return res.status(403).json({ message: 'You cannot withdraw from this wallet.' });
+    }
+    if (String(target.role || '').toUpperCase() === 'STUDENT' && callerRole !== 'ADMIN') {
+      return res.status(403).json({ message: 'Student wallets can only be paid out through approved withdrawal requests.' });
+    }
+
+    const source = String(body.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'SAVINGS' : 'PLAY';
+    const amount = round2(Number(body.amount));
+    const wallet = (await getWalletByUserId(target.id)) || (await ensureWalletForUser(target.id));
+    const field = sourceField(source);
+    const balance = round2(Number(wallet[field] || 0));
+    if (balance < amount) {
+      return res.status(400).json({ message: 'Insufficient ' + sourceLabel(source) + ' balance for this withdrawal.' });
+    }
+
+    const fee = computeDeveloperFee(amount);
+    const net = round2(amount - fee);
+    if (!(net > 0)) {
+      return res.status(400).json({ message: 'Withdrawal amount is too small after the 10% developer fee.' });
+    }
+
+    const phone = momo.normalizePhone(body.phone || target.phone_number || req.user.phone_number);
+    if (!phone) return res.status(400).json({ message: 'Enter a valid Ugandan MoMo number for the payout.' });
+
+    const newBalance = round2(balance - amount);
+    const patch = {};
+    patch[field] = newBalance;
+    await updateWallet(wallet.id, patch);
+
+    const payout = await momo.requestWithdrawal({
+      phone: phone,
+      amount: net,
+      userId: target.id,
+      reference: 'WD-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+    });
+    await createTransaction({
+      wallet_id: wallet.id,
+      trans_type: 'WITHDRAWAL',
+      amount: amount,
+      balance_after: newBalance,
+      description: sourceLabel(source).charAt(0).toUpperCase() + sourceLabel(source).slice(1) + ' withdrawal of ' +
+        amount.toLocaleString('en-US') + ' UGX (net ' + net.toLocaleString('en-US') + ' UGX after 10% developer fee) to ' + phone,
+      reference_text: payout.referenceId
+    });
+    await creditDeveloperFee(
+      fee,
+      'Developer fee (10%) on withdrawal of ' + amount.toLocaleString('en-US') + ' UGX to ' + phone,
+      'WD-FEE-' + payout.referenceId
+    );
+
+    const paid = payout.status === 'SUCCESSFUL';
+    return res.json({
+      message: paid
+        ? 'Withdrawal paid out to ' + phone + '.'
+        : 'Withdrawal payout initiated; it is awaiting confirmation from MoMo.',
+      status: paid ? 'PAID' : 'PROCESSING',
+      source: source,
+      grossAmount: amount,
+      fee: fee,
+      netAmount: net,
+      phone: phone,
+      payoutSourcePhone: momo.getTargetPhone(),
+      referenceId: payout.referenceId,
+      mode: payout.mode || momo.getMode(),
+      newBalance: newBalance
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /api/payments/withdraw-requests (role-scoped)                   */
+/* ------------------------------------------------------------------ */
+router.get('/withdraw-requests', requireAuth, async function (req, res, next) {
+  try {
+    const requests = await usersRouter.listScopedWithdrawals(req);
+    return res.json(requests);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/withdraw-requests/:id/approve|reject             */
+/* ------------------------------------------------------------------ */
+router.post('/withdraw-requests/:id/approve', requireAuth, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const result = await usersRouter.reviewWithdrawal(req, req.params.id, 'approve', body.reason || body.note || '', { parentOnly: false });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/withdraw-requests/:id/reject', requireAuth, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const result = await usersRouter.reviewWithdrawal(req, req.params.id, 'reject', body.reason || body.note || '', { parentOnly: false });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/withdraw-requests/:id/payout                     */
+/* ------------------------------------------------------------------ */
+router.post('/withdraw-requests/:id/payout', requireAuth, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const result = await usersRouter.payoutWithdrawalRequest(req, req.params.id, body.phone);
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 module.exports = router;

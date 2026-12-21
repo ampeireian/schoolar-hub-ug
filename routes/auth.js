@@ -44,7 +44,7 @@ const {
 } = require('../middleware/validation');
 
 const router = express.Router();
-const ROLES = ['STUDENT', 'PARENT', 'TEACHER', 'SCHOOL_ADMIN', 'ADMIN'];
+const ROLES = ['STUDENT', 'PARENT', 'TEACHER', 'SCHOOL_ADMIN', 'FINANCE_ADMIN', 'ADMIN'];
 const RESET_MAX_ATTEMPTS = 5;
 
 function otpExpiryIso() {

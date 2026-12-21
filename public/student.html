@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Student portal — stake on teacher-timed quizzes, track payouts, withdraw from play or savings and chat with your linked parent on Schoolar Hub UG.">
+  <meta name="description" content="Student portal — stake on teacher-timed quizzes, track payouts, request withdrawals to a teacher's MoMo number and chat with your linked parent on Schoolar Hub UG.">
   <meta name="theme-color" content="#2d5a27">
   <title>Student portal · Schoolar Hub UG</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -220,7 +220,7 @@
               <div class="card-head">
                 <div>
                   <h2 id="withdrawTitle">Request a withdrawal</h2>
-                  <p>Ask your linked parent to approve a withdrawal from your play balance or protected savings. Your parent pays out through MTN MoMo, minus a 10% developer fee.</p>
+                  <p>Enter your teacher's phone number and your name. A super admin or school finance admin reviews every request and sends the approved payout by MTN MoMo to the teacher's number, minus a 10% developer fee. Your linked parent can also review requests.</p>
                 </div>
               </div>
               <div id="withdrawAlert" class="alert" role="alert" hidden></div>
@@ -240,6 +240,16 @@
                   </div>
                 </div>
                 <div class="field">
+                  <label for="withdrawTeacherPhone">Teacher's phone number</label>
+                  <input id="withdrawTeacherPhone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 0700123456" autocomplete="tel">
+                  <span class="help">Ugandan MTN MoMo number where the approved payout will be sent.</span>
+                </div>
+                <div class="field">
+                  <label for="withdrawStudentName">Your name</label>
+                  <input id="withdrawStudentName" class="input" type="text" maxlength="100" placeholder="e.g. Student Alpha" autocomplete="name">
+                  <span class="help">The name your teacher or school office knows you by.</span>
+                </div>
+                <div class="field">
                   <label for="withdrawReason">What is it for? <span class="optional">(optional)</span></label>
                   <input id="withdrawReason" class="input" type="text" maxlength="200" placeholder="e.g. Exercise book and pens">
                 </div>
@@ -251,7 +261,7 @@
               <div class="card-head">
                 <div>
                   <h2 id="myRequestsTitle">My withdrawal requests</h2>
-                  <p>Track what your parent has approved, rejected or still needs to review.</p>
+                  <p>Track each request from review to payout on the teacher's MoMo number.</p>
                 </div>
               </div>
               <div id="myRequests" aria-live="polite">

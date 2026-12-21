@@ -19,7 +19,7 @@ function canViewWallet(caller, target) {
   if (role === 'ADMIN') return true;
   if (sameValue(caller.id, target.id)) return true;
   if (role === 'PARENT') return sameValue(target.parent_id, caller.id);
-  if (role === 'SCHOOL_ADMIN' || role === 'TEACHER') {
+  if (role === 'SCHOOL_ADMIN' || role === 'TEACHER' || role === 'FINANCE_ADMIN') {
     return Boolean(caller.school_code && target.school_code && sameValue(caller.school_code, target.school_code));
   }
   return false;

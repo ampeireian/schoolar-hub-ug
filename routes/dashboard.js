@@ -131,6 +131,7 @@ router.get('/summary', requireAuth, requireRole('ADMIN'), async function (req, r
         users: users.length,
         admins: countRole('ADMIN'),
         schoolAdmins: countRole('SCHOOL_ADMIN'),
+        financeAdmins: countRole('FINANCE_ADMIN'),
         pendingUsers: users.filter(function (u) { return u.approved === false; }).length
       },
       topStudents: topStudents

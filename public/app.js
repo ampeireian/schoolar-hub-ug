@@ -2,9 +2,9 @@
 (function () {
   'use strict';
 
-  var ROLE_LABELS = { STUDENT: 'Student', PARENT: 'Parent', TEACHER: 'Teacher', SCHOOL_ADMIN: 'School admin', ADMIN: 'Super admin' };
-  var ROLE_HOME = { STUDENT: 'student.html', PARENT: 'parent.html', TEACHER: 'teacher.html', SCHOOL_ADMIN: 'school-admin.html', ADMIN: 'admin.html' };
-  var ROLE_TONE = { STUDENT: '', PARENT: 'green', TEACHER: 'blue', SCHOOL_ADMIN: 'gold', ADMIN: 'gold' };
+  var ROLE_LABELS = { STUDENT: 'Student', PARENT: 'Parent', TEACHER: 'Teacher', SCHOOL_ADMIN: 'School admin', FINANCE_ADMIN: 'Finance admin', ADMIN: 'Super admin' };
+  var ROLE_HOME = { STUDENT: 'student.html', PARENT: 'parent.html', TEACHER: 'teacher.html', SCHOOL_ADMIN: 'school-admin.html', FINANCE_ADMIN: 'finance.html', ADMIN: 'admin.html' };
+  var ROLE_TONE = { STUDENT: '', PARENT: 'green', TEACHER: 'blue', SCHOOL_ADMIN: 'gold', FINANCE_ADMIN: 'blue', ADMIN: 'gold' };
   var THEMES = ['blue', 'black', 'white'];
   var THEME_LABELS = { blue: 'Blue', black: 'Black', white: 'White' };
   /* Module-level modal / quiz timer state */
@@ -1069,14 +1069,17 @@
       var wrap = $('#myRequests');
       if (!wrap) return;
       if (!state.requests.length) {
-        wrap.innerHTML = '<div class="empty"><strong>No withdrawal requests</strong>Ask for a parent-approved withdrawal from your play balance or protected savings and track it here.</div>';
+        wrap.innerHTML = '<div class="empty"><strong>No withdrawal requests</strong>Request a withdrawal from your play balance or protected savings, add your teacher\'s phone number and track the review here.</div>';
         return;
       }
       wrap.innerHTML = state.requests.map(function (r) {
+        var payoutMeta = r.status === 'PAID' && r.payout_phone
+          ? ' · Paid to ' + esc(r.payout_phone) + (r.paid_at ? ' on ' + esc(shortDateTime(r.paid_at)) : '')
+          : (r.teacher_phone ? ' · Payout phone ' + esc(r.teacher_phone) : '');
         return '<div class="request-card">' +
           '<div class="request-top">' +
             '<div><div class="request-amount">' + esc(money(r.amount)) + (r.source ? ' <span class="badge neutral">' + (String(r.source).toUpperCase() === 'SAVINGS' ? 'Savings' : 'Play') + '</span>' : '') + '</div>' +
-            '<div class="request-meta">Requested ' + esc(shortDateTime(r.created_at)) + (r.reason ? ' · ' + esc(r.reason) : '') + '</div></div>' +
+            '<div class="request-meta">Requested ' + esc(shortDateTime(r.created_at)) + payoutMeta + (r.reason ? ' · ' + esc(r.reason) : '') + '</div></div>' +
             statusBadge(r.status) +
           '</div>' +
           (r.reviewer_note ? '<div class="request-meta mt-2"><strong>Reviewer note:</strong> ' + esc(r.reviewer_note) + ' · ' + esc(r.reviewer_name || 'Reviewer') + '</div>' : '') +
@@ -1266,12 +1269,17 @@
       });
     }
 
+    var withdrawNameInput = $('#withdrawStudentName');
+    if (withdrawNameInput && !withdrawNameInput.value) withdrawNameInput.value = user.username || '';
+
     var withdrawBtn = $('#withdrawRequestBtn');
     if (withdrawBtn) {
       withdrawBtn.addEventListener('click', function () {
         var amount = Number(val('withdrawAmount'));
         var reason = val('withdrawReason');
         var source = String(val('withdrawSource') || 'PLAY').toUpperCase();
+        var teacherPhone = normalizePhone(val('withdrawTeacherPhone'));
+        var studentName = val('withdrawStudentName') || user.username || '';
         var sourceBalance = state.wallet ? Number(source === 'SAVINGS' ? state.wallet.savings_balance : state.wallet.play_balance) || 0 : 0;
         setAlert('#withdrawAlert', '');
         if (!isFinite(amount) || amount <= 0) { setAlert('#withdrawAlert', 'Enter an amount greater than 0.', 'error'); return; }
@@ -1279,15 +1287,21 @@
           setAlert('#withdrawAlert', 'You cannot request more than your ' + source.toLowerCase() + ' balance of ' + money(sourceBalance) + '.', 'error');
           return;
         }
+        if (!teacherPhone) { setAlert('#withdrawAlert', 'Enter a valid Ugandan teacher phone number for the payout, e.g. 0700123456.', 'error'); $('#withdrawTeacherPhone').focus(); return; }
+        if (studentName.length < 2) { setAlert('#withdrawAlert', 'Enter your name so the reviewer can identify you.', 'error'); $('#withdrawStudentName').focus(); return; }
         setBusy(withdrawBtn, true, 'Sending request…');
         api('/api/users/' + encodeURIComponent(user.id) + '/withdrawal-request', {
-          method: 'POST', body: { amount: amount, source: source, reason: reason || 'Personal withdrawal request' }
+          method: 'POST', body: {
+            amount: amount, source: source, reason: reason || 'Personal withdrawal request',
+            teacherPhone: teacherPhone, studentName: studentName
+          }
         }).then(function (data) {
           setBusy(withdrawBtn, false, null, 'Request withdrawal');
           $('#withdrawAmount').value = '';
           $('#withdrawReason').value = '';
-          setAlert('#withdrawAlert', data.message || 'Withdrawal request submitted for parent approval.', 'success');
-          toast('Withdrawal request sent to your parent for approval.', 'success');
+          $('#withdrawTeacherPhone').value = '';
+          setAlert('#withdrawAlert', data.message || 'Withdrawal request submitted for review.', 'success');
+          toast('Withdrawal request sent for review.', 'success');
           refreshStudent();
         }).catch(function (err) {
           setBusy(withdrawBtn, false, null, 'Request withdrawal');
@@ -1764,7 +1778,7 @@
             '<div>' +
               '<div class="row"><span class="avatar sm green" aria-hidden="true">' + esc(initials(r.student_name)) + '</span><span class="strong">' + esc(r.student_name || 'Student') + '</span><span class="badge neutral">' + source + '</span></div>' +
               '<div class="request-amount mt-2">' + esc(money(gross)) + '</div>' +
-              '<div class="request-meta">' + esc(r.reason || 'No reason given') + ' - Requested ' + esc(shortDateTime(r.created_at)) + '</div>' +
+              '<div class="request-meta">' + esc(r.reason || 'No reason given') + ' - Requested ' + esc(shortDateTime(r.created_at)) + (r.teacher_phone ? ' - Payout to ' + esc(r.teacher_phone) : '') + '</div>' +
             '</div>' +
             statusBadge(r.status) +
           '</div>' +
@@ -1952,7 +1966,7 @@
       var fee = Math.round(gross * 0.1 * 100) / 100;
       var net = Math.round((gross - fee) * 100) / 100;
       var source = String(reqItem.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'protected savings' : 'play balance';
-      var defaultPhone = user.phone_number || '';
+      var defaultPhone = reqItem.teacher_phone || user.phone_number || '';
       var bodyHtml =
         '<div class="stack-sm">' +
           '<div class="row">' +
@@ -1968,9 +1982,9 @@
           '<p class="small muted">The net amount is disbursed from the platform developer MoMo account to this phone number. In live mode MTN MoMo sends the payout request; in simulated mode it settles immediately without real money.</p>' +
           '<div id="payoutAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
-            '<label for="payoutPhone">Parent MoMo phone number</label>' +
+            '<label for="payoutPhone">Teacher / payout MoMo phone number</label>' +
             '<input id="payoutPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456" value="' + esc(defaultPhone) + '" data-autofocus>' +
-            '<span class="help">Enter the registered MTN MoMo number for the parent. Ugandan numbers like 0700123456 or +256700123456 are accepted.</span>' +
+            '<span class="help">Defaults to the teacher phone your child submitted. Ugandan numbers like 0700123456 or +256700123456 are accepted.</span>' +
           '</div>' +
         '</div>';
       openModal({
@@ -2016,7 +2030,7 @@
           '</div>' +
           '<div class="fee-box"><strong>Reason given:</strong> ' + esc(reqItem.reason || 'No reason given') + '</div>' +
           '<p class="small muted">' + (isApprove
-            ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source) + ' immediately and holds the request as APPROVED. The 10% developer fee (' + esc(money(fee)) + ') is retained and the net ' + esc(money(net)) + ' is ready to pay out to your MoMo phone.'
+            ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source) + ' immediately and holds the request as APPROVED. The 10% developer fee (' + esc(money(fee)) + ') is retained and the net ' + esc(money(net)) + ' is ready to pay out to the teacher\'s MoMo phone' + (reqItem.teacher_phone ? ' (' + esc(reqItem.teacher_phone) + ')' : '') + ' or a number you choose.'
             : 'Rejecting leaves the student\'s ' + esc(source) + ' unchanged. Add a short reason so they understand your decision.') + '</p>' +
           '<div id="reviewAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
@@ -2616,7 +2630,7 @@
     var callerRole = opts.callerRole;
     var isSuper = callerRole === 'ADMIN';
     var roleChoices = isSuper
-      ? [{ value: 'STUDENT', label: 'Student' }, { value: 'PARENT', label: 'Parent' }, { value: 'TEACHER', label: 'Teacher' }, { value: 'SCHOOL_ADMIN', label: 'School admin' }, { value: 'ADMIN', label: 'Super admin' }]
+      ? [{ value: 'STUDENT', label: 'Student' }, { value: 'PARENT', label: 'Parent' }, { value: 'TEACHER', label: 'Teacher' }, { value: 'SCHOOL_ADMIN', label: 'School admin' }, { value: 'FINANCE_ADMIN', label: 'Finance admin' }, { value: 'ADMIN', label: 'Super admin' }]
       : [{ value: 'STUDENT', label: 'Student' }, { value: 'PARENT', label: 'Parent' }, { value: 'TEACHER', label: 'Teacher' }];
 
     var bodyHtml =
@@ -2659,7 +2673,7 @@
 
     openModal({
       title: 'Add a user',
-      subtitle: 'Create a student, parent or teacher account',
+      subtitle: isSuper ? 'Create a student, parent, teacher, school admin, finance admin or super admin' : 'Create a student, parent or teacher account',
       body: bodyHtml,
       footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn" id="addUserConfirmBtn">Create account</button>',
       size: 'wide'
@@ -2959,6 +2973,237 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Shared: withdrawal request management (ADMIN / FINANCE_ADMIN)       */
+  /* ------------------------------------------------------------------ */
+
+  function withdrawalSourceLabel(source) {
+    return String(source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'Protected savings' : 'Play balance';
+  }
+
+  function filterWithdrawalRequests(list, search, status) {
+    var q = String(search || '').trim().toLowerCase();
+    var wanted = String(status || '').toUpperCase();
+    return (list || []).filter(function (r) {
+      if (wanted && String(r.status || '').toUpperCase() !== wanted) return false;
+      if (!q) return true;
+      return [
+        r.id, r.student_name, r.student_account_name, r.student_class, r.student_email,
+        r.teacher_phone, r.payout_phone, r.school_code, r.school_name, r.reason,
+        r.status, r.reviewer_note, r.reviewer_name
+      ].some(function (v) { return String(v === null || v === undefined ? '' : v).toLowerCase().indexOf(q) !== -1; });
+    }).slice().sort(function (a, b) {
+      var ta = new Date(a.created_at || 0).getTime() || 0;
+      var tb = new Date(b.created_at || 0).getTime() || 0;
+      if (tb !== ta) return tb - ta;
+      return Number(b.id || 0) - Number(a.id || 0);
+    });
+  }
+
+  function withdrawalNetEstimate(request) {
+    var gross = Number(request.amount || 0);
+    var stored = Number(request.net_amount || 0);
+    if (stored > 0) return stored;
+    var fee = Math.round(gross * 0.1 * 100) / 100;
+    return Math.round((gross - fee) * 100) / 100;
+  }
+
+  function renderWithdrawalsTable(body, requests, handlers) {
+    if (!body) return;
+    if (!requests.length) {
+      body.innerHTML = '<tr><td colspan="7"><div class="empty"><strong>No withdrawal requests found</strong>Requests submitted by students will appear here for central review and payout.</div></td></tr>';
+      return;
+    }
+    body.innerHTML = requests.map(function (r) {
+      var status = String(r.status || '').toUpperCase();
+      var gross = Number(r.amount || 0);
+      var fee = r.fee !== undefined && r.fee !== null && Number(r.fee) > 0 ? Number(r.fee) : Math.round(gross * 0.1 * 100) / 100;
+      var net = r.net_amount !== undefined && r.net_amount !== null && Number(r.net_amount) > 0 ? Number(r.net_amount) : Math.round((gross - fee) * 100) / 100;
+      var hasFinalAmounts = status === 'APPROVED' || status === 'PAID' || status === 'PROCESSING';
+      var studentMeta = r.student_account_name || r.student_email || '';
+      if (r.student_class) studentMeta += (studentMeta ? ' - ' : '') + r.student_class;
+      var phoneHtml = status === 'PAID' && r.payout_phone
+        ? '<div class="cell-main">' + esc(r.payout_phone) + '</div><div class="cell-sub">Paid' + (r.paid_at ? ' ' + esc(shortDateTime(r.paid_at)) : '') + '</div>'
+        : '<div class="cell-main">' + esc(r.teacher_phone || r.payout_phone || 'Not submitted') + '</div><div class="cell-sub">Teacher payout MoMo</div>';
+      var actions = '';
+      if (status === 'PENDING') {
+        actions =
+          '<button type="button" class="btn forest sm js-withdraw-review" data-id="' + esc(r.id) + '" data-action="approve">Approve</button>' +
+          '<button type="button" class="btn outline sm js-withdraw-review" data-id="' + esc(r.id) + '" data-action="reject">Reject</button>';
+      } else if (status === 'APPROVED') {
+        actions = '<button type="button" class="btn forest sm js-withdraw-payout" data-id="' + esc(r.id) + '">Pay out</button>';
+      } else {
+        actions = '<span class="tiny muted">' + (status === 'PAID' ? 'Paid out' : status === 'REJECTED' ? 'Closed' : 'Awaiting MoMo') + '</span>';
+      }
+      return '<tr>' +
+        '<td><div class="cell-main">Request #' + esc(r.id) + '</div><div class="cell-sub">' + esc(shortDateTime(r.submitted_at || r.created_at)) + '</div>' +
+          (r.reason ? '<div class="cell-sub">' + esc(r.reason) + '</div>' : '') + '</td>' +
+        '<td><div class="row"><span class="avatar sm green" aria-hidden="true">' + esc(initials(r.student_name)) + '</span>' +
+          '<div><div class="cell-main">' + esc(r.student_name || 'Student') + '</div><div class="cell-sub">' + esc(studentMeta) + '</div></div></div></td>' +
+        '<td>' + phoneHtml + '</td>' +
+        '<td class="num"><div class="cell-main money">' + esc(money(gross)) + '</div>' +
+          '<div class="cell-sub">' + esc(withdrawalSourceLabel(r.source)) + '</div>' +
+          (hasFinalAmounts
+            ? '<div class="cell-sub">Fee ' + esc(money(fee)) + ' - Net ' + esc(money(net)) + '</div>'
+            : '<div class="cell-sub">10% fee on approval</div>') + '</td>' +
+        '<td><div class="cell-main">' + esc(r.school_code || 'No school') + '</div><div class="cell-sub">' + esc(r.school_name || '') + '</div></td>' +
+        '<td>' + statusBadge(r.status) +
+          (r.reviewer_name ? '<div class="cell-sub">By ' + esc(r.reviewer_name) + '</div>' : '') +
+          (r.reviewer_note ? '<div class="cell-sub">' + esc(r.reviewer_note) + '</div>' : '') + '</td>' +
+        '<td><div class="btn-row">' + actions + '</div></td>' +
+      '</tr>';
+    }).join('');
+
+    var findRequest = function (id) {
+      return requests.find(function (r) { return String(r.id) === String(id); });
+    };
+    $$('.js-withdraw-review', body).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var request = findRequest(btn.getAttribute('data-id'));
+        if (request && handlers && typeof handlers.onReview === 'function') {
+          handlers.onReview(request, btn.getAttribute('data-action'));
+        }
+      });
+    });
+    $$('.js-withdraw-payout', body).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var request = findRequest(btn.getAttribute('data-id'));
+        if (request && handlers && typeof handlers.onPayout === 'function') handlers.onPayout(request);
+      });
+    });
+  }
+
+  function openWithdrawalReviewModal(reqItem, action, onDone) {
+    var isApprove = action === 'approve';
+    var source = withdrawalSourceLabel(reqItem.source);
+    var gross = Number(reqItem.amount || 0);
+    var fee = Math.round(gross * 0.1 * 100) / 100;
+    var net = Math.round((gross - fee) * 100) / 100;
+    var bodyHtml =
+      '<div class="stack-sm">' +
+        '<div class="row">' +
+          '<span class="avatar green" aria-hidden="true">' + esc(initials(reqItem.student_name)) + '</span>' +
+          '<div class="grow"><div class="strong">' + esc(reqItem.student_name || 'Student') + '</div>' +
+            '<div class="tiny muted">' + esc(reqItem.student_class || 'Student') + ' - request #' + esc(reqItem.id) + (reqItem.school_code ? ' - ' + esc(reqItem.school_code) : '') + '</div></div>' +
+          '<span class="request-amount">' + esc(money(gross)) + '</span>' +
+        '</div>' +
+        '<div class="fee-box">' +
+          '<div><strong>Withdraw from:</strong> ' + esc(source) + '</div>' +
+          '<div><strong>Teacher payout phone:</strong> ' + esc(reqItem.teacher_phone || 'Not submitted') + '</div>' +
+          (isApprove ? '<div><strong>Developer fee (10%):</strong> ' + esc(money(fee)) + ' retained by the platform</div><div><strong>Net payout to teacher phone:</strong> ' + esc(money(net)) + '</div>' : '') +
+        '</div>' +
+        '<div class="fee-box"><strong>Reason given:</strong> ' + esc(reqItem.reason || 'No reason given') + '</div>' +
+        '<p class="small muted">' + (isApprove
+          ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source.toLowerCase()) + ' immediately and holds the request as APPROVED, ready for MoMo payout to the teacher phone or another number you choose.'
+          : 'Rejecting leaves the student\'s ' + esc(source.toLowerCase()) + ' unchanged. Add a short reason so they understand the decision.') + '</p>' +
+        '<div id="withdrawReviewAlert" class="alert error" role="alert" hidden></div>' +
+        '<div class="field">' +
+          '<label for="withdrawReviewReason">' + (isApprove ? 'Note to student <span class="optional">(optional)</span>' : 'Reason for rejection') + '</label>' +
+          '<textarea id="withdrawReviewReason" class="textarea" rows="3" maxlength="300" placeholder="' + (isApprove ? 'e.g. Approved for school supplies' : 'e.g. Save this amount for next term') + '"></textarea>' +
+        '</div>' +
+      '</div>';
+    openModal({
+      title: isApprove ? 'Approve withdrawal request' : 'Reject withdrawal request',
+      subtitle: 'Withdrawal request #' + reqItem.id,
+      body: bodyHtml,
+      footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn ' + (isApprove ? 'forest' : 'danger') + '" id="withdrawReviewConfirmBtn">' + (isApprove ? 'Approve request' : 'Reject request') + '</button>',
+      size: ''
+    });
+    var confirmBtn = $('#withdrawReviewConfirmBtn');
+    if (!confirmBtn) return;
+    confirmBtn.addEventListener('click', function () {
+      var note = val('withdrawReviewReason');
+      setAlert('#withdrawReviewAlert', '');
+      if (!isApprove && note.length < 2) {
+        setAlert('#withdrawReviewAlert', 'Add a short reason for rejecting this request.', 'error');
+        var field = $('#withdrawReviewReason');
+        if (field) field.focus();
+        return;
+      }
+      setBusy(confirmBtn, true, isApprove ? 'Approving...' : 'Rejecting...');
+      api('/api/payments/withdraw-requests/' + encodeURIComponent(reqItem.id) + (isApprove ? '/approve' : '/reject'), {
+        method: 'POST', body: { reason: note }
+      }).then(function (data) {
+        setBusy(confirmBtn, false, null, isApprove ? 'Approve request' : 'Reject request');
+        closeModal();
+        toast(data.message || (isApprove ? 'Withdrawal approved.' : 'Withdrawal rejected.'), 'success');
+        if (isApprove) {
+          var approved = Object.assign({}, reqItem, {
+            status: 'APPROVED',
+            fee: fee,
+            net_amount: net
+          });
+          openWithdrawalPayoutModal(approved, onDone);
+        } else if (typeof onDone === 'function') {
+          onDone();
+        }
+      }).catch(function (err) {
+        setBusy(confirmBtn, false, null, isApprove ? 'Approve request' : 'Reject request');
+        setAlert('#withdrawReviewAlert', errorMessage(err), 'error');
+      });
+    });
+  }
+
+  function openWithdrawalPayoutModal(reqItem, onDone) {
+    var gross = Number(reqItem.amount || 0);
+    var fee = Math.round(gross * 0.1 * 100) / 100;
+    var net = Math.round((gross - fee) * 100) / 100;
+    var source = withdrawalSourceLabel(reqItem.source);
+    var defaultPhone = reqItem.teacher_phone || reqItem.payout_phone || '';
+    var bodyHtml =
+      '<div class="stack-sm">' +
+        '<div class="row">' +
+          '<span class="avatar green" aria-hidden="true">' + esc(initials(reqItem.student_name)) + '</span>' +
+          '<div class="grow"><div class="strong">' + esc(reqItem.student_name || 'Student') + '</div>' +
+            '<div class="tiny muted">' + esc(reqItem.student_class || 'Student') + ' - request #' + esc(reqItem.id) + '</div></div>' +
+          '<span class="request-amount">' + esc(money(gross)) + '</span>' +
+        '</div>' +
+        '<div class="fee-box">' +
+          '<div><strong>Gross approved:</strong> ' + esc(money(gross)) + ' (deducted from ' + esc(source.toLowerCase()) + ' at approval)</div>' +
+          '<div><strong>Developer fee (10%):</strong> ' + esc(money(fee)) + ' retained by the platform</div>' +
+          '<div><strong>Net payout to phone:</strong> ' + esc(money(net)) + '</div>' +
+        '</div>' +
+        '<p class="small muted">The net amount is disbursed from the platform developer MoMo account to this phone number. In live mode MTN MoMo sends the payout request; in simulated mode it settles immediately without real money.</p>' +
+        '<div id="withdrawPayoutAlert" class="alert error" role="alert" hidden></div>' +
+        '<div class="field">' +
+          '<label for="withdrawPayoutPhone">Teacher / payout MoMo phone number</label>' +
+          '<input id="withdrawPayoutPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456" value="' + esc(defaultPhone) + '" data-autofocus>' +
+          '<span class="help">Defaults to the teacher phone the student submitted. Ugandan numbers like 0700123456 or +256700123456 are accepted.</span>' +
+        '</div>' +
+      '</div>';
+    openModal({
+      title: 'Send withdrawal payout via MTN MoMo',
+      subtitle: (reqItem.student_name || 'Student') + ' - withdrawal request #' + reqItem.id,
+      body: bodyHtml,
+      footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn forest" id="withdrawPayoutConfirmBtn">Send payout</button>',
+      size: ''
+    });
+    var confirmBtn = $('#withdrawPayoutConfirmBtn');
+    if (!confirmBtn) return;
+    confirmBtn.addEventListener('click', function () {
+      var phone = normalizePhone(val('withdrawPayoutPhone'));
+      setAlert('#withdrawPayoutAlert', '');
+      if (!phone) {
+        setAlert('#withdrawPayoutAlert', 'Enter a valid Ugandan MoMo number, e.g. 0700123456.', 'error');
+        var field = $('#withdrawPayoutPhone');
+        if (field) field.focus();
+        return;
+      }
+      setBusy(confirmBtn, true, 'Sending payout...');
+      api('/api/payments/withdraw-requests/' + encodeURIComponent(reqItem.id) + '/payout', {
+        method: 'POST', body: { phone: phone }
+      }).then(function (data) {
+        setBusy(confirmBtn, false, null, 'Send payout');
+        closeModal();
+        toast(data.message || 'Withdrawal payout sent.', 'success');
+        if (typeof onDone === 'function') onDone();
+      }).catch(function (err) {
+        setBusy(confirmBtn, false, null, 'Send payout');
+        setAlert('#withdrawPayoutAlert', errorMessage(err), 'error');
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Super admin portal                                                   */
   /* ------------------------------------------------------------------ */
 
@@ -2967,8 +3212,9 @@
     if (!user) return;
 
     var state = {
-      user: user, summary: null, schools: [], users: [], devSummary: null, devLogs: [],
-      locked: false, lockState: null, schoolFilter: '', roleFilter: '', search: ''
+      user: user, summary: null, schools: [], users: [], withdrawals: [], devSummary: null, devLogs: [],
+      locked: false, lockState: null, schoolFilter: '', roleFilter: '', search: '',
+      withdrawStatusFilter: '', withdrawSearch: ''
     };
     var firstName = String(user.username || 'Administrator').split(' ')[0];
     setText('#adminGreeting', 'Welcome back, ' + firstName + '.');
@@ -2989,6 +3235,7 @@
       setText('#rosterTeachers', String(counts.teachers || 0));
       setText('#rosterParents', String(counts.parents || 0));
       setText('#rosterSchoolAdmins', String(counts.schoolAdmins || 0));
+      setText('#rosterFinanceAdmins', String(counts.financeAdmins || 0));
       setText('#rosterAdmins', String(counts.admins || 0));
       setText('#rosterSchools', String(counts.schools || 0));
       setText('#rosterPending', String(counts.pendingSchools || 0));
@@ -2998,6 +3245,7 @@
         { label: 'Parents', value: Number(counts.parents || 0), display: String(Number(counts.parents || 0)), color: 'var(--chart-green)' },
         { label: 'Teachers', value: Number(counts.teachers || 0), display: String(Number(counts.teachers || 0)), color: 'var(--chart-blue)' },
         { label: 'School admins', value: Number(counts.schoolAdmins || 0), display: String(Number(counts.schoolAdmins || 0)), color: 'var(--chart-gold)' },
+        { label: 'Finance admins', value: Number(counts.financeAdmins || 0), display: String(Number(counts.financeAdmins || 0)), color: 'var(--chart-blue)' },
         { label: 'Super admins', value: Number(counts.admins || 0), display: String(Number(counts.admins || 0)), color: 'var(--chart-red)' }
       ], String(Number(counts.users || 0)), 'Accounts');
       renderDashboardCalendar(state.schools.map(function (s) { return s.created_at; }), 'School registration dates this month.');
@@ -3140,6 +3388,26 @@
       });
     }
 
+    function renderWithdrawals() {
+      var body = $('#adminWithdrawalsBody');
+      if (!body) return;
+      var all = state.withdrawals || [];
+      var rows = filterWithdrawalRequests(all, state.withdrawSearch, state.withdrawStatusFilter);
+      setText('#adminWithdrawCount', rows.length + ' of ' + all.length + ' withdrawal requests shown');
+      var pending = all.filter(function (r) { return String(r.status || '').toUpperCase() === 'PENDING'; }).length;
+      var awaitingNet = all.filter(function (r) { return String(r.status || '').toUpperCase() === 'APPROVED'; })
+        .reduce(function (sum, r) { return sum + withdrawalNetEstimate(r); }, 0);
+      var paidNet = all.filter(function (r) { return String(r.status || '').toUpperCase() === 'PAID' || String(r.status || '').toUpperCase() === 'PROCESSING'; })
+        .reduce(function (sum, r) { return sum + withdrawalNetEstimate(r); }, 0);
+      setText('#adminWithdrawPending', String(pending));
+      setText('#adminWithdrawApprovedNet', money(awaitingNet));
+      setText('#adminWithdrawPaidTotal', money(paidNet));
+      renderWithdrawalsTable(body, rows, {
+        onReview: function (request, action) { openWithdrawalReviewModal(request, action, refreshAll); },
+        onPayout: function (request) { openWithdrawalPayoutModal(request, refreshAll); }
+      });
+    }
+
     function renderTopStudents() {
       var body = $('#topStudentsBody');
       if (!body) return;
@@ -3190,6 +3458,7 @@
         api('/api/dashboard/summary'),
         api('/api/schools'),
         api('/api/users'),
+        api('/api/payments/withdraw-requests'),
         api('/api/dashboard/developer'),
         api('/api/dashboard/developer/logs'),
         api('/api/admin/lock/status', { auth: false })
@@ -3197,13 +3466,15 @@
         state.summary = results[0] || {};
         state.schools = Array.isArray(results[1]) ? results[1] : [];
         state.users = Array.isArray(results[2]) ? results[2] : [];
-        state.devSummary = results[3] || {};
-        state.devLogs = Array.isArray(results[4]) ? results[4] : [];
-        state.lockState = results[5] || {};
+        state.withdrawals = Array.isArray(results[3]) ? results[3] : [];
+        state.devSummary = results[4] || {};
+        state.devLogs = Array.isArray(results[5]) ? results[5] : [];
+        state.lockState = results[6] || {};
         renderStats();
         renderLock();
         renderSchools();
         renderUsers();
+        renderWithdrawals();
         renderTopStudents();
         renderDeveloper();
       }).catch(function (err) {
@@ -3271,7 +3542,273 @@
     var search = $('#adminSearch');
     if (search) search.addEventListener('input', function () { state.search = String(search.value || ''); renderUsers(); });
 
+    var withdrawStatusFilter = $('#adminWithdrawStatusFilter');
+    if (withdrawStatusFilter) {
+      withdrawStatusFilter.addEventListener('change', function () {
+        state.withdrawStatusFilter = String(withdrawStatusFilter.value || '');
+        renderWithdrawals();
+      });
+    }
+    var withdrawSearch = $('#adminWithdrawSearch');
+    if (withdrawSearch) {
+      withdrawSearch.addEventListener('input', function () {
+        state.withdrawSearch = String(withdrawSearch.value || '');
+        renderWithdrawals();
+      });
+    }
+    var withdrawRefreshBtn = $('#adminWithdrawRefreshBtn');
+    if (withdrawRefreshBtn) {
+      withdrawRefreshBtn.addEventListener('click', function () {
+        setBusy(withdrawRefreshBtn, true, 'Refreshing...');
+        refreshAll().then(function () {
+          setBusy(withdrawRefreshBtn, false, null, 'Refresh requests');
+        });
+      });
+    }
+
     refreshAll();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Finance super admin portal (school-scoped)                           */
+  /* ------------------------------------------------------------------ */
+
+  function initFinance() {
+    var user = portalSetup(['FINANCE_ADMIN']);
+    if (!user) return;
+
+    var state = {
+      user: user, school: null, users: [], wallets: {}, withdrawals: [],
+      studentSearch: '', withdrawStatusFilter: '', withdrawSearch: ''
+    };
+    var schoolCode = String(user.school_code || '');
+    var firstName = String(user.username || 'Finance Admin').split(' ')[0];
+    setText('#financeGreeting', 'Welcome, ' + firstName + '.');
+    setText('#financeSchoolName', user.school_name || 'Your selected school');
+    setText('#financeSchoolCode', schoolCode || '-');
+    setText('#financeHeroMeta', (user.school_name || 'Your selected school') + ' - Finance management');
+    setText('#financeStudentsMeta', 'Enrolled in ' + (user.school_name || 'your school'));
+
+    function students() {
+      return state.users.filter(function (u) { return String(u.role || '').toUpperCase() === 'STUDENT'; });
+    }
+
+    function studentWallet(id) {
+      return state.wallets[String(id)] || { play_balance: 0, savings_balance: 0 };
+    }
+
+    function populateStudentSelect() {
+      var sel = $('#financeDepositStudent');
+      if (!sel) return;
+      var current = sel.value;
+      var list = students();
+      sel.innerHTML = options(list.map(function (s) {
+        return { value: s.id, label: s.username + (s.class_name ? ' (' + s.class_name + ')' : '') };
+      }), current, true, list.length ? 'Choose a student...' : 'No students in your school yet');
+    }
+
+    function renderStats() {
+      var list = students();
+      var totals = list.reduce(function (acc, s) {
+        var w = studentWallet(s.id);
+        acc.play += Number(w.play_balance || 0);
+        acc.savings += Number(w.savings_balance || 0);
+        return acc;
+      }, { play: 0, savings: 0 });
+      setText('#financeStatStudents', String(list.length));
+      setText('#financeStatPlay', money(totals.play));
+      setText('#financeStatSavings', money(totals.savings));
+      var all = state.withdrawals || [];
+      var pending = all.filter(function (r) { return String(r.status || '').toUpperCase() === 'PENDING'; }).length;
+      setText('#financeStatPending', String(pending));
+      setText('#financePendingMeta', all.length + ' request' + (all.length === 1 ? '' : 's') + ' in total for your school');
+    }
+
+    function renderStudents() {
+      var body = $('#financeStudentsBody');
+      if (!body) return;
+      var q = state.studentSearch.trim().toLowerCase();
+      var allStudents = students();
+      var list = allStudents.filter(function (s) {
+        if (!q) return true;
+        return [s.username, s.email, s.class_name, s.phone_number].some(function (v) {
+          return String(v || '').toLowerCase().indexOf(q) !== -1;
+        });
+      });
+      setText('#financeStudentsCount', list.length + ' of ' + allStudents.length + ' student(s) shown');
+      if (!list.length) {
+        body.innerHTML = '<tr><td colspan="5"><div class="empty"><strong>No students found</strong>' +
+          (q ? 'Try clearing your search.' : 'Students registered at your school will appear here.') + '</div></td></tr>';
+        return;
+      }
+      body.innerHTML = list.map(function (s) {
+        var w = studentWallet(s.id);
+        return '<tr>' +
+          '<td><div class="row"><span class="avatar sm green" aria-hidden="true">' + esc(initials(s.username)) + '</span>' +
+            '<div><div class="cell-main">' + esc(s.username) + '</div><div class="cell-sub">' + esc(s.email || '') + '</div></div></div></td>' +
+          '<td>' + esc(s.class_name || '-') + '</td>' +
+          '<td class="num strong">' + esc(money(w.play_balance)) + '</td>' +
+          '<td class="num">' + esc(money(w.savings_balance)) + '</td>' +
+          '<td><button type="button" class="btn outline sm js-finance-topup" data-user-id="' + esc(s.id) + '">Top up</button></td>' +
+        '</tr>';
+      }).join('');
+      $$('.js-finance-topup', body).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var sel = $('#financeDepositStudent');
+          if (sel) sel.value = btn.getAttribute('data-user-id');
+          var card = $('#deposit');
+          if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          var amountInput = $('#financeDepositAmount');
+          if (amountInput) amountInput.focus();
+        });
+      });
+    }
+
+    function renderWithdrawals() {
+      var body = $('#financeWithdrawalsBody');
+      if (!body) return;
+      var all = state.withdrawals || [];
+      var rows = filterWithdrawalRequests(all, state.withdrawSearch, state.withdrawStatusFilter);
+      setText('#financeWithdrawCount', rows.length + ' of ' + all.length + ' withdrawal requests shown for your school');
+      var pending = all.filter(function (r) { return String(r.status || '').toUpperCase() === 'PENDING'; }).length;
+      var awaitingNet = all.filter(function (r) { return String(r.status || '').toUpperCase() === 'APPROVED'; })
+        .reduce(function (sum, r) { return sum + withdrawalNetEstimate(r); }, 0);
+      var paidNet = all.filter(function (r) {
+        var status = String(r.status || '').toUpperCase();
+        return status === 'PAID' || status === 'PROCESSING';
+      }).reduce(function (sum, r) { return sum + withdrawalNetEstimate(r); }, 0);
+      setText('#financeWithdrawPending', String(pending));
+      setText('#financeWithdrawApprovedNet', money(awaitingNet));
+      setText('#financeWithdrawPaidTotal', money(paidNet));
+      renderWithdrawalsTable(body, rows, {
+        onReview: function (request, action) { openWithdrawalReviewModal(request, action, refreshFinance); },
+        onPayout: function (request) { openWithdrawalPayoutModal(request, refreshFinance); }
+      });
+    }
+
+    function loadWallets(list) {
+      return Promise.all(list.map(function (s) {
+        return api('/api/users/' + encodeURIComponent(s.id) + '/wallet').then(function (data) {
+          state.wallets[String(s.id)] = (data && data.wallet) || data || {};
+        }).catch(function () {
+          if (!state.wallets[String(s.id)]) state.wallets[String(s.id)] = { play_balance: 0, savings_balance: 0 };
+        });
+      }));
+    }
+
+    function refreshFinance() {
+      var schoolCall = schoolCode
+        ? api('/api/schools/' + encodeURIComponent(schoolCode))
+        : Promise.resolve(null);
+      return Promise.all([
+        schoolCall,
+        api('/api/users'),
+        api('/api/payments/withdraw-requests')
+      ]).then(function (results) {
+        state.school = results[0] || null;
+        if (state.school && state.school.name) {
+          setText('#financeSchoolName', state.school.name);
+          setText('#financeHeroMeta', state.school.name + ' - Finance management');
+          setText('#financeStudentsMeta', 'Enrolled in ' + state.school.name);
+        }
+        state.users = Array.isArray(results[1]) ? results[1] : [];
+        state.withdrawals = Array.isArray(results[2]) ? results[2] : [];
+        return loadWallets(students());
+      }).then(function () {
+        populateStudentSelect();
+        renderStats();
+        renderStudents();
+        renderWithdrawals();
+      }).catch(function (err) {
+        toast(errorMessage(err), 'error');
+      });
+    }
+
+    var depositForm = $('#financeDepositForm');
+    if (depositForm) {
+      depositForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var btn = $('#financeDepositBtn');
+        var userId = val('financeDepositStudent');
+        var amount = Number(val('financeDepositAmount'));
+        var phone = normalizePhone(val('financeDepositPhone'));
+        setAlert('#financeDepositAlert', '');
+        if (!userId) {
+          setAlert('#financeDepositAlert', 'Choose a student wallet to top up.', 'error');
+          $('#financeDepositStudent').focus();
+          return;
+        }
+        if (!isFinite(amount) || amount <= 0) {
+          setAlert('#financeDepositAlert', 'Enter a deposit amount greater than 0.', 'error');
+          $('#financeDepositAmount').focus();
+          return;
+        }
+        if (amount > 10000000) {
+          setAlert('#financeDepositAlert', 'Deposit amount cannot exceed UGX 10,000,000.', 'error');
+          $('#financeDepositAmount').focus();
+          return;
+        }
+        if (!phone) {
+          setAlert('#financeDepositAlert', 'Enter a valid Ugandan MoMo phone number, e.g. 0700123456.', 'error');
+          $('#financeDepositPhone').focus();
+          return;
+        }
+        setBusy(btn, true, 'Sending deposit prompt...');
+        api('/api/payments/deposit', { method: 'POST', body: { userId: userId, amount: amount, phone: phone } })
+          .then(function (data) {
+            setBusy(btn, false, null, 'Send deposit prompt');
+            setAlert('#financeDepositAlert', data.message || 'Deposit processed.', 'success');
+            toast(data.message || 'Deposit processed.', 'success');
+            $('#financeDepositAmount').value = '';
+            refreshFinance();
+          }).catch(function (err) {
+            setBusy(btn, false, null, 'Send deposit prompt');
+            setAlert('#financeDepositAlert', errorMessage(err), 'error');
+          });
+      });
+    }
+
+    var studentSearch = $('#financeStudentSearch');
+    if (studentSearch) {
+      studentSearch.addEventListener('input', function () {
+        state.studentSearch = String(studentSearch.value || '');
+        renderStudents();
+      });
+    }
+    var studentsRefreshBtn = $('#financeStudentsRefreshBtn');
+    if (studentsRefreshBtn) {
+      studentsRefreshBtn.addEventListener('click', function () {
+        setBusy(studentsRefreshBtn, true, 'Refreshing...');
+        refreshFinance().then(function () {
+          setBusy(studentsRefreshBtn, false, null, 'Refresh');
+        });
+      });
+    }
+    var withdrawStatusFilter = $('#financeWithdrawStatusFilter');
+    if (withdrawStatusFilter) {
+      withdrawStatusFilter.addEventListener('change', function () {
+        state.withdrawStatusFilter = String(withdrawStatusFilter.value || '');
+        renderWithdrawals();
+      });
+    }
+    var withdrawSearch = $('#financeWithdrawSearch');
+    if (withdrawSearch) {
+      withdrawSearch.addEventListener('input', function () {
+        state.withdrawSearch = String(withdrawSearch.value || '');
+        renderWithdrawals();
+      });
+    }
+    var withdrawRefreshBtn = $('#financeWithdrawRefreshBtn');
+    if (withdrawRefreshBtn) {
+      withdrawRefreshBtn.addEventListener('click', function () {
+        setBusy(withdrawRefreshBtn, true, 'Refreshing...');
+        refreshFinance().then(function () {
+          setBusy(withdrawRefreshBtn, false, null, 'Refresh requests');
+        });
+      });
+    }
+
+    refreshFinance();
   }
 
   /* ------------------------------------------------------------------ */
@@ -3286,6 +3823,7 @@
     else if (page === 'parent') initParent();
     else if (page === 'teacher') initTeacher();
     else if (page === 'school-admin') initSchoolAdmin();
+    else if (page === 'finance') initFinance();
     else if (page === 'admin') initAdmin();
   }
 

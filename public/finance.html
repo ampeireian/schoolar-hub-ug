@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits, withdrawal reviews and MTN MoMo payouts on Schoolar Hub UG.">
+  <meta name="theme-color" content="#2d5a27">
+  <title>Finance portal - Schoolar Hub UG</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="finance" class="portal-body">
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+
+  <div class="portal-shell">
+    <aside class="portal-sidebar" id="portalSidebar" aria-label="Finance admin portal navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="finance.html" aria-label="Schoolar Hub UG finance portal">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub</span>
+            <span class="brand-sub">Finance admin</span>
+          </span>
+        </a>
+        <button type="button" class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close navigation">x</button>
+      </div>
+
+      <div class="side-profile">
+        <span class="avatar lg blue js-user-avatar" aria-hidden="true">?</span>
+        <div class="side-profile-copy">
+          <strong class="js-user-name">Finance admin</strong>
+          <span class="js-user-role">Finance admin</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Finance sections">
+        <span class="side-nav-label">Menu</span>
+        <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">&#9670;</span>Overview</a>
+        <a class="side-link" href="#school-wallets"><span class="side-ico" aria-hidden="true">&#128101;</span>Students &amp; wallets</a>
+        <a class="side-link" href="#deposit"><span class="side-ico" aria-hidden="true">&#43;</span>Top up wallet</a>
+        <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">&#128179;</span>Withdrawals</a>
+      </nav>
+
+      <div class="side-foot">
+        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Blue</span>
+        </button>
+        <button type="button" class="btn outline sm js-logout">Log out</button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <div class="portal-main">
+      <header class="portal-topbar">
+        <div class="portal-topbar-left">
+          <button type="button" class="icon-btn js-sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-controls="portalSidebar" aria-expanded="false">&#9776;</button>
+          <div>
+            <div class="topbar-page-title">Finance management</div>
+            <p class="topbar-page-sub" id="financeSchoolName">Your selected school</p>
+          </div>
+        </div>
+        <div class="portal-topbar-right">
+          <span class="chip topbar-code">School <strong id="financeSchoolCode">-</strong></span>
+          <span class="avatar blue js-user-avatar" aria-hidden="true">?</span>
+        </div>
+      </header>
+
+      <main class="portal-content" id="mainContent">
+        <section class="dash-hero gold" id="overview" aria-labelledby="financeGreeting">
+          <div>
+            <span class="eyebrow">Finance super admin</span>
+            <h1 id="financeGreeting">Welcome, Finance Admin.</h1>
+            <p id="financeHeroMeta">School finance management - deposits, withdrawals and payouts</p>
+          </div>
+          <div class="row hero-chips">
+            <span class="chip">School-scoped access</span>
+            <span class="chip">MTN MoMo deposits</span>
+            <span class="chip">Withdrawal review &amp; payout</span>
+          </div>
+        </section>
+
+        <section class="stats-grid" aria-label="School finance totals">
+          <div class="stat purple">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Students</div>
+            <div class="stat-value" id="financeStatStudents">0</div>
+            <div class="stat-meta" id="financeStudentsMeta">Enrolled in your school</div>
+          </div>
+          <div class="stat blue">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Total play balances</div>
+            <div class="stat-value money" id="financeStatPlay">UGX 0</div>
+            <div class="stat-meta">Available for staking in quizzes</div>
+          </div>
+          <div class="stat green">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Protected savings</div>
+            <div class="stat-value money" id="financeStatSavings">UGX 0</div>
+            <div class="stat-meta">Saved across student wallets</div>
+          </div>
+          <div class="stat gold">
+            <div class="stat-label"><span class="dot" aria-hidden="true"></span>Pending withdrawal requests</div>
+            <div class="stat-value" id="financeStatPending">0</div>
+            <div class="stat-meta" id="financePendingMeta">Awaiting finance review</div>
+          </div>
+        </section>
+
+        <div class="section layout-main mt-5">
+          <section class="card flush" id="school-wallets" aria-labelledby="financeStudentsTitle">
+            <div class="card-body-pad" style="padding-bottom: 0;">
+              <div class="card-head" style="margin-bottom: 16px;">
+                <div>
+                  <h2 id="financeStudentsTitle">Students &amp; wallets</h2>
+                  <p id="financeStudentsCount">Loading students for your school...</p>
+                </div>
+                <button type="button" class="btn outline sm" id="financeStudentsRefreshBtn">Refresh</button>
+              </div>
+              <div class="toolbar">
+                <label class="sr-only" for="financeStudentSearch">Search students</label>
+                <input id="financeStudentSearch" class="input" type="search" placeholder="Search student name, class or phone..." autocomplete="off">
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table" style="min-width: 620px;">
+                <caption class="sr-only">Students and wallet balances in your selected school</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Student</th>
+                    <th scope="col">Class</th>
+                    <th scope="col" class="num">Play balance</th>
+                    <th scope="col" class="num">Savings</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="financeStudentsBody">
+                  <tr><td colspan="5"><div class="empty">Loading school students...</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card" id="deposit" aria-labelledby="financeDepositTitle">
+            <div class="card-head">
+              <div>
+                <h2 id="financeDepositTitle">Top up a student wallet</h2>
+                <p>Start an MTN MoMo deposit for a student in your school. The wallet is credited with the net amount after the 10% developer fee once MoMo confirms; simulated mode settles immediately.</p>
+              </div>
+            </div>
+            <div id="financeDepositAlert" class="alert" role="alert" hidden></div>
+            <form id="financeDepositForm" class="stack-sm mt-3" novalidate>
+              <div class="field">
+                <label for="financeDepositStudent">Student</label>
+                <select id="financeDepositStudent" class="select">
+                  <option value="">Loading students...</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="financeDepositAmount">Deposit amount (UGX)</label>
+                <div class="input-prefix-wrap">
+                  <span class="input-prefix">UGX</span>
+                  <input id="financeDepositAmount" class="input" type="number" inputmode="numeric" min="1" step="50" max="10000000" placeholder="e.g. 5000">
+                </div>
+                <span class="help">Minimum UGX 1, maximum UGX 10,000,000.</span>
+              </div>
+              <div class="field">
+                <label for="financeDepositPhone">MoMo payer phone number</label>
+                <input id="financeDepositPhone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 0700123456" autocomplete="tel">
+                <span class="help">The MTN MoMo number that receives the deposit prompt. Ugandan numbers like 0700123456 or +256700123456 are accepted.</span>
+              </div>
+              <button type="submit" class="btn forest block" id="financeDepositBtn">Send deposit prompt</button>
+            </form>
+          </section>
+        </div>
+
+        <section class="card flush mt-5" id="withdrawals" aria-labelledby="financeWithdrawTitle">
+          <div class="card-body-pad" style="padding-bottom: 0;">
+            <div class="card-head" style="margin-bottom: 16px;">
+              <div>
+                <h2 id="financeWithdrawTitle">Withdrawal requests</h2>
+                <p id="financeWithdrawCount">Loading withdrawal requests for your school...</p>
+              </div>
+              <button type="button" class="btn outline" id="financeWithdrawRefreshBtn">Refresh requests</button>
+            </div>
+            <div class="stats-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px;">
+              <div class="wallet-balance play">
+                <span>Pending review</span>
+                <strong class="num" id="financeWithdrawPending">0</strong>
+              </div>
+              <div class="wallet-balance">
+                <span>Approved net awaiting payout</span>
+                <strong class="money" id="financeWithdrawApprovedNet">UGX 0</strong>
+              </div>
+              <div class="wallet-balance savings">
+                <span>Paid out net total</span>
+                <strong class="money" id="financeWithdrawPaidTotal">UGX 0</strong>
+              </div>
+            </div>
+            <div class="toolbar">
+              <label class="sr-only" for="financeWithdrawSearch">Search withdrawal requests</label>
+              <input id="financeWithdrawSearch" class="input" type="search" placeholder="Search student, teacher phone or reason..." autocomplete="off">
+              <label class="sr-only" for="financeWithdrawStatusFilter">Filter requests by status</label>
+              <select id="financeWithdrawStatusFilter" class="select">
+                <option value="">All statuses</option>
+                <option value="PENDING">Pending review</option>
+                <option value="APPROVED">Approved for payout</option>
+                <option value="PAID">Paid</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table" style="min-width: 780px;">
+              <caption class="sr-only">Student withdrawal requests for your selected school</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Request</th>
+                  <th scope="col">Student</th>
+                  <th scope="col">Teacher payout phone</th>
+                  <th scope="col" class="num">Amount</th>
+                  <th scope="col">School</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="financeWithdrawalsBody">
+                <tr><td colspan="7"><div class="empty">Loading withdrawal requests...</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <p class="footer-note">Schoolar Hub UG - Finance super admin portal. You can only manage deposits, withdrawals and wallets for your selected school.</p>
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">x</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

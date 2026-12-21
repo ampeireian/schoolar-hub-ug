@@ -39,6 +39,7 @@
         <a class="side-link" href="#roster"><span class="side-ico" aria-hidden="true">◉</span>Platform roster</a>
         <a class="side-link" href="#schools"><span class="side-ico" aria-hidden="true">▤</span>Schools</a>
         <a class="side-link" href="#users"><span class="side-ico" aria-hidden="true">✎</span>All users</a>
+        <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">₵</span>Withdrawals</a>
         <a class="side-link" href="#top-students"><span class="side-ico" aria-hidden="true">★</span>Top students</a>
         <a class="side-link" href="#developer-fees"><span class="side-ico" aria-hidden="true">₵</span>Developer fees</a>
         <a class="side-link" href="#register-school"><span class="side-ico" aria-hidden="true">＋</span>Register a school</a>
@@ -149,6 +150,7 @@
             <span class="chip">Parents: <strong class="num" id="rosterParents">0</strong></span>
             <span class="chip">Teachers: <strong class="num" id="rosterTeachers">0</strong></span>
             <span class="chip">School admins: <strong class="num" id="rosterSchoolAdmins">0</strong></span>
+            <span class="chip">Finance admins: <strong class="num" id="rosterFinanceAdmins">0</strong></span>
             <span class="chip">Super admins: <strong class="num" id="rosterAdmins">0</strong></span>
             <span class="chip">Schools: <strong class="num" id="rosterSchools">0</strong></span>
             <span class="chip">Pending schools: <strong class="num" id="rosterPending">0</strong></span>
@@ -275,6 +277,7 @@
                   <option value="PARENT">Parents</option>
                   <option value="TEACHER">Teachers</option>
                   <option value="SCHOOL_ADMIN">School admins</option>
+                  <option value="FINANCE_ADMIN">Finance admins</option>
                   <option value="ADMIN">Super admins</option>
                 </select>
               </div>
@@ -330,6 +333,64 @@
             </section>
           </div>
         </div>
+
+        <section class="card flush mt-5" id="withdrawals" aria-labelledby="adminWithdrawTitle">
+          <div class="card-body-pad" style="padding-bottom: 0;">
+            <div class="card-head" style="margin-bottom: 16px;">
+              <div>
+                <h2 id="adminWithdrawTitle">Withdrawal requests</h2>
+                <p id="adminWithdrawCount">Loading withdrawal requests...</p>
+              </div>
+              <button type="button" class="btn outline" id="adminWithdrawRefreshBtn">Refresh requests</button>
+            </div>
+            <div class="stats-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px;">
+              <div class="wallet-balance play">
+                <span>Pending review</span>
+                <strong class="num" id="adminWithdrawPending">0</strong>
+              </div>
+              <div class="wallet-balance">
+                <span>Approved net awaiting payout</span>
+                <strong class="money" id="adminWithdrawApprovedNet">UGX 0</strong>
+              </div>
+              <div class="wallet-balance savings">
+                <span>Paid out total</span>
+                <strong class="money" id="adminWithdrawPaidTotal">UGX 0</strong>
+              </div>
+            </div>
+            <div class="toolbar">
+              <label class="sr-only" for="adminWithdrawSearch">Search withdrawal requests</label>
+              <input id="adminWithdrawSearch" class="input" type="search" placeholder="Search student, teacher phone, school or reason..." autocomplete="off">
+              <label class="sr-only" for="adminWithdrawStatusFilter">Filter requests by status</label>
+              <select id="adminWithdrawStatusFilter" class="select">
+                <option value="">All statuses</option>
+                <option value="PENDING">Pending review</option>
+                <option value="APPROVED">Approved for payout</option>
+                <option value="PAID">Paid</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table" style="min-width: 780px;">
+              <caption class="sr-only">All student withdrawal requests across schools</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Request</th>
+                  <th scope="col">Student</th>
+                  <th scope="col">Teacher payout phone</th>
+                  <th scope="col" class="num">Amount</th>
+                  <th scope="col">School</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="adminWithdrawalsBody">
+                <tr><td colspan="7"><div class="empty">Loading withdrawal requests...</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
 
         <section class="card flush mt-5" id="developer-fees" aria-labelledby="devTitle">
           <div class="card-body-pad">

@@ -1041,6 +1041,8 @@ async function createWithdrawalRequest(data) {
     net_amount: round2(data.net_amount === undefined ? data.amount : data.net_amount),
     source: String(data.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'SAVINGS' : 'PLAY',
     reason: data.reason || '',
+    student_name: data.student_name || null,
+    teacher_phone: data.teacher_phone || null,
     status: data.status || 'PENDING',
     school_code: data.school_code || null,
     payout_phone: data.payout_phone || null,
@@ -1099,7 +1101,8 @@ async function getWithdrawalRequestById(id) {
 
 async function updateWithdrawalRequest(id, patch) {
   const cleanPatch = pick(patch || {}, ['fee', 'net_amount', 'source', 'reason', 'status', 'payout_phone',
-    'payout_reference', 'payout_mode', 'reviewed_at', 'reviewer_id', 'reviewer_note', 'paid_at']);
+    'payout_reference', 'payout_mode', 'reviewed_at', 'reviewer_id', 'reviewer_note', 'paid_at',
+    'teacher_phone', 'student_name']);
   return withLive(async function (sb) {
     const result = await sb.from('withdrawal_requests').update(cleanPatch).eq('id', id).select().maybeSingle();
     dbError(result.error);

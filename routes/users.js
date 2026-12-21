@@ -27,6 +27,7 @@ const {
 } = require('../supabase');
 const momo = require('../momoService');
 const { computeDeveloperFee, creditDeveloperFee, sourceField, sourceLabel } = require('../walletService');
+const notify = require('../notifyService');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const {
   ROLES,
@@ -74,7 +75,7 @@ function canViewUser(caller, target) {
   if (callerRole === 'PARENT') {
     return String(target.role || '').toUpperCase() === 'STUDENT' && sameValue(target.parent_id, caller.id);
   }
-  if (callerRole === 'SCHOOL_ADMIN' || callerRole === 'TEACHER') {
+  if (callerRole === 'SCHOOL_ADMIN' || callerRole === 'TEACHER' || callerRole === 'FINANCE_ADMIN') {
     return Boolean(caller.school_code && target.school_code && sameValue(caller.school_code, target.school_code));
   }
   return false;
@@ -95,6 +96,9 @@ router.post('/register', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), vali
       }
       if (role === 'ADMIN' && callerRole !== 'ADMIN') {
         return res.status(403).json({ message: 'Only a super administrator can create super admin accounts.' });
+      }
+      if (role === 'FINANCE_ADMIN' && callerRole !== 'ADMIN') {
+        return res.status(403).json({ message: 'Only a super administrator can create finance super-admin accounts.' });
       }
       if (Object.prototype.hasOwnProperty.call(body, 'parentId')) {
         return res.status(400).json({ message: 'Link a parent using their registered email address (parentEmail), not a parent ID.' });
@@ -208,6 +212,9 @@ router.post('/:id/withdrawal-request', requireAuth, requireRole('STUDENT'), vali
       }
 
       const reason = String(req.body.reason || '').trim().slice(0, 200);
+      const teacherPhone = normalizeUgandaPhone(req.body.teacherPhone);
+      if (!teacherPhone) throw httpError('Enter a valid Ugandan teacher phone number for the payout, e.g. 0700123456.');
+      const submittedName = String(req.body.studentName || '').trim().slice(0, 100);
       const request = await createWithdrawalRequest({
         student_id: student.id,
         amount: amount,
@@ -215,17 +222,23 @@ router.post('/:id/withdrawal-request', requireAuth, requireRole('STUDENT'), vali
         net_amount: amount,
         source: source,
         reason: reason,
+        student_name: submittedName || student.username,
+        teacher_phone: teacherPhone,
         status: 'PENDING',
         school_code: student.school_code || null,
         created_at: new Date().toISOString()
       });
 
+      await notify.notifyWithdrawalSubmitted(student.id, request);
+
       return res.status(201).json({
-        message: 'Withdrawal request submitted for parent approval.',
+        message: 'Withdrawal request submitted for review. Funds will be sent by MTN MoMo to ' + teacherPhone + ' once approved.',
         requestId: request.id,
         amount: request.amount,
         source: request.source,
         status: 'PENDING',
+        studentName: request.student_name,
+        teacherPhone: request.teacher_phone,
         request: request
       });
     } catch (err) {
@@ -244,6 +257,9 @@ async function scopedWithdrawalRequests(req) {
 
   if (role === 'ADMIN') {
     requests = await getWithdrawalRequests();
+  } else if (role === 'FINANCE_ADMIN') {
+    if (!caller.school_code) return [];
+    requests = await getWithdrawalRequests({ schoolCode: caller.school_code });
   } else if (role === 'SCHOOL_ADMIN') {
     requests = await getWithdrawalRequests({ schoolCode: caller.school_code });
   } else if (role === 'PARENT') {
@@ -263,12 +279,38 @@ async function scopedWithdrawalRequests(req) {
     const r = requests[i];
     const student = await getUserById(r.student_id);
     const reviewer = r.reviewer_id !== null && r.reviewer_id !== undefined ? await getUserById(r.reviewer_id) : null;
+    const reviewerName = (reviewer && reviewer.username) || null;
+    const submittedName = String(r.student_name || '').trim();
+    const timeline = [{
+      step: 'submitted',
+      label: 'Requested',
+      at: r.created_at || null,
+      by: submittedName || (student && student.username) || null
+    }];
+    if (r.reviewed_at) {
+      timeline.push({
+        step: String(r.status || '').toUpperCase() === 'REJECTED' ? 'rejected' : 'approved',
+        label: String(r.status || '').toUpperCase() === 'REJECTED' ? 'Rejected' : 'Approved',
+        at: r.reviewed_at,
+        by: reviewerName,
+        note: r.reviewer_note || null
+      });
+    }
+    if (r.paid_at) {
+      timeline.push({ step: 'paid', label: 'Paid out', at: r.paid_at, by: reviewerName });
+    }
     enriched.push(Object.assign({}, r, {
       source: String(r.source || 'PLAY').toUpperCase(),
-      student_name: (student && student.username) || ('Student #' + r.student_id),
+      student_name: submittedName || (student && student.username) || ('Student #' + r.student_id),
+      student_account_name: (student && student.username) || null,
       student_email: (student && student.email) || null,
       student_class: (student && student.class_name) || null,
-      reviewer_name: (reviewer && reviewer.username) || null
+      teacher_phone: r.teacher_phone || null,
+      school_code: r.school_code || (student && student.school_code) || null,
+      school_name: (student && student.school_name) || null,
+      submitted_at: r.created_at || null,
+      reviewer_name: reviewerName,
+      timeline: timeline
     }));
   }
   return enriched;
@@ -299,7 +341,7 @@ async function reviewWithdrawal(req, requestId, action, reason, options) {
     if (callerRole === 'PARENT') {
       allowed = sameValue(student.parent_id, caller.id);
     } else if (!opts.parentOnly) {
-      if (callerRole === 'SCHOOL_ADMIN') {
+      if (callerRole === 'SCHOOL_ADMIN' || callerRole === 'FINANCE_ADMIN') {
         allowed = Boolean(caller.school_code && student.school_code && sameValue(caller.school_code, student.school_code));
       } else if (callerRole === 'ADMIN') {
         allowed = true;
@@ -322,6 +364,7 @@ async function reviewWithdrawal(req, requestId, action, reason, options) {
         reviewer_id: caller.id,
         reviewer_note: note || 'Rejected by reviewer'
       });
+      await notify.notifyWithdrawalReviewed(student.id, updated, 'reject');
       return {
         message: 'Withdrawal request rejected.',
         status: 'REJECTED',
@@ -361,6 +404,7 @@ async function reviewWithdrawal(req, requestId, action, reason, options) {
       reviewer_id: caller.id,
       reviewer_note: note || null
     });
+    await notify.notifyWithdrawalReviewed(student.id, updated, 'approve');
 
     return {
       message: 'Withdrawal request approved. Funds are held for MoMo payout.',
@@ -396,6 +440,9 @@ async function payoutWithdrawalRequest(req, requestId, phoneInput) {
     let allowed = false;
     if (callerRole === 'PARENT') allowed = sameValue(student.parent_id, caller.id);
     else if (callerRole === 'ADMIN') allowed = true;
+    else if (callerRole === 'FINANCE_ADMIN') {
+      allowed = Boolean(caller.school_code && student.school_code && sameValue(caller.school_code, student.school_code));
+    }
     if (!allowed) throw httpError('Only the linked parent or a super administrator can withdraw approved funds.', 403);
     if (request.status !== 'APPROVED') {
       throw httpError(request.status === 'PAID' || request.status === 'PROCESSING'
@@ -410,7 +457,8 @@ async function payoutWithdrawalRequest(req, requestId, phoneInput) {
     if (!(net > 0)) throw httpError('Withdrawal amount is too small after the 10% developer fee.', 400);
 
     const rawPhone = phoneInput !== undefined && phoneInput !== null && String(phoneInput).trim() !== ''
-      ? phoneInput : caller.phone_number;
+      ? phoneInput
+      : (request.teacher_phone || request.payout_phone || caller.phone_number);
     const phone = momo.normalizePhone(rawPhone);
     if (!phone) {
       throw httpError('Enter a valid Ugandan MoMo number for the payout.', 400);
@@ -440,6 +488,7 @@ async function payoutWithdrawalRequest(req, requestId, phoneInput) {
       payout_mode: payout.mode || momo.getMode(),
       paid_at: paid ? new Date().toISOString() : null
     });
+    if (paid) await notify.notifyWithdrawalPaid(phone, updated);
 
     return {
       message: paid
@@ -505,7 +554,7 @@ router.get('/:id/children', requireAuth, async function (req, res, next) {
       return res.status(400).json({ message: 'Children can only be listed for a parent account.' });
     }
     let allowed = role === 'ADMIN' || sameValue(req.user.id, targetParent.id);
-    if (!allowed && (role === 'SCHOOL_ADMIN' || role === 'TEACHER')) {
+    if (!allowed && (role === 'SCHOOL_ADMIN' || role === 'TEACHER' || role === 'FINANCE_ADMIN')) {
       allowed = Boolean(req.user.school_code && sameValue(req.user.school_code, targetParent.school_code));
     }
     if (!allowed) return res.status(403).json({ message: 'You cannot view this parent\'s children.' });
@@ -585,7 +634,7 @@ router.get('/', requireAuth, async function (req, res, next) {
     if (role === 'ADMIN') {
       if (req.query.schoolCode) filters.schoolCode = String(req.query.schoolCode).trim().toUpperCase();
       if (req.query.role) filters.role = String(req.query.role).trim().toUpperCase();
-    } else if (role === 'SCHOOL_ADMIN' || role === 'TEACHER') {
+    } else if (role === 'SCHOOL_ADMIN' || role === 'TEACHER' || role === 'FINANCE_ADMIN') {
       filters.schoolCode = String(req.user.school_code || '').toUpperCase();
       if (req.query.role) filters.role = String(req.query.role).trim().toUpperCase();
     } else if (role === 'PARENT') {

@@ -21,7 +21,7 @@ function canViewSchoolReport(caller, schoolCode) {
   if (!caller) return false;
   const role = String(caller.role || '').toUpperCase();
   if (role === 'ADMIN') return true;
-  if (role === 'SCHOOL_ADMIN' || role === 'TEACHER') {
+  if (role === 'SCHOOL_ADMIN' || role === 'TEACHER' || role === 'FINANCE_ADMIN') {
     return Boolean(caller.school_code && schoolCode && sameValue(caller.school_code, schoolCode));
   }
   return false;
@@ -167,6 +167,7 @@ router.get('/:schoolCode', requireAuth, async function (req, res, next) {
         teachers: countRole('TEACHER'),
         parents: countRole('PARENT'),
         schoolAdmins: countRole('SCHOOL_ADMIN'),
+        financeAdmins: countRole('FINANCE_ADMIN'),
         quizzes: quizzes.length,
         subjects: subjects.length,
         attempts: report.attempts.length,
