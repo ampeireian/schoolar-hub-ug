@@ -6,7 +6,7 @@
   var ROLE_HOME = { STUDENT: 'student.html', PARENT: 'parent.html', TEACHER: 'teacher.html', SCHOOL_ADMIN: 'school-admin.html', FINANCE_ADMIN: 'finance.html', ADMIN: 'admin.html' };
   var ROLE_TONE = { STUDENT: '', PARENT: 'green', TEACHER: 'blue', SCHOOL_ADMIN: 'gold', FINANCE_ADMIN: 'blue', ADMIN: 'gold' };
   var THEMES = ['blue', 'black', 'white'];
-  var THEME_LABELS = { blue: 'Blue', black: 'Black', white: 'White' };
+  var THEME_LABELS = { blue: 'Day', black: 'Ink', white: 'Paper' };
   /* Module-level modal / quiz timer state */
   var modalTimer = null;
   var modalReturnFocus = null;
@@ -188,6 +188,172 @@
       localStorage.removeItem('schoolarToken');
       localStorage.removeItem('schoolarUser');
     } catch (e) { /* ignore */ }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* NardoPay pending deposit checkout + return polling                 */
+  /* ------------------------------------------------------------------ */
+
+  var PENDING_DEPOSIT_KEY = 'schoolarPendingDeposit';
+
+  function loadPendingDeposit() {
+    try {
+      var raw = localStorage.getItem(PENDING_DEPOSIT_KEY);
+      var data = raw ? JSON.parse(raw) : null;
+      if (!data || !data.referenceId) return null;
+      if (data.createdAt && Date.now() - Number(data.createdAt) > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(PENDING_DEPOSIT_KEY);
+        return null;
+      }
+      return data;
+    } catch (e) { return null; }
+  }
+
+  function savePendingDeposit(data) {
+    try { localStorage.setItem(PENDING_DEPOSIT_KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
+  }
+
+  function clearPendingDeposit() {
+    try { localStorage.removeItem(PENDING_DEPOSIT_KEY); } catch (e) { /* ignore */ }
+  }
+
+  function cleanPaymentReturnQuery() {
+    try {
+      if (window.location.search && window.location.search.indexOf('payment=return') !== -1 && window.history && window.history.replaceState) {
+        var cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState(null, '', cleanUrl);
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function startNardoPayCheckout(data, userId) {
+    var referenceId = (data && (data.referenceId || data.reference)) || '';
+    var checkoutUrl = (data && data.checkoutUrl) || '';
+    if (!referenceId || !checkoutUrl) return false;
+    savePendingDeposit({
+      referenceId: referenceId,
+      userId: String(userId),
+      amount: Number(data.amount || 0),
+      createdAt: Date.now()
+    });
+    window.location.assign(checkoutUrl);
+    return true;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Parent term subscription checkout + return polling                 */
+  /* ------------------------------------------------------------------ */
+
+  var PENDING_SUBSCRIPTION_KEY = 'schoolarPendingSubscription';
+
+  function loadPendingSubscription() {
+    try {
+      var raw = localStorage.getItem(PENDING_SUBSCRIPTION_KEY);
+      var data = raw ? JSON.parse(raw) : null;
+      if (!data || !data.referenceId) return null;
+      if (data.createdAt && Date.now() - Number(data.createdAt) > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(PENDING_SUBSCRIPTION_KEY);
+        return null;
+      }
+      return data;
+    } catch (e) { return null; }
+  }
+
+  function savePendingSubscription(data) {
+    try { localStorage.setItem(PENDING_SUBSCRIPTION_KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
+  }
+
+  function clearPendingSubscription() {
+    try { localStorage.removeItem(PENDING_SUBSCRIPTION_KEY); } catch (e) { /* ignore */ }
+  }
+
+  function startSubscriptionCheckout(data) {
+    var referenceId = (data && (data.referenceId || data.reference)) || '';
+    var checkoutUrl = (data && data.checkoutUrl) || '';
+    if (!referenceId || !checkoutUrl) return false;
+    savePendingSubscription({
+      referenceId: referenceId,
+      amount: Number(data.amount || 0),
+      term: data.term || '',
+      createdAt: Date.now()
+    });
+    window.location.assign(checkoutUrl);
+    return true;
+  }
+
+  function checkPendingSubscription(onActive) {
+    var pending = loadPendingSubscription();
+    if (!pending) return;
+    var tries = 0;
+    var settled = false;
+    function finish(active, message, type) {
+      if (settled) return;
+      settled = true;
+      if (active) clearPendingSubscription();
+      toast(message, type);
+      if (typeof onActive === 'function') onActive(active);
+    }
+    function tick() {
+      if (settled) return;
+      tries += 1;
+      api('/api/payments/subscription/status').then(function (res) {
+        if (res && res.active === true) {
+          finish(true, 'Subscription confirmed by NardoPay. Your account and linked students are unlocked.', 'success');
+          return;
+        }
+        if (tries < 12) window.setTimeout(tick, 3000);
+        else finish(false, 'Still waiting for NardoPay to confirm the subscription. Refresh in a moment.', 'info');
+      }).catch(function () {
+        if (tries < 12) window.setTimeout(tick, 3000);
+      });
+    }
+    cleanPaymentReturnQuery();
+    toast('Checking your NardoPay subscription payment...', 'info');
+    tick();
+  }
+
+  function checkPendingDeposit(userIds, onUpdate) {
+    var pending = loadPendingDeposit();
+    if (!pending) return;
+    var allowed = (userIds || []).map(function (id) { return String(id); });
+    if (allowed.length && allowed.indexOf(String(pending.userId)) === -1) return;
+
+    var tries = 0;
+    var settled = false;
+    function finish(message, type) {
+      if (settled) return;
+      settled = true;
+      clearPendingDeposit();
+      toast(message, type);
+      if (typeof onUpdate === 'function') onUpdate();
+    }
+    function tick() {
+      if (settled) return;
+      tries += 1;
+      api('/api/payments/status', { method: 'POST', body: { referenceId: pending.referenceId } }).then(function (res) {
+        var status = String((res && res.status) || '').toUpperCase();
+        if (status === 'SUCCESSFUL') {
+          finish('Deposit confirmed by NardoPay. ' + money(res.netAmount) + ' credited.', 'success');
+          return;
+        }
+        if (status === 'FAILED' || status === 'EXPIRED') {
+          finish('NardoPay payment was not completed (' + status + ').', 'error');
+          return;
+        }
+        if (tries < 10) window.setTimeout(tick, 3000);
+      }).catch(function (err) {
+        var code = Number(err && err.status);
+        if (code === 400) {
+          finish(errorMessage(err), 'error');
+          return;
+        }
+        if (code === 401 || code === 403 || code === 404) return;
+        if (tries < 10) window.setTimeout(tick, 3000);
+      });
+    }
+    cleanPaymentReturnQuery();
+    toast('Checking your NardoPay payment status...', 'info');
+    tick();
   }
 
   function requireUser(roles) {
@@ -559,6 +725,9 @@
             var page = document.body ? document.body.getAttribute('data-page') : '';
             if (page !== 'login') window.location.replace('index.html');
           }
+          if (res.status === 402 && data && data.code === 'SUBSCRIPTION_REQUIRED') {
+            window.setTimeout(function () { checkWebappLock(); }, 0);
+          }
           throw err;
         }
         return data;
@@ -691,34 +860,96 @@
   /* ------------------------------------------------------------------ */
 
   function checkWebappLock() {
-    return api('/api/admin/lock/status', { auth: false }).then(function (data) {
+    return api('/api/payments/subscription/status').then(function (data) {
       if (!data || !data.isLocked) return data;
       var user = getUser();
-      var isAdmin = Boolean(user && String(user.role || '').toUpperCase() === 'ADMIN');
-      var fee = data.feeConfig || { parentTermFeeUgx: 5000, developerFeePercent: 10 };
-      var feeLine = Number(fee.parentTermFeeUgx || 5000).toLocaleString('en-US') + ' Ugx per parent per term; ' +
+      var role = String((user && user.role) || data.role || '').toUpperCase();
+      var isAdmin = role === 'ADMIN';
+      var isParent = role === 'PARENT';
+      var isStudent = role === 'STUDENT';
+      var fee = { parentTermFeeUgx: 5000, developerFeePercent: 10 };
+      var amount = Number(data.amount || fee.parentTermFeeUgx || 5000);
+      var feeLine = amount.toLocaleString('en-US') + ' Ugx per parent per term; ' +
         Number(fee.developerFeePercent || 10) + '% developer fee on transactions.';
 
-      var bodyHtml =
-        '<div class="row top">' +
-          '<span class="modal-icon warning" aria-hidden="true">!</span>' +
-          '<div class="grow">' +
-            '<h3>Platform locked</h3>' +
-            '<p class="muted small">Schoolar Hub UG is locked by a super administrator' +
-              (data.lockedBy ? ' (' + esc(data.lockedBy) + ')' : '') + '.' +
-              (data.lockedAt ? ' Locked on ' + esc(shortDateTime(data.lockedAt)) + '.' : '') +
-            '</p>' +
-          '</div>' +
-        '</div>' +
-        '<p class="small">' + esc(data.message || 'The platform is temporarily unavailable for maintenance. Please check back shortly.') + '</p>' +
-        '<div class="fee-box"><strong>Fee information:</strong> ' + esc(feeLine) + '</div>' +
-        '<div id="lockModalAlert" class="alert error" role="alert" hidden></div>';
+      /* A subscribed parent (or the student of a subscribed parent) can use the
+       * app even while the platform stays locked, so no modal is shown. */
+      if ((isParent || isStudent) && data.gateApplies && data.active) {
+        return data;
+      }
 
+      var alertHtml = '<div id="lockModalAlert" class="alert error" role="alert" hidden></div>';
+      var bodyHtml;
       var footerHtml = '';
-      if (isAdmin) footerHtml += '<button type="button" class="btn" id="lockModalUnlockBtn">Unlock platform</button>';
-      footerHtml += '<button type="button" class="btn outline" data-modal-close>Close</button>';
+      var size = 'narrow';
 
-      openModal({ title: 'Webapp maintenance', body: bodyHtml, footer: footerHtml, size: isAdmin ? '' : 'narrow' });
+      if (isParent && data.gateApplies) {
+        var pending = loadPendingSubscription();
+        bodyHtml =
+          '<div class="row top">' +
+            '<span class="modal-icon warning" aria-hidden="true">!</span>' +
+            '<div class="grow">' +
+              '<h3>Platform locked</h3>' +
+              '<p class="muted small">Schoolar Hub UG is locked' +
+                (data.lockedBy ? ' by ' + esc(data.lockedBy) : '') + '.' +
+                (data.lockedAt ? ' Locked on ' + esc(shortDateTime(data.lockedAt)) + '.' : '') +
+              '</p>' +
+            '</div>' +
+          '</div>' +
+          '<p class="small">' + esc(data.lockMessage || 'Pay the fixed parent term subscription to continue.') + '</p>' +
+          '<div class="sub-pay-box">' +
+            '<span class="sub-pay-label">Parent term subscription</span>' +
+            '<strong class="sub-pay-amount">' + esc(money(amount)) + '</strong>' +
+            '<span class="sub-pay-meta">Covers you and every student linked to your parent account for term ' + esc(data.term || '') + '.</span>' +
+          '</div>' +
+          '<div class="fee-box"><strong>Fee information:</strong> ' + esc(feeLine) + '</div>' +
+          alertHtml;
+        footerHtml =
+          '<button type="button" class="btn" id="lockModalPayBtn"' + (pending ? ' data-pending="1"' : '') + '>' +
+            (pending ? 'I have paid — check status' : 'Pay ' + esc(money(amount)) + ' with NardoPay') +
+          '</button>' +
+          '<button type="button" class="btn outline" data-modal-close>Close</button>';
+        size = '';
+      } else if (isStudent && data.gateApplies) {
+        var msg = data.reason === 'no-parent'
+          ? 'This student account is not linked to a parent yet. Ask your school to link a parent. The parent then pays the term subscription before the student can use the app.'
+          : 'Your parent (' + esc(data.parentName || 'linked parent') + ') has not paid the ' + esc(money(amount)) + ' term subscription. Ask them to sign in to the parent portal and pay so you can use the app.';
+        bodyHtml =
+          '<div class="row top">' +
+            '<span class="modal-icon warning" aria-hidden="true">!</span>' +
+            '<div class="grow">' +
+              '<h3>Waiting for your parent</h3>' +
+              '<p class="muted small">Only a linked parent can pay the term subscription. Students never pay.</p>' +
+            '</div>' +
+          '</div>' +
+          '<p class="small">' + msg + '</p>' +
+          '<div class="fee-box"><strong>Fee information:</strong> ' + esc(feeLine) + '</div>' +
+          alertHtml;
+        footerHtml =
+          '<button type="button" class="btn" id="lockModalCheckBtn">Check again</button>' +
+          '<button type="button" class="btn outline" data-modal-close>Close</button>';
+        size = '';
+      } else {
+        bodyHtml =
+          '<div class="row top">' +
+            '<span class="modal-icon warning" aria-hidden="true">!</span>' +
+            '<div class="grow">' +
+              '<h3>Platform locked</h3>' +
+              '<p class="muted small">Schoolar Hub UG is locked by a super administrator' +
+                (data.lockedBy ? ' (' + esc(data.lockedBy) + ')' : '') + '.' +
+                (data.lockedAt ? ' Locked on ' + esc(shortDateTime(data.lockedAt)) + '.' : '') +
+              '</p>' +
+            '</div>' +
+          '</div>' +
+          '<p class="small">' + esc(data.lockMessage || 'The platform is temporarily unavailable for maintenance. Please check back shortly.') + '</p>' +
+          '<div class="fee-box"><strong>Fee information:</strong> ' + esc(feeLine) + '</div>' +
+          alertHtml;
+        if (isAdmin) footerHtml += '<button type="button" class="btn" id="lockModalUnlockBtn">Unlock platform</button>';
+        footerHtml += '<button type="button" class="btn outline" data-modal-close>Close</button>';
+        size = isAdmin ? '' : 'narrow';
+      }
+
+      openModal({ title: 'Webapp maintenance', body: bodyHtml, footer: footerHtml, size: size });
 
       var unlockBtn = $('#lockModalUnlockBtn');
       if (unlockBtn) {
@@ -737,6 +968,49 @@
           });
         });
       }
+
+      var checkBtn = $('#lockModalCheckBtn');
+      if (checkBtn) {
+        checkBtn.addEventListener('click', function () {
+          window.location.reload();
+        });
+      }
+
+      var payBtn = $('#lockModalPayBtn');
+      if (payBtn) {
+        payBtn.addEventListener('click', function () {
+          setAlert('#lockModalAlert', '');
+          if (payBtn.getAttribute('data-pending') === '1') {
+            checkPendingSubscription(function (active) {
+              if (active) window.location.reload();
+            });
+            return;
+          }
+          var original = payBtn.textContent;
+          payBtn.disabled = true;
+          payBtn.textContent = 'Opening NardoPay…';
+          api('/api/payments/subscription', { method: 'POST', body: {} }).then(function (result) {
+            if (startSubscriptionCheckout(result)) return;
+            payBtn.disabled = false;
+            payBtn.textContent = original;
+            setAlert('#lockModalAlert', (result && result.message) || 'NardoPay did not return a checkout link.', 'error');
+          }).catch(function (err) {
+            payBtn.disabled = false;
+            payBtn.textContent = original;
+            setAlert('#lockModalAlert', errorMessage(err), 'error');
+          });
+        });
+      }
+
+      if (isParent && data.gateApplies) {
+        var pendingSub = loadPendingSubscription();
+        if (pendingSub) {
+          checkPendingSubscription(function (active) {
+            if (active) window.location.reload();
+          });
+        }
+      }
+
       return data;
     }).catch(function () { return null; });
   }
@@ -1769,8 +2043,8 @@
           '</div>';
         } else if (approved) {
           actions = '<div class="request-actions">' +
-            '<button type="button" class="btn sm js-payout-action" data-request-id="' + esc(r.id) + '">Payout via MTN MoMo</button>' +
-            '<span class="help">Gross was deducted at approval. Net ' + esc(money(net)) + ' is paid out from the platform MoMo account; 10% developer fee ' + esc(money(fee)) + ' is retained.</span>' +
+            '<button type="button" class="btn sm js-payout-action" data-request-id="' + esc(r.id) + '">Record manual payout</button>' +
+            '<span class="help">Gross was deducted at approval. Pay the net ' + esc(money(net)) + ' outside the app (mobile money or cash), then record it here as paid; the 10% developer fee ' + esc(money(fee)) + ' is retained.</span>' +
           '</div>';
         }
         return '<div class="request-card">' +
@@ -1872,29 +2146,6 @@
       });
     }
 
-    function pollPaymentStatus(referenceId, childId) {
-      var tries = 0;
-      function tick() {
-        tries += 1;
-        api('/api/payments/status', { method: 'POST', body: { referenceId: referenceId } }).then(function (res) {
-          if (res && res.status === 'SUCCESSFUL') {
-            toast('Deposit confirmed by MTN MoMo. ' + money(res.netAmount) + ' credited.', 'success');
-            refreshParent();
-            return;
-          }
-          if (res && (res.status === 'FAILED' || res.status === 'EXPIRED')) {
-            toast('MoMo payment was not completed (' + res.status + ').', 'error');
-            refreshParent();
-            return;
-          }
-          if (tries < 10) window.setTimeout(tick, 3000);
-        }).catch(function () {
-          if (tries < 10) window.setTimeout(tick, 3000);
-        });
-      }
-      window.setTimeout(tick, 3000);
-    }
-
     function openDepositModal() {
       var child = selectedChild();
       if (!child) { toast('Select a linked child first.', 'error'); return; }
@@ -1907,14 +2158,9 @@
           '</div>' +
           '<div id="depositAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
-            '<label for="depositPhone">MTN MoMo phone number</label>' +
-            '<input id="depositPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456 or +256700123456" data-autofocus>' +
-            '<span class="help">Ugandan numbers only. Formats like 0700123456, +256700123456 and 700123456 are all accepted.</span>' +
-          '</div>' +
-          '<div class="field">' +
             '<label for="depositAmount">Amount</label>' +
-            '<div class="input-prefix-wrap"><span class="input-prefix">UGX</span><input id="depositAmount" class="input" type="number" inputmode="numeric" min="100" step="100" value="1000"></div>' +
-            '<span class="help">Deposits credit the play balance after a 10% developer fee. In live mode, MTN MoMo sends a payment prompt to this phone and the wallet is credited only after you approve it. Without live MoMo credentials, payments settle in simulated mode.</span>' +
+            '<div class="input-prefix-wrap"><span class="input-prefix">UGX</span><input id="depositAmount" class="input" type="number" inputmode="numeric" min="100" step="100" value="1000" data-autofocus></div>' +
+            '<span class="help">Deposits credit the play balance with the net amount after a 10% developer fee. You will be redirected to NardoPay secure checkout to complete payment; the wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
           '</div>' +
           '<div class="row" aria-label="Quick deposit amounts">' +
             '<button type="button" class="chip js-deposit-quick" data-amount="1000">UGX 1,000</button>' +
@@ -1923,39 +2169,29 @@
           '</div>' +
         '</div>';
       openModal({
-        title: 'Deposit via MTN MoMo',
-        subtitle: (child.username || 'Child') + ' · MTN MoMo deposit',
+        title: 'Deposit via NardoPay',
+        subtitle: (child.username || 'Child') + ' · NardoPay checkout',
         body: bodyHtml,
-        footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn" id="depositConfirmBtn">Deposit</button>'
+        footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn" id="depositConfirmBtn">Continue to NardoPay</button>'
       });
       $$('.js-deposit-quick').forEach(function (chip) {
         chip.addEventListener('click', function () { $('#depositAmount').value = chip.getAttribute('data-amount'); });
       });
       $('#depositConfirmBtn').addEventListener('click', function () {
-        var phoneRaw = val('depositPhone');
-        var phone = normalizePhone(phoneRaw);
         var amount = Number(val('depositAmount'));
         setAlert('#depositAlert', '');
-        if (!phone) { setAlert('#depositAlert', 'Enter a valid Ugandan MoMo number, e.g. 0700123456.', 'error'); $('#depositPhone').focus(); return; }
         if (!isFinite(amount) || amount <= 0) { setAlert('#depositAlert', 'Enter a deposit amount greater than 0.', 'error'); return; }
         if (amount > 10000000) { setAlert('#depositAlert', 'Deposits cannot exceed UGX 10,000,000.', 'error'); return; }
         var btn = $('#depositConfirmBtn');
-        setBusy(btn, true, 'Processing MoMo…');
-        api('/api/payments/deposit', { method: 'POST', body: { userId: child.id, phone: phone, amount: amount } })
+        setBusy(btn, true, 'Opening NardoPay...');
+        api('/api/payments/nardo-deposit', { method: 'POST', body: { userId: child.id, amount: amount, currency: 'UGX' } })
           .then(function (data) {
-            setBusy(btn, false, null, 'Deposit');
-            closeModal();
-            if (data && data.status === 'PENDING') {
-              toast(data.message || 'MoMo prompt sent. Approve it on your phone.', 'info');
-              pollPaymentStatus(data.referenceId, child.id);
-              refreshParent();
-              return;
-            }
-            toast(data.message || 'Deposit successful.', 'success');
-            refreshParent();
+            setBusy(btn, false, null, 'Continue to NardoPay');
+            if (startNardoPayCheckout(data, child.id)) return;
+            setAlert('#depositAlert', (data && data.message) || 'NardoPay did not return a checkout link.', 'error');
           })
           .catch(function (err) {
-            setBusy(btn, false, null, 'Deposit');
+            setBusy(btn, false, null, 'Continue to NardoPay');
             setAlert('#depositAlert', errorMessage(err), 'error');
           });
       });
@@ -1979,37 +2215,43 @@
             '<div><strong>Developer fee (10%):</strong> ' + esc(money(fee)) + ' retained by the platform</div>' +
             '<div><strong>Net payout to phone:</strong> ' + esc(money(net)) + '</div>' +
           '</div>' +
-          '<p class="small muted">The net amount is disbursed from the platform developer MoMo account to this phone number. In live mode MTN MoMo sends the payout request; in simulated mode it settles immediately without real money.</p>' +
+          '<p class="small muted">Pay the net amount outside the app (mobile money or cash) to this phone number, then record it here as paid. The 10% developer fee is retained by the platform. An optional transaction reference is saved for audit.</p>' +
           '<div id="payoutAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
-            '<label for="payoutPhone">Teacher / payout MoMo phone number</label>' +
+            '<label for="payoutPhone">Teacher / payout phone number</label>' +
             '<input id="payoutPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456" value="' + esc(defaultPhone) + '" data-autofocus>' +
             '<span class="help">Defaults to the teacher phone your child submitted. Ugandan numbers like 0700123456 or +256700123456 are accepted.</span>' +
           '</div>' +
+          '<div class="field">' +
+            '<label for="payoutReference">Transaction reference <span class="optional">(optional)</span></label>' +
+            '<input id="payoutReference" class="input" type="text" maxlength="120" placeholder="e.g. mobile money transaction ID">' +
+            '<span class="help">Saved with the payout record for audit. Leave blank to use the request reference.</span>' +
+          '</div>' +
         '</div>';
       openModal({
-        title: 'Payout via MTN MoMo',
+        title: 'Record manual payout',
         subtitle: (reqItem.student_name || 'Student') + ' - withdrawal request #' + reqItem.id,
         body: bodyHtml,
-        footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn forest" id="payoutConfirmBtn">Send payout</button>',
+        footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn forest" id="payoutConfirmBtn">Record payout</button>',
         size: ''
       });
       $('#payoutConfirmBtn').addEventListener('click', function () {
         var phoneRaw = val('payoutPhone');
         var phone = normalizePhone(phoneRaw);
+        var reference = val('payoutReference');
         setAlert('#payoutAlert', '');
-        if (!phone) { setAlert('#payoutAlert', 'Enter a valid Ugandan MoMo number, e.g. 0700123456.', 'error'); $('#payoutPhone').focus(); return; }
+        if (!phone) { setAlert('#payoutAlert', 'Enter a valid Ugandan phone number, e.g. 0700123456.', 'error'); $('#payoutPhone').focus(); return; }
         var btn = $('#payoutConfirmBtn');
-        setBusy(btn, true, 'Sending payout...');
+        setBusy(btn, true, 'Recording payout...');
         api('/api/payments/withdraw-requests/' + encodeURIComponent(reqItem.id) + '/payout', {
-          method: 'POST', body: { phone: phone }
+          method: 'POST', body: { phone: phone, reference: reference }
         }).then(function (data) {
-          setBusy(btn, false, null, 'Send payout');
+          setBusy(btn, false, null, 'Record payout');
           closeModal();
-          toast(data.message || 'Withdrawal payout sent.', 'success');
+          toast(data.message || 'Withdrawal payout recorded as paid.', 'success');
           refreshParent();
         }).catch(function (err) {
-          setBusy(btn, false, null, 'Send payout');
+          setBusy(btn, false, null, 'Record payout');
           setAlert('#payoutAlert', errorMessage(err), 'error');
         });
       });
@@ -2030,7 +2272,7 @@
           '</div>' +
           '<div class="fee-box"><strong>Reason given:</strong> ' + esc(reqItem.reason || 'No reason given') + '</div>' +
           '<p class="small muted">' + (isApprove
-            ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source) + ' immediately and holds the request as APPROVED. The 10% developer fee (' + esc(money(fee)) + ') is retained and the net ' + esc(money(net)) + ' is ready to pay out to the teacher\'s MoMo phone' + (reqItem.teacher_phone ? ' (' + esc(reqItem.teacher_phone) + ')' : '') + ' or a number you choose.'
+            ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source) + ' immediately and holds the request as APPROVED. The 10% developer fee (' + esc(money(fee)) + ') is retained and the net ' + esc(money(net)) + ' is ready to pay out manually to the teacher\'s phone' + (reqItem.teacher_phone ? ' (' + esc(reqItem.teacher_phone) + ')' : '') + ' or a number you choose.'
             : 'Rejecting leaves the student\'s ' + esc(source) + ' unchanged. Add a short reason so they understand your decision.') + '</p>' +
           '<div id="reviewAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
@@ -2119,7 +2361,11 @@
       });
     }
 
-    refreshParent();
+    refreshParent().then(function () {
+      checkPendingDeposit(state.children.map(function (c) { return c.id; }), function () {
+        refreshParent();
+      });
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -3023,16 +3269,16 @@
       if (r.student_class) studentMeta += (studentMeta ? ' - ' : '') + r.student_class;
       var phoneHtml = status === 'PAID' && r.payout_phone
         ? '<div class="cell-main">' + esc(r.payout_phone) + '</div><div class="cell-sub">Paid' + (r.paid_at ? ' ' + esc(shortDateTime(r.paid_at)) : '') + '</div>'
-        : '<div class="cell-main">' + esc(r.teacher_phone || r.payout_phone || 'Not submitted') + '</div><div class="cell-sub">Teacher payout MoMo</div>';
+        : '<div class="cell-main">' + esc(r.teacher_phone || r.payout_phone || 'Not submitted') + '</div><div class="cell-sub">Teacher payout phone</div>';
       var actions = '';
       if (status === 'PENDING') {
         actions =
           '<button type="button" class="btn forest sm js-withdraw-review" data-id="' + esc(r.id) + '" data-action="approve">Approve</button>' +
           '<button type="button" class="btn outline sm js-withdraw-review" data-id="' + esc(r.id) + '" data-action="reject">Reject</button>';
       } else if (status === 'APPROVED') {
-        actions = '<button type="button" class="btn forest sm js-withdraw-payout" data-id="' + esc(r.id) + '">Pay out</button>';
+        actions = '<button type="button" class="btn forest sm js-withdraw-payout" data-id="' + esc(r.id) + '">Record payout</button>';
       } else {
-        actions = '<span class="tiny muted">' + (status === 'PAID' ? 'Paid out' : status === 'REJECTED' ? 'Closed' : 'Awaiting MoMo') + '</span>';
+        actions = '<span class="tiny muted">' + (status === 'PAID' ? 'Paid out' : status === 'REJECTED' ? 'Closed' : 'Awaiting payout') + '</span>';
       }
       return '<tr>' +
         '<td><div class="cell-main">Request #' + esc(r.id) + '</div><div class="cell-sub">' + esc(shortDateTime(r.submitted_at || r.created_at)) + '</div>' +
@@ -3093,7 +3339,7 @@
         '</div>' +
         '<div class="fee-box"><strong>Reason given:</strong> ' + esc(reqItem.reason || 'No reason given') + '</div>' +
         '<p class="small muted">' + (isApprove
-          ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source.toLowerCase()) + ' immediately and holds the request as APPROVED, ready for MoMo payout to the teacher phone or another number you choose.'
+          ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source.toLowerCase()) + ' immediately and holds the request as APPROVED, ready for manual payout to the teacher phone or another number you choose.'
           : 'Rejecting leaves the student\'s ' + esc(source.toLowerCase()) + ' unchanged. Add a short reason so they understand the decision.') + '</p>' +
         '<div id="withdrawReviewAlert" class="alert error" role="alert" hidden></div>' +
         '<div class="field">' +
@@ -3162,42 +3408,48 @@
           '<div><strong>Developer fee (10%):</strong> ' + esc(money(fee)) + ' retained by the platform</div>' +
           '<div><strong>Net payout to phone:</strong> ' + esc(money(net)) + '</div>' +
         '</div>' +
-        '<p class="small muted">The net amount is disbursed from the platform developer MoMo account to this phone number. In live mode MTN MoMo sends the payout request; in simulated mode it settles immediately without real money.</p>' +
+        '<p class="small muted">Pay the net amount outside the app (mobile money or cash) to this phone number, then record it here as paid. The 10% developer fee is retained by the platform. An optional transaction reference is saved for audit.</p>' +
         '<div id="withdrawPayoutAlert" class="alert error" role="alert" hidden></div>' +
         '<div class="field">' +
-          '<label for="withdrawPayoutPhone">Teacher / payout MoMo phone number</label>' +
+          '<label for="withdrawPayoutPhone">Teacher / payout phone number</label>' +
           '<input id="withdrawPayoutPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456" value="' + esc(defaultPhone) + '" data-autofocus>' +
           '<span class="help">Defaults to the teacher phone the student submitted. Ugandan numbers like 0700123456 or +256700123456 are accepted.</span>' +
         '</div>' +
+        '<div class="field">' +
+          '<label for="withdrawPayoutReference">Transaction reference <span class="optional">(optional)</span></label>' +
+          '<input id="withdrawPayoutReference" class="input" type="text" maxlength="120" placeholder="e.g. mobile money transaction ID">' +
+          '<span class="help">Saved with the payout record for audit. Leave blank to use the request reference.</span>' +
+        '</div>' +
       '</div>';
     openModal({
-      title: 'Send withdrawal payout via MTN MoMo',
+      title: 'Record manual payout',
       subtitle: (reqItem.student_name || 'Student') + ' - withdrawal request #' + reqItem.id,
       body: bodyHtml,
-      footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn forest" id="withdrawPayoutConfirmBtn">Send payout</button>',
+      footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn forest" id="withdrawPayoutConfirmBtn">Record payout</button>',
       size: ''
     });
     var confirmBtn = $('#withdrawPayoutConfirmBtn');
     if (!confirmBtn) return;
     confirmBtn.addEventListener('click', function () {
       var phone = normalizePhone(val('withdrawPayoutPhone'));
+      var reference = val('withdrawPayoutReference');
       setAlert('#withdrawPayoutAlert', '');
       if (!phone) {
-        setAlert('#withdrawPayoutAlert', 'Enter a valid Ugandan MoMo number, e.g. 0700123456.', 'error');
+        setAlert('#withdrawPayoutAlert', 'Enter a valid Ugandan phone number, e.g. 0700123456.', 'error');
         var field = $('#withdrawPayoutPhone');
         if (field) field.focus();
         return;
       }
-      setBusy(confirmBtn, true, 'Sending payout...');
+      setBusy(confirmBtn, true, 'Recording payout...');
       api('/api/payments/withdraw-requests/' + encodeURIComponent(reqItem.id) + '/payout', {
-        method: 'POST', body: { phone: phone }
+        method: 'POST', body: { phone: phone, reference: reference }
       }).then(function (data) {
-        setBusy(confirmBtn, false, null, 'Send payout');
+        setBusy(confirmBtn, false, null, 'Record payout');
         closeModal();
-        toast(data.message || 'Withdrawal payout sent.', 'success');
+        toast(data.message || 'Withdrawal payout recorded as paid.', 'success');
         if (typeof onDone === 'function') onDone();
       }).catch(function (err) {
-        setBusy(confirmBtn, false, null, 'Send payout');
+        setBusy(confirmBtn, false, null, 'Record payout');
         setAlert('#withdrawPayoutAlert', errorMessage(err), 'error');
       });
     });
@@ -3731,7 +3983,6 @@
         var btn = $('#financeDepositBtn');
         var userId = val('financeDepositStudent');
         var amount = Number(val('financeDepositAmount'));
-        var phone = normalizePhone(val('financeDepositPhone'));
         setAlert('#financeDepositAlert', '');
         if (!userId) {
           setAlert('#financeDepositAlert', 'Choose a student wallet to top up.', 'error');
@@ -3748,21 +3999,14 @@
           $('#financeDepositAmount').focus();
           return;
         }
-        if (!phone) {
-          setAlert('#financeDepositAlert', 'Enter a valid Ugandan MoMo phone number, e.g. 0700123456.', 'error');
-          $('#financeDepositPhone').focus();
-          return;
-        }
-        setBusy(btn, true, 'Sending deposit prompt...');
-        api('/api/payments/deposit', { method: 'POST', body: { userId: userId, amount: amount, phone: phone } })
+        setBusy(btn, true, 'Opening NardoPay...');
+        api('/api/payments/nardo-deposit', { method: 'POST', body: { userId: userId, amount: amount, currency: 'UGX' } })
           .then(function (data) {
-            setBusy(btn, false, null, 'Send deposit prompt');
-            setAlert('#financeDepositAlert', data.message || 'Deposit processed.', 'success');
-            toast(data.message || 'Deposit processed.', 'success');
-            $('#financeDepositAmount').value = '';
-            refreshFinance();
+            setBusy(btn, false, null, 'Create NardoPay checkout');
+            if (startNardoPayCheckout(data, userId)) return;
+            setAlert('#financeDepositAlert', (data && data.message) || 'NardoPay did not return a checkout link.', 'error');
           }).catch(function (err) {
-            setBusy(btn, false, null, 'Send deposit prompt');
+            setBusy(btn, false, null, 'Create NardoPay checkout');
             setAlert('#financeDepositAlert', errorMessage(err), 'error');
           });
       });
@@ -3808,7 +4052,11 @@
       });
     }
 
-    refreshFinance();
+    refreshFinance().then(function () {
+      checkPendingDeposit(students().map(function (s) { return s.id; }), function () {
+        refreshFinance();
+      });
+    });
   }
 
   /* ------------------------------------------------------------------ */

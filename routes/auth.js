@@ -30,6 +30,7 @@ const {
   deletePhoneVerification
 } = require('../supabase');
 const { signToken, requireAuth, requireRole, optionalAuth } = require('../middleware/auth');
+const { getSubscriptionGateState } = require('../subscriptionService');
 const { loginLimiter, otpLimiter } = require('../middleware/security');
 const {
   validateLogin,
@@ -107,12 +108,14 @@ router.post('/login', loginLimiter, validateLogin, async function (req, res, nex
     }
 
     const token = signToken(user);
+    const subscription = await getSubscriptionGateState(user);
     return res.json({
       message: 'Welcome back, ' + String(user.username || '').split(' ')[0] + '.',
       mode: getSupabaseState().reachable ? 'live' : 'in-memory',
       token: token,
       expiresInSeconds: env.TOKEN_TTL_SECONDS,
-      user: publicUser(user)
+      user: publicUser(user),
+      subscription: subscription
     });
   } catch (err) {
     return next(err);
@@ -122,8 +125,13 @@ router.post('/login', loginLimiter, validateLogin, async function (req, res, nex
 /* ------------------------------------------------------------------ */
 /* GET /api/auth/me                                                    */
 /* ------------------------------------------------------------------ */
-router.get('/me', requireAuth, function (req, res) {
-  return res.json({ user: publicUser(req.user) });
+router.get('/me', requireAuth, async function (req, res, next) {
+  try {
+    const subscription = await getSubscriptionGateState(req.user);
+    return res.json({ user: publicUser(req.user), subscription: subscription });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 /* ------------------------------------------------------------------ */

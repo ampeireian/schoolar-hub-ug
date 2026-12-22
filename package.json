@@ -1,7 +1,7 @@
 {
   "name": "schoolar-hub-ug",
   "version": "1.0.0",
-  "description": "Schoolar Hub UG - academic staking and micro-savings platform for Ugandan schools (Express + Supabase + MTN MoMo demo mode).",
+  "description": "Schoolar Hub UG - academic staking and micro-savings platform for Ugandan schools (Express + Supabase + NardoPay deposits, manual withdrawal payouts).",
   "main": "server.js",
   "private": true,
   "scripts": {

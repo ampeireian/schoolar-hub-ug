@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits, withdrawal reviews and MTN MoMo payouts on Schoolar Hub UG.">
-  <meta name="theme-color" content="#2d5a27">
+  <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits via NardoPay, withdrawal reviews and manual payout records on Schoolar Hub UG.">
+  <meta name="theme-color" content="#1f2a24">
   <title>Finance portal - Schoolar Hub UG</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
@@ -44,7 +44,7 @@
       <div class="side-foot">
         <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
           <span class="theme-swatch" aria-hidden="true"></span>
-          <span class="theme-label js-theme-label">Theme: Blue</span>
+          <span class="theme-label js-theme-label">Theme: Day</span>
         </button>
         <button type="button" class="btn outline sm js-logout">Log out</button>
       </div>
@@ -75,7 +75,7 @@
           </div>
           <div class="row hero-chips">
             <span class="chip">School-scoped access</span>
-            <span class="chip">MTN MoMo deposits</span>
+            <span class="chip">NardoPay deposits</span>
             <span class="chip">Withdrawal review &amp; payout</span>
           </div>
         </section>
@@ -141,7 +141,7 @@
             <div class="card-head">
               <div>
                 <h2 id="financeDepositTitle">Top up a student wallet</h2>
-                <p>Start an MTN MoMo deposit for a student in your school. The wallet is credited with the net amount after the 10% developer fee once MoMo confirms; simulated mode settles immediately.</p>
+                <p>Start a NardoPay checkout for a student in your school. The wallet is credited with the net amount after the 10% developer fee only after NardoPay confirms payment with a verified webhook.</p>
               </div>
             </div>
             <div id="financeDepositAlert" class="alert" role="alert" hidden></div>
@@ -160,12 +160,7 @@
                 </div>
                 <span class="help">Minimum UGX 1, maximum UGX 10,000,000.</span>
               </div>
-              <div class="field">
-                <label for="financeDepositPhone">MoMo payer phone number</label>
-                <input id="financeDepositPhone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 0700123456" autocomplete="tel">
-                <span class="help">The MTN MoMo number that receives the deposit prompt. Ugandan numbers like 0700123456 or +256700123456 are accepted.</span>
-              </div>
-              <button type="submit" class="btn forest block" id="financeDepositBtn">Send deposit prompt</button>
+              <button type="submit" class="btn forest block" id="financeDepositBtn">Create NardoPay checkout</button>
             </form>
           </section>
         </div>

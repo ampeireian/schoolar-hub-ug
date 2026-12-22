@@ -25,7 +25,6 @@ const {
   updateWithdrawalRequest,
   createTransaction
 } = require('../supabase');
-const momo = require('../momoService');
 const { computeDeveloperFee, creditDeveloperFee, sourceField, sourceLabel } = require('../walletService');
 const notify = require('../notifyService');
 const { requireAuth, requireRole } = require('../middleware/auth');
@@ -232,7 +231,7 @@ router.post('/:id/withdrawal-request', requireAuth, requireRole('STUDENT'), vali
       await notify.notifyWithdrawalSubmitted(student.id, request);
 
       return res.status(201).json({
-        message: 'Withdrawal request submitted for review. Funds will be sent by MTN MoMo to ' + teacherPhone + ' once approved.',
+        message: 'Withdrawal request submitted for review. Funds will be sent to ' + teacherPhone + ' manually once approved.',
         requestId: request.id,
         amount: request.amount,
         source: request.source,
@@ -407,7 +406,7 @@ async function reviewWithdrawal(req, requestId, action, reason, options) {
     await notify.notifyWithdrawalReviewed(student.id, updated, 'approve');
 
     return {
-      message: 'Withdrawal request approved. Funds are held for MoMo payout.',
+      message: 'Withdrawal request approved. Funds are held for manual payout.',
       status: 'APPROVED',
       source: source,
       reason: note || '',
@@ -421,14 +420,25 @@ async function reviewWithdrawal(req, requestId, action, reason, options) {
   });
 }
 
+function cleanPayoutReference(value) {
+  if (value === undefined || value === null) return { value: '', error: null };
+  const raw = String(value).trim();
+  if (!raw) return { value: '', error: null };
+  if (raw.length > 120) return { value: '', error: 'Transaction reference must be 120 characters or fewer.' };
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return { value: '', error: 'Transaction reference contains invalid characters.' };
+  return { value: raw, error: null };
+}
+
 /**
- * Pay out an APPROVED withdrawal request to the parent's MoMo number.
- * Gross was already deducted at approval; 10% developer fee is retained and
- * the net amount is disbursed from the developer/platform MoMo account.
+ * Record an APPROVED withdrawal request as paid manually to a payout phone.
+ * Gross was already deducted at approval; the 10% developer fee is retained
+ * and the net amount is paid outside the app (mobile money/cash). An optional
+ * transaction reference from the external payment can be stored for audit.
  */
-async function payoutWithdrawalRequest(req, requestId, phoneInput) {
+async function payoutWithdrawalRequest(req, requestId, payoutInput) {
   const caller = req.user;
   const callerRole = String(caller.role || '').toUpperCase();
+  const options = payoutInput && typeof payoutInput === 'object' ? payoutInput : { phone: payoutInput };
 
   return withLock('withdrawal-payout', async function () {
     const request = await getWithdrawalRequestById(requestId);
@@ -443,10 +453,10 @@ async function payoutWithdrawalRequest(req, requestId, phoneInput) {
     else if (callerRole === 'FINANCE_ADMIN') {
       allowed = Boolean(caller.school_code && student.school_code && sameValue(caller.school_code, student.school_code));
     }
-    if (!allowed) throw httpError('Only the linked parent or a super administrator can withdraw approved funds.', 403);
+    if (!allowed) throw httpError('Only the linked parent, a same-school finance admin or a super administrator can record this payout.', 403);
     if (request.status !== 'APPROVED') {
       throw httpError(request.status === 'PAID' || request.status === 'PROCESSING'
-        ? 'This withdrawal request has already been paid or is processing.'
+        ? 'This withdrawal request has already been paid.'
         : 'Only approved withdrawal requests can be paid out.', 400);
     }
 
@@ -456,53 +466,53 @@ async function payoutWithdrawalRequest(req, requestId, phoneInput) {
     const net = round2(gross - fee);
     if (!(net > 0)) throw httpError('Withdrawal amount is too small after the 10% developer fee.', 400);
 
-    const rawPhone = phoneInput !== undefined && phoneInput !== null && String(phoneInput).trim() !== ''
-      ? phoneInput
+    const rawPhone = options.phone !== undefined && options.phone !== null && String(options.phone).trim() !== ''
+      ? options.phone
       : (request.teacher_phone || request.payout_phone || caller.phone_number);
-    const phone = momo.normalizePhone(rawPhone);
+    const phone = normalizeUgandaPhone(rawPhone);
     if (!phone) {
-      throw httpError('Enter a valid Ugandan MoMo number for the payout.', 400);
+      throw httpError('Enter a valid Ugandan phone number for the payout.', 400);
     }
 
-    const payout = await momo.requestWithdrawal({
-      phone: phone,
-      amount: net,
-      userId: caller.id,
-      requestId: request.id,
-      reference: 'WR-PAY-' + request.id
+    const rawReference = options.reference !== undefined
+      ? options.reference
+      : (options.transactionReference !== undefined
+        ? options.transactionReference
+        : (options.payoutReference !== undefined ? options.payoutReference : options.referenceId));
+    const referenceInput = cleanPayoutReference(rawReference);
+    if (referenceInput.error) throw httpError(referenceInput.error, 400);
+    const payoutReference = referenceInput.value || ('WR-PAY-' + request.id);
+
+    const now = new Date().toISOString();
+    const updated = await updateWithdrawalRequest(request.id, {
+      status: 'PAID',
+      fee: fee,
+      net_amount: net,
+      payout_phone: phone,
+      payout_reference: payoutReference,
+      payout_mode: 'manual',
+      paid_at: now
     });
 
     await creditDeveloperFee(
       fee,
-      'Developer fee (10%) on withdrawal request #' + request.id + ' to ' + phone,
+      'Developer fee (10%) on withdrawal request #' + request.id + ' paid manually to ' + phone,
       'WR-FEE-' + request.id
     );
-
-    const paid = payout.status === 'SUCCESSFUL';
-    const updated = await updateWithdrawalRequest(request.id, {
-      status: paid ? 'PAID' : 'PROCESSING',
-      fee: fee,
-      net_amount: net,
-      payout_phone: phone,
-      payout_reference: payout.referenceId,
-      payout_mode: payout.mode || momo.getMode(),
-      paid_at: paid ? new Date().toISOString() : null
-    });
-    if (paid) await notify.notifyWithdrawalPaid(phone, updated);
+    await notify.notifyWithdrawalPaid(phone, updated);
 
     return {
-      message: paid
-        ? 'Withdrawal paid out to MoMo.'
-        : 'Withdrawal payout initiated; it is awaiting confirmation from MoMo.',
+      message: 'Withdrawal payout recorded as paid manually to ' + phone + '.',
       status: updated.status,
       requestId: updated.id,
       grossAmount: gross,
       fee: fee,
       netAmount: net,
       phone: phone,
-      payoutSourcePhone: momo.getTargetPhone(),
-      referenceId: payout.referenceId,
-      mode: payout.mode || momo.getMode(),
+      referenceId: payoutReference,
+      payoutReference: payoutReference,
+      mode: 'manual',
+      payoutMode: 'manual',
       request: updated
     };
   });

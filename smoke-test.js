@@ -18,9 +18,87 @@
  */
 
 const path = require('path');
+const http = require('http');
+const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const BASE = String(process.env.SMOKE_BASE || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+const NARDO_MOCK_PORT = parseInt(process.env.SMOKE_NARDO_MOCK_PORT || '43111', 10);
+const NARDO_MOCK_ORIGIN = 'http://127.0.0.1:' + NARDO_MOCK_PORT;
+const NARDO_WEBHOOK_SECRET = String(process.env.NARDOPAY_WEBHOOK_SECRET || '').trim();
+const NARDO_SUB_WEBHOOK_SECRET = String(
+  process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET || process.env.NARDOPAY_WEBHOOK_SECRET || ''
+).trim();
+let nardoMockServer = null;
+const nardoMockRequests = [];
+
+function startNardoMock() {
+  return new Promise(function (resolve) {
+    nardoMockServer = http.createServer(function (httpReq, httpRes) {
+      let raw = '';
+      httpReq.on('data', function (chunk) { raw += chunk; });
+      httpReq.on('end', function () {
+        let parsed = null;
+        try { parsed = raw ? JSON.parse(raw) : null; } catch (e) { parsed = null; }
+        nardoMockRequests.push({ method: httpReq.method, url: httpReq.url, headers: httpReq.headers, body: parsed });
+        if (httpReq.method === 'POST' && httpReq.url === '/create') {
+          const meta = (parsed && parsed.metadata) || {};
+          const ref = String(meta.deposit_reference || meta.subscription_reference || 'MOCK-REF');
+          httpRes.writeHead(200, { 'Content-Type': 'application/json' });
+          httpRes.end(JSON.stringify({
+            success: true,
+            data: {
+              id: 'lnk_' + ref,
+              link_id: 'lnk_' + ref,
+              link_code: 'code_' + ref,
+              reference: 'nardo_' + ref,
+              url: NARDO_MOCK_ORIGIN + '/checkout/' + encodeURIComponent(ref)
+            }
+          }));
+          return;
+        }
+        httpRes.writeHead(404, { 'Content-Type': 'application/json' });
+        httpRes.end(JSON.stringify({ success: false, message: 'Not found' }));
+      });
+    });
+    nardoMockServer.on('error', function (err) {
+      console.log('Nardo mock server error: ' + err.message);
+      resolve(false);
+    });
+    nardoMockServer.listen(NARDO_MOCK_PORT, '127.0.0.1', function () { resolve(true); });
+  });
+}
+
+function stopNardoMock() {
+  return new Promise(function (resolve) {
+    if (!nardoMockServer) return resolve();
+    nardoMockServer.close(function () { resolve(); });
+  });
+}
+
+function nardoSign(raw, secret) {
+  return crypto.createHmac('sha256', secret).update(raw).digest('hex');
+}
+
+async function sendNardoWebhook(webhookPath, payload, secret, signatureOverride) {
+  const raw = JSON.stringify(payload);
+  const signature = signatureOverride || nardoSign(raw, secret);
+  const headers = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'X-NardoPay-Signature': signature,
+    'X-NardoPay-Event': String(payload && payload.event || '')
+  };
+  try {
+    const res = await fetch(BASE + webhookPath, { method: 'POST', headers: headers, body: raw });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+    return { status: res.status, data: data, text: text };
+  } catch (err) {
+    return { status: 0, data: null, text: '', error: err.message };
+  }
+}
 const BOOTSTRAP_EMAIL = String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
 const BOOTSTRAP_PASSWORD = String(process.env.BOOTSTRAP_ADMIN_PASSWORD || '');
 const EXPOSE_RESET_CODE = /^(1|true|yes|on)$/i.test(String(process.env.EXPOSE_RESET_CODE || '').trim());
@@ -95,6 +173,14 @@ async function main() {
   console.log('Schoolar Hub UG smoke test');
   console.log('Base URL: ' + BASE);
   console.log('Started:  ' + new Date().toISOString());
+  const mockStarted = await startNardoMock();
+  console.log('NardoPay mock: ' + (mockStarted ? NARDO_MOCK_ORIGIN : 'not started'));
+  if (!NARDO_WEBHOOK_SECRET) {
+    console.error('\nMissing NARDOPAY_WEBHOOK_SECRET in .env (needed to sign test webhook payloads).');
+    process.exitCode = 1;
+    await stopNardoMock();
+    return;
+  }
 
   const tokens = {};
   const U = {};
@@ -130,8 +216,8 @@ async function main() {
   check('health.status is "healthy"', health.data && health.data.status === 'healthy');
   check('health mode is in-memory or live', health.data && ['in-memory', 'live'].indexOf(health.data.mode) !== -1, health.data && health.data.mode);
   check('health reports database status', health.data && health.data.checks && health.data.checks.database && ['up', 'fallback', 'not-configured'].indexOf(health.data.checks.database.status) !== -1, health.data && health.data.checks && health.data.checks.database.status);
-  check('health reports MoMo status as simulated or configured', health.data && health.data.checks && health.data.checks.momo && ['configured', 'simulated'].indexOf(health.data.checks.momo.status) !== -1, health.data && health.data.checks && health.data.checks.momo.status);
-  check('MoMo simulated mode has no live MTN credentials in this test', health.data && health.data.checks && health.data.checks.momo && health.data.checks.momo.status === 'simulated', 'momo=' + (health.data && health.data.checks && health.data.checks.momo && health.data.checks.momo.status));
+  check('health reports NardoPay deposit status as configured or not-configured', health.data && health.data.checks && health.data.checks.nardoPay && ['configured', 'not-configured'].indexOf(health.data.checks.nardoPay.status) !== -1, health.data && health.data.checks && health.data.checks.nardoPay && health.data.checks.nardoPay.status);
+  check('health reports parent term subscription status and 5,000 UGX amount', health.data && health.data.checks && health.data.checks.subscription && ['configured', 'not-configured'].indexOf(health.data.checks.subscription.status) !== -1 && Number(health.data.checks.subscription.amountUgx) === 5000, health.data && health.data.checks && health.data.checks.subscription && JSON.stringify(health.data.checks.subscription));
   check('health reports SMS status as configured or simulated', health.data && health.data.checks && health.data.checks.sms && ['configured', 'simulated'].indexOf(health.data.checks.sms.status) !== -1, health.data && health.data.checks && health.data.checks.sms && health.data.checks.sms.status);
 
   const pages = [
@@ -578,7 +664,7 @@ async function main() {
   check('School B admin cannot read School A quiz questions (403)', otherSchoolQuestions.status === 403, 'status ' + otherSchoolQuestions.status);
 
   /* ------------------------------------------------------------------ */
-  group('6. MTN MoMo deposits, wallet credits and the 10% developer fee');
+  group('6. NardoPay deposits, signed webhooks, wallet credits and the 10% developer fee');
   /* ------------------------------------------------------------------ */
 
   const wallet0 = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
@@ -589,27 +675,58 @@ async function main() {
   const parentReadsWallet = await req('GET', '/api/users/' + encodeURIComponent(U.student.id) + '/wallet', null, tokens.PARENT);
   check('Linked parent can view the child wallet (200)', ok(parentReadsWallet) && parentReadsWallet.data && Number(parentReadsWallet.data.play_balance) === 0, 'status ' + parentReadsWallet.status);
 
-  const zeroDeposit = await req('POST', '/api/payments/deposit', { userId: U.student.id, phone: '0770123456', amount: 0 }, tokens.PARENT);
+  const zeroDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 0 }, tokens.PARENT);
   check('Zero deposit amount is rejected (400)', zeroDeposit.status === 400, 'status ' + zeroDeposit.status);
-  const hugeDeposit = await req('POST', '/api/payments/deposit', { userId: U.student.id, phone: '0770123456', amount: 10000001 }, tokens.PARENT);
+  const hugeDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 10000001 }, tokens.PARENT);
   check('Deposit above UGX 10,000,000 is rejected (400)', hugeDeposit.status === 400, 'status ' + hugeDeposit.status);
-  const badPhoneDeposit = await req('POST', '/api/payments/deposit', { userId: U.student.id, phone: '12345', amount: 1000 }, tokens.PARENT);
-  check('Invalid MoMo phone is rejected (400)', badPhoneDeposit.status === 400, 'status ' + badPhoneDeposit.status);
-  const teacherDeposit = await req('POST', '/api/payments/deposit', { userId: U.student.id, phone: '0770123456', amount: 1000 }, tokens.TEACHER);
+  const badCurrencyDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000, currency: 'USD' }, tokens.PARENT);
+  check('Non-UGX deposit currency is rejected (400)', badCurrencyDeposit.status === 400, 'status ' + badCurrencyDeposit.status);
+  const teacherDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000 }, tokens.TEACHER);
   check('Teacher cannot deposit into a student wallet (403)', teacherDeposit.status === 403, 'status ' + teacherDeposit.status);
-  const unrelatedParentDeposit = await req('POST', '/api/payments/deposit', { userId: U.student.id, phone: '0770123456', amount: 1000 }, tokens.PARENT_B);
+  const unrelatedParentDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000 }, tokens.PARENT_B);
   check('Unlinked parent cannot deposit into the wallet (403)', unrelatedParentDeposit.status === 403, 'status ' + unrelatedParentDeposit.status);
-  const selfDeposit = await req('POST', '/api/payments/deposit', { userId: U.student2.id, phone: '0770123456', amount: 1000 }, tokens.STUDENT);
+  const selfDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student2.id, amount: 1000 }, tokens.STUDENT);
   check('Student cannot deposit into another student wallet (403)', selfDeposit.status === 403, 'status ' + selfDeposit.status);
 
-  const deposit = await req('POST', '/api/payments/deposit', { userId: U.student.id, phone: '0770123456', amount: 2000 }, tokens.PARENT);
-  check('Parent deposits UGX 2,000 for their child (200)', ok(deposit), 'status ' + deposit.status);
-  check('Simulated deposit settles immediately as SUCCESSFUL', deposit.data && deposit.data.status === 'SUCCESSFUL' && deposit.data.mode === 'simulated');
+  const deposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 2000, currency: 'UGX' }, tokens.PARENT);
+  check('Parent starts a UGX 2,000 NardoPay deposit for their child (200)', ok(deposit) && deposit.data && deposit.data.status === 'PENDING' && deposit.data.mode === 'live' && deposit.data.provider === 'NardoPay', 'status ' + deposit.status);
+  check('Deposit returns a NardoPay checkout URL from the create-link endpoint', deposit.data && typeof deposit.data.checkoutUrl === 'string' && deposit.data.checkoutUrl.indexOf(NARDO_MOCK_ORIGIN + '/checkout/') === 0, deposit.data && deposit.data.checkoutUrl);
   check('Deposit fee is 10% (UGX 200) and net is UGX 1,800', deposit.data && Number(deposit.data.fee) === 200 && Number(deposit.data.netAmount) === 1800);
-  check('Deposit phone is normalised to 256770123456', deposit.data && deposit.data.phone === '256770123456');
-  check('Deposit credits UGX 1,800 to the play balance', deposit.data && Number(deposit.data.newBalance) === 1800 && deposit.data.credited === true);
   U.depositRef = deposit.data && deposit.data.referenceId;
   check('Deposit returns a server reference id', typeof U.depositRef === 'string' && U.depositRef.length > 0);
+
+  const nardoCreateReq = nardoMockRequests[nardoMockRequests.length - 1];
+  check('Create-link call sends the deposit amount, webhook URL and metadata',
+    nardoCreateReq && nardoCreateReq.body && Number(nardoCreateReq.body.amount) === 2000 && nardoCreateReq.body.currency === 'UGX' &&
+    nardoCreateReq.body.webhook_url && nardoCreateReq.body.metadata &&
+    nardoCreateReq.body.metadata.deposit_reference === U.depositRef && String(nardoCreateReq.body.metadata.user_id) === String(U.student.id));
+  check('Create-link call sends the NardoPay bearer API key', nardoCreateReq && /^Bearer\s+\S+/.test(String(nardoCreateReq.headers && nardoCreateReq.headers.authorization || '')));
+
+  const statusPending = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.PARENT);
+  check('Deposit stays PENDING and uncredited until NardoPay confirms', ok(statusPending) && statusPending.data && statusPending.data.status === 'PENDING' && statusPending.data.credited === false && Number(statusPending.data.newBalance) === 0, 'status ' + statusPending.status);
+
+  const webhookUrl = '/api/payments/nardo-webhook';
+  const baseWebhook = {
+    event: 'payment.completed',
+    status: 'completed',
+    amount: 2000,
+    currency: 'UGX',
+    reference: 'nardo_' + U.depositRef,
+    metadata: { deposit_reference: U.depositRef, user_id: U.student.id }
+  };
+  const badSig = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET, '0'.repeat(64));
+  check('Webhook with an invalid signature is rejected (401)', badSig.status === 401, 'status ' + badSig.status);
+  const wrongAmount = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { amount: 1999 }), NARDO_WEBHOOK_SECRET);
+  check('Signed webhook with a mismatched amount is rejected (400)', wrongAmount.status === 400, 'status ' + wrongAmount.status);
+  const wrongCurrency = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { currency: 'USD' }), NARDO_WEBHOOK_SECRET);
+  check('Signed webhook with a mismatched currency is rejected (400)', wrongCurrency.status === 400, 'status ' + wrongCurrency.status);
+  const wrongUser = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { metadata: { deposit_reference: U.depositRef, user_id: U.student2.id } }), NARDO_WEBHOOK_SECRET);
+  check('Signed webhook with a mismatched user is rejected (400)', wrongUser.status === 400, 'status ' + wrongUser.status);
+
+  const goodWebhook = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET);
+  check('Signed payment.completed webhook credits the wallet (200)', ok(goodWebhook) && goodWebhook.data && goodWebhook.data.status === 'SUCCESSFUL' && goodWebhook.data.credited === true && Number(goodWebhook.data.newBalance) === 1800, 'status ' + goodWebhook.status + ' ' + JSON.stringify(goodWebhook.data));
+  const dupWebhook = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET);
+  check('Duplicate payment.completed webhook is idempotent', ok(dupWebhook) && dupWebhook.data && dupWebhook.data.credited === false && dupWebhook.data.duplicate === true && Number(dupWebhook.data.newBalance) === 1800, JSON.stringify(dupWebhook.data));
 
   const studentWalletAfterDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
   check('Wallet play balance is UGX 1,800 after deposit', ok(studentWalletAfterDeposit) && Number(studentWalletAfterDeposit.data.play_balance) === 1800);
@@ -619,7 +736,7 @@ async function main() {
   check('Deposit is recorded as a net DEPOSIT transaction', ok(studentDepositTx) && arr(studentDepositTx.data).some(function (t) { return String(t.trans_type).toUpperCase() === 'DEPOSIT' && Number(t.amount) === 1800 && t.reference_text === U.depositRef; }));
 
   const statusCheck = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.PARENT);
-  check('Initiating parent can check deposit status (200)', ok(statusCheck) && statusCheck.data && statusCheck.data.status === 'SUCCESSFUL' && Number(statusCheck.data.netAmount) === 1800, 'status ' + statusCheck.status);
+  check('Initiating parent can check deposit status (200)', ok(statusCheck) && statusCheck.data && statusCheck.data.status === 'SUCCESSFUL' && Number(statusCheck.data.netAmount) === 1800 && Number(statusCheck.data.newBalance) === 1800, 'status ' + statusCheck.status);
   const statusRepeat = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.PARENT);
   check('Repeated status checks do not re-credit the wallet', ok(statusRepeat) && Number(statusRepeat.data.newBalance) === 1800);
   const statusAdmin = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.ADMIN);
@@ -628,10 +745,30 @@ async function main() {
   check('Unrelated user cannot check someone else payment status (403)', statusTeacher.status === 403, 'status ' + statusTeacher.status);
   const statusAnon = await req('POST', '/api/payments/status', { referenceId: U.depositRef });
   check('Anonymous payment status request is rejected (401)', statusAnon.status === 401, 'status ' + statusAnon.status);
-  const statusMissing = await req('POST', '/api/payments/status', { referenceId: 'SIM-DOES-NOT-EXIST' }, tokens.ADMIN);
+  const statusMissing = await req('POST', '/api/payments/status', { referenceId: 'NP-DOES-NOT-EXIST' }, tokens.ADMIN);
   check('Unknown payment reference returns 404', statusMissing.status === 404, 'status ' + statusMissing.status);
   const adminWalletAfterRepeat = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
   check('Developer fee is credited once (platform balance still UGX 200)', Number(adminWalletAfterRepeat.data.play_balance) === 200);
+
+  const failDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX' }, tokens.PARENT);
+  const failRef = failDeposit.data && failDeposit.data.referenceId;
+  check('A second deposit starts PENDING with fee 100 and net 900', ok(failDeposit) && failDeposit.data && Number(failDeposit.data.fee) === 100 && Number(failDeposit.data.netAmount) === 900 && typeof failRef === 'string');
+  const failWebhook = await sendNardoWebhook(webhookUrl, {
+    event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX',
+    reference: 'nardo_' + failRef,
+    metadata: { deposit_reference: failRef, user_id: U.student.id }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Signed payment.failed webhook marks the deposit FAILED', ok(failWebhook) && failWebhook.data && failWebhook.data.status === 'FAILED' && failWebhook.data.credited === false, JSON.stringify(failWebhook.data));
+  const lateCompletion = await sendNardoWebhook(webhookUrl, {
+    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    reference: 'nardo_' + failRef,
+    metadata: { deposit_reference: failRef, user_id: U.student.id }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Completion event after failure is ignored and does not credit', ok(lateCompletion) && lateCompletion.data && lateCompletion.data.status === 'FAILED' && lateCompletion.data.credited === false, JSON.stringify(lateCompletion.data));
+  const walletAfterFailed = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Failed deposit leaves the student balance at UGX 1,800', Number(walletAfterFailed.data.play_balance) === 1800);
+  const adminWalletAfterFailed = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  check('Failed deposit credits no developer fee (platform balance still UGX 200)', Number(adminWalletAfterFailed.data.play_balance) === 200);
 
   /* ------------------------------------------------------------------ */
   group('7. Quiz attempts: teacher timing, 4x payout, weak redirect and 2x payout');
@@ -777,7 +914,7 @@ async function main() {
   check('Another student cannot start an attempt for this student (403)', studentOtherStart.status === 403, 'status ' + studentOtherStart.status);
 
   /* ------------------------------------------------------------------ */
-  group('8. Withdrawal requests, approval, rejection and MoMo payouts');
+  group('8. Withdrawal requests, approval, rejection and manual payouts');
   /* ------------------------------------------------------------------ */
 
   const missingTeacherPhoneReq = await req('POST', '/api/users/' + encodeURIComponent(U.student.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', reason: 'No teacher phone' }, tokens.STUDENT);
@@ -873,11 +1010,10 @@ async function main() {
   check('Unlinked parent cannot pay out this request (403)', unlinkedPayout.status === 403, 'status ' + unlinkedPayout.status);
 
   const parentPayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(playReqId) + '/payout', { phone: '0770123456' }, tokens.PARENT);
-  check('Linked parent pays out the approved PLAY request via MoMo (200)', ok(parentPayout), 'status ' + parentPayout.status);
+  check('Linked parent records the approved PLAY payout manually (200)', ok(parentPayout), 'status ' + parentPayout.status);
   check('Payout reports PAID with gross 100, fee 10 and net 90', parentPayout.data && parentPayout.data.status === 'PAID' && Number(parentPayout.data.grossAmount) === 100 && Number(parentPayout.data.fee) === 10 && Number(parentPayout.data.netAmount) === 90);
   check('Payout sends to normalised parent phone 256770123456', parentPayout.data && parentPayout.data.phone === '256770123456');
-  check('Payout is disbursed from developer target phone 256778212576', parentPayout.data && parentPayout.data.payoutSourcePhone === '256778212576', parentPayout.data && parentPayout.data.payoutSourcePhone);
-  check('Simulated payout settles immediately with a reference', parentPayout.data && parentPayout.data.mode === 'simulated' && typeof parentPayout.data.referenceId === 'string' && parentPayout.data.referenceId.length > 0);
+  check('Manual payout is recorded immediately with a payout reference', parentPayout.data && parentPayout.data.mode === 'manual' && parentPayout.data.payoutMode === 'manual' && parentPayout.data.referenceId === 'WR-PAY-' + playReqId);
 
   const adminWalletAfterPayout1 = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
   check('Developer fee UGX 10 is credited when the payout happens (balance UGX 460)', Number(adminWalletAfterPayout1.data.play_balance) === 460);
@@ -889,7 +1025,7 @@ async function main() {
   const adminPayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(saveReq2Id) + '/payout', { phone: '0771000001' }, tokens.ADMIN);
   check('Super admin pays out the approved SAVINGS request (200)', ok(adminPayout) && adminPayout.data && adminPayout.data.status === 'PAID', 'status ' + adminPayout.status);
   check('Savings payout reports gross 200, fee 20 and net 180', adminPayout.data && Number(adminPayout.data.grossAmount) === 200 && Number(adminPayout.data.fee) === 20 && Number(adminPayout.data.netAmount) === 180);
-  check('Savings payout also originates from 256778212576', adminPayout.data && adminPayout.data.payoutSourcePhone === '256778212576');
+  check('Savings manual payout records phone 256771000001 and a payout reference', adminPayout.data && adminPayout.data.mode === 'manual' && adminPayout.data.phone === '256771000001' && adminPayout.data.payoutReference === 'WR-PAY-' + saveReq2Id);
   const adminWalletFinal = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
   check('Developer platform balance is UGX 480 after both payouts', Number(adminWalletFinal.data.play_balance) === 480);
 
@@ -979,6 +1115,79 @@ async function main() {
   const lockedFeeInfo = await req('GET', '/api/admin/lock/fee-info');
   check('Fee info reports the locked state', ok(lockedFeeInfo) && lockedFeeInfo.data && lockedFeeInfo.data.lockStatus && lockedFeeInfo.data.lockStatus.isLocked === true);
 
+  /* Parent term subscription gate (UGX 5,000, parents pay, linked students inherit). */
+  const parentGateLocked = await req('GET', '/api/payments/subscription/status', null, tokens.PARENT);
+  check('Locked parent sees an unpaid UGX 5,000 term subscription requirement',
+    ok(parentGateLocked) && parentGateLocked.data && parentGateLocked.data.isLocked === true &&
+    parentGateLocked.data.gateApplies === true && parentGateLocked.data.active === false &&
+    parentGateLocked.data.required === true && Number(parentGateLocked.data.amount) === 5000 &&
+    parentGateLocked.data.role === 'PARENT' && parentGateLocked.data.reason === 'unpaid',
+    JSON.stringify(parentGateLocked.data));
+  const studentGateLocked = await req('GET', '/api/payments/subscription/status', null, tokens.STUDENT);
+  check('Locked student inherits the linked parent unpaid subscription state',
+    ok(studentGateLocked) && studentGateLocked.data && studentGateLocked.data.gateApplies === true &&
+    studentGateLocked.data.active === false && studentGateLocked.data.required === true &&
+    String(studentGateLocked.data.parentId) === String(U.parent.id) &&
+    studentGateLocked.data.reason === 'parent-unpaid',
+    JSON.stringify(studentGateLocked.data));
+  const parentApiLocked = await req('GET', '/api/users/' + encodeURIComponent(U.parent.id) + '/children', null, tokens.PARENT);
+  check('Parent protected API is blocked with 402 SUBSCRIPTION_REQUIRED while unpaid', parentApiLocked.status === 402 && parentApiLocked.data && parentApiLocked.data.code === 'SUBSCRIPTION_REQUIRED', 'status ' + parentApiLocked.status);
+  const studentApiLocked = await req('GET', '/api/quiz/subjects', null, tokens.STUDENT);
+  check('Student protected API is blocked with 402 SUBSCRIPTION_REQUIRED while parent unpaid', studentApiLocked.status === 402 && studentApiLocked.data && studentApiLocked.data.code === 'SUBSCRIPTION_REQUIRED', 'status ' + studentApiLocked.status);
+  const teacherApiLocked = await req('GET', '/api/quiz/subjects', null, tokens.TEACHER);
+  check('Teachers are not gated by the parent subscription while locked', ok(teacherApiLocked), 'status ' + teacherApiLocked.status);
+  const adminApiLocked = await req('GET', '/api/users', null, tokens.ADMIN);
+  check('Super admins are not gated by the parent subscription while locked', ok(adminApiLocked), 'status ' + adminApiLocked.status);
+  const studentSubscribe = await req('POST', '/api/payments/subscription', {}, tokens.STUDENT);
+  check('Students cannot pay the term subscription (403)', studentSubscribe.status === 403, 'status ' + studentSubscribe.status);
+  const parentBGateLocked = await req('GET', '/api/payments/subscription/status', null, tokens.PARENT_B);
+  check('A second unsubscribed parent is still required to pay', ok(parentBGateLocked) && parentBGateLocked.data && parentBGateLocked.data.active === false && parentBGateLocked.data.required === true);
+
+  const subCheckout = await req('POST', '/api/payments/subscription', {}, tokens.PARENT);
+  check('Parent starts a UGX 5,000 NardoPay term subscription (200)', ok(subCheckout) && subCheckout.data && subCheckout.data.status === 'PENDING' && subCheckout.data.provider === 'NardoPay' && Number(subCheckout.data.amount) === 5000 && subCheckout.data.currency === 'UGX', 'status ' + subCheckout.status + ' ' + JSON.stringify(subCheckout.data));
+  check('Subscription checkout returns a NardoPay URL and SUB- reference', subCheckout.data && typeof subCheckout.data.checkoutUrl === 'string' && subCheckout.data.checkoutUrl.indexOf(NARDO_MOCK_ORIGIN + '/checkout/') === 0 && /^SUB-/.test(String(subCheckout.data.referenceId || '')));
+  const subRef = subCheckout.data && subCheckout.data.referenceId;
+  const subCreateReq = nardoMockRequests[nardoMockRequests.length - 1];
+  check('Subscription create-link call sends amount 5000, parent metadata and its webhook URL',
+    subCreateReq && subCreateReq.body && Number(subCreateReq.body.amount) === 5000 && subCreateReq.body.currency === 'UGX' &&
+    subCreateReq.body.metadata && subCreateReq.body.metadata.parent_user_id === U.parent.id &&
+    subCreateReq.body.metadata.subscription_reference === subRef && subCreateReq.body.metadata.purpose === 'parent_term_subscription' &&
+    subCreateReq.body.webhook_url && subCreateReq.body.webhook_url.indexOf('/api/payments/nardo-subscription-webhook') !== -1);
+  const parentGatePending = await req('GET', '/api/payments/subscription/status', null, tokens.PARENT);
+  check('Parent stays locked until the NardoPay subscription webhook arrives', ok(parentGatePending) && parentGatePending.data && parentGatePending.data.active === false);
+  const parentApiPending = await req('GET', '/api/users/' + encodeURIComponent(U.parent.id) + '/children', null, tokens.PARENT);
+  check('Unconfirmed subscription checkout does not grant API access', parentApiPending.status === 402, 'status ' + parentApiPending.status);
+
+  const subWebhookUrl = '/api/payments/nardo-subscription-webhook';
+  const subWebhookBase = {
+    event: 'payment.completed', status: 'completed', amount: 5000, currency: 'UGX',
+    reference: 'nardo_' + subRef,
+    metadata: { subscription_reference: subRef, parent_user_id: U.parent.id }
+  };
+  const subBadSig = await sendNardoWebhook(subWebhookUrl, subWebhookBase, NARDO_SUB_WEBHOOK_SECRET, 'f'.repeat(64));
+  check('Subscription webhook with an invalid signature is rejected (401)', subBadSig.status === 401, 'status ' + subBadSig.status);
+  const subWrongAmount = await sendNardoWebhook(subWebhookUrl, Object.assign({}, subWebhookBase, { amount: 4999 }), NARDO_SUB_WEBHOOK_SECRET);
+  check('Subscription webhook with a wrong amount is rejected (400)', subWrongAmount.status === 400, 'status ' + subWrongAmount.status);
+  const subGoodWebhook = await sendNardoWebhook(subWebhookUrl, subWebhookBase, NARDO_SUB_WEBHOOK_SECRET);
+  check('Signed subscription webhook marks the parent PAID with a term and expiry',
+    ok(subGoodWebhook) && subGoodWebhook.data && subGoodWebhook.data.status === 'PAID' &&
+    String(subGoodWebhook.data.parentId) === String(U.parent.id) && subGoodWebhook.data.term &&
+    Boolean(subGoodWebhook.data.expiresAt), JSON.stringify(subGoodWebhook.data));
+  const subDupWebhook = await sendNardoWebhook(subWebhookUrl, subWebhookBase, NARDO_SUB_WEBHOOK_SECRET);
+  check('Duplicate subscription webhook is idempotent', ok(subDupWebhook) && subDupWebhook.data && subDupWebhook.data.duplicate === true && subDupWebhook.data.status === 'PAID');
+  const parentGateActive = await req('GET', '/api/payments/subscription/status', null, tokens.PARENT);
+  check('Paid parent is active and no longer required to pay', ok(parentGateActive) && parentGateActive.data && parentGateActive.data.active === true && parentGateActive.data.required === false && parentGateActive.data.expiresAt, JSON.stringify(parentGateActive.data));
+  const studentGateActive = await req('GET', '/api/payments/subscription/status', null, tokens.STUDENT);
+  check('Linked student inherits active access from the paid parent', ok(studentGateActive) && studentGateActive.data && studentGateActive.data.active === true && studentGateActive.data.required === false && studentGateActive.data.expiresAt);
+  const parentApiAfterPay = await req('GET', '/api/users/' + encodeURIComponent(U.parent.id) + '/children', null, tokens.PARENT);
+  check('Paid parent regains protected API access while the platform is still locked', ok(parentApiAfterPay), 'status ' + parentApiAfterPay.status);
+  const studentApiAfterPay = await req('GET', '/api/quiz/subjects', null, tokens.STUDENT);
+  check('Student of a paid parent regains protected API access while still locked', ok(studentApiAfterPay), 'status ' + studentApiAfterPay.status);
+  const parentBApiLocked = await req('GET', '/api/users/' + encodeURIComponent(U.parentB.id) + '/children', null, tokens.PARENT_B);
+  check('Another unpaid parent remains blocked (402)', parentBApiLocked.status === 402, 'status ' + parentBApiLocked.status);
+  const parentLoginGate = await login(parentEmail, parentReg.data && parentReg.data.temporaryPassword, 'PARENT');
+  check('Login response includes the subscription gate state', ok(parentLoginGate) && parentLoginGate.data && parentLoginGate.data.subscription && parentLoginGate.data.subscription.isLocked === true && parentLoginGate.data.subscription.active === true, 'status ' + parentLoginGate.status);
+
   const parentUnlock = await req('POST', '/api/admin/lock/unlock', {}, tokens.PARENT);
   check('Parent cannot unlock the platform (403)', parentUnlock.status === 403, 'status ' + parentUnlock.status);
   const studentUnlock = await req('POST', '/api/admin/lock/unlock', {}, tokens.STUDENT);
@@ -988,6 +1197,8 @@ async function main() {
   check('Super admin can unlock the platform (200)', ok(adminUnlock), 'status ' + adminUnlock.status);
   const unlockedStatus = await req('GET', '/api/admin/lock/status');
   check('Public lock status is unlocked at the end', ok(unlockedStatus) && unlockedStatus.data && unlockedStatus.data.isLocked === false);
+  const parentGateUnlocked = await req('GET', '/api/payments/subscription/status', null, tokens.PARENT_B);
+  check('Unlocked platform makes the subscription not required for unpaid parents', ok(parentGateUnlocked) && parentGateUnlocked.data && parentGateUnlocked.data.isLocked === false && parentGateUnlocked.data.required === false && parentGateUnlocked.data.gateApplies === false);
 
   /* ------------------------------------------------------------------ */
   group('11. Password resets and forgot-password flow');
@@ -1213,14 +1424,20 @@ async function main() {
   const financeOldDepositStatus = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.FINANCE);
   check('Finance admin can check a same-school deposit initiated by someone else (200)', ok(financeOldDepositStatus) && financeOldDepositStatus.data && financeOldDepositStatus.data.status === 'SUCCESSFUL', 'status ' + financeOldDepositStatus.status);
 
-  const financeCrossDeposit = await req('POST', '/api/payments/deposit', { userId: U.parentB.id, phone: '0771000050', amount: 1000 }, tokens.FINANCE);
+  const financeCrossDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.parentB.id, amount: 1000 }, tokens.FINANCE);
   check('Finance admin cannot deposit into a School B wallet (403)', financeCrossDeposit.status === 403, 'status ' + financeCrossDeposit.status);
-  const financeDeposit = await req('POST', '/api/payments/deposit', { userId: U.student2.id, phone: '0771000050', amount: 1000 }, tokens.FINANCE);
-  check('Finance admin deposits UGX 1,000 for a School A student (200)', ok(financeDeposit) && financeDeposit.data && financeDeposit.data.status === 'SUCCESSFUL' && financeDeposit.data.mode === 'simulated', 'status ' + financeDeposit.status);
-  check('Finance deposit credits UGX 900 net after the UGX 100 developer fee', financeDeposit.data && Number(financeDeposit.data.fee) === 100 && Number(financeDeposit.data.netAmount) === 900 && Number(financeDeposit.data.newBalance) === 900 && financeDeposit.data.phone === '256771000050' && financeDeposit.data.credited === true);
+  const financeDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student2.id, amount: 1000, currency: 'UGX' }, tokens.FINANCE);
+  check('Finance admin starts a UGX 1,000 NardoPay deposit for a School A student (200)', ok(financeDeposit) && financeDeposit.data && financeDeposit.data.status === 'PENDING' && financeDeposit.data.mode === 'live', 'status ' + financeDeposit.status);
+  check('Finance deposit quotes UGX 900 net after the UGX 100 developer fee', financeDeposit.data && Number(financeDeposit.data.fee) === 100 && Number(financeDeposit.data.netAmount) === 900);
   const financeDepositRef = financeDeposit.data && financeDeposit.data.referenceId;
+  const financeWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
+    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    reference: 'nardo_' + financeDepositRef,
+    metadata: { deposit_reference: financeDepositRef, user_id: U.student2.id }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Signed NardoPay webhook credits the finance deposit', ok(financeWebhook) && financeWebhook.data && financeWebhook.data.credited === true && Number(financeWebhook.data.newBalance) === 900, JSON.stringify(financeWebhook.data));
   const financeStatus = await req('POST', '/api/payments/status', { referenceId: financeDepositRef }, tokens.FINANCE);
-  check('Finance admin can check their own deposit status (200)', ok(financeStatus) && financeStatus.data && financeStatus.data.status === 'SUCCESSFUL' && Number(financeStatus.data.newBalance) === 900, 'status ' + financeStatus.status);
+  check('Finance admin can check their own deposit status (200)', ok(financeStatus) && financeStatus.data && financeStatus.data.status === 'SUCCESSFUL' && Number(financeStatus.data.newBalance) === 900 && financeStatus.data.credited === true, 'status ' + financeStatus.status);
   const devWalletAfterFinanceDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
   check('Developer fee wallet rises to UGX 580 after the finance deposit', Number(devWalletAfterFinanceDeposit.data.play_balance) === 580);
 
@@ -1229,8 +1446,15 @@ async function main() {
   const gammaLogin = await login(gammaEmail, gammaReg.data && gammaReg.data.temporaryPassword, 'STUDENT', U.codeB);
   check('School B student signs in', ok(gammaLogin) && gammaLogin.data && gammaLogin.data.token, 'status ' + gammaLogin.status);
   const gammaToken = gammaLogin.data && gammaLogin.data.token;
-  const gammaDeposit = await req('POST', '/api/payments/deposit', { userId: gammaReg.data && gammaReg.data.user.id, phone: '0771000051', amount: 100 }, tokens.ADMIN);
-  check('Super admin deposits UGX 100 for the School B student (200)', ok(gammaDeposit) && gammaDeposit.data && gammaDeposit.data.status === 'SUCCESSFUL' && Number(gammaDeposit.data.newBalance) === 90, 'status ' + gammaDeposit.status);
+  const gammaUserId = gammaReg.data && gammaReg.data.user && gammaReg.data.user.id;
+  const gammaDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: gammaUserId, amount: 100, currency: 'UGX' }, tokens.ADMIN);
+  check('Super admin starts a UGX 100 NardoPay deposit for the School B student (200)', ok(gammaDeposit) && gammaDeposit.data && gammaDeposit.data.status === 'PENDING', 'status ' + gammaDeposit.status);
+  const gammaWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
+    event: 'payment.completed', status: 'completed', amount: 100, currency: 'UGX',
+    reference: 'nardo_' + (gammaDeposit.data && gammaDeposit.data.referenceId),
+    metadata: { deposit_reference: gammaDeposit.data && gammaDeposit.data.referenceId, user_id: gammaUserId }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Signed webhook credits the School B student UGX 90 net', ok(gammaWebhook) && gammaWebhook.data && gammaWebhook.data.credited === true && Number(gammaWebhook.data.newBalance) === 90, JSON.stringify(gammaWebhook.data));
   const financeCrossStatus = await req('POST', '/api/payments/status', { referenceId: gammaDeposit.data && gammaDeposit.data.referenceId }, tokens.FINANCE);
   check('Finance admin cannot check a School B deposit status (403)', financeCrossStatus.status === 403, 'status ' + financeCrossStatus.status);
   const gammaRequest = await req('POST', '/api/users/' + encodeURIComponent(gammaReg.data && gammaReg.data.user.id) + '/withdrawal-request', { amount: 50, source: 'PLAY', teacherPhone: '0771000052', studentName: 'Student Gamma', reason: 'School B request' }, gammaToken);
@@ -1257,8 +1481,8 @@ async function main() {
   const financeApproveAgain = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/approve', {}, tokens.FINANCE);
   check('Finance admin cannot review an already approved request (400)', financeApproveAgain.status === 400, 'status ' + financeApproveAgain.status);
   const financePayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/payout', { phone: '0771000055' }, tokens.FINANCE);
-  check('Finance admin pays out the approved withdrawal via MoMo (200)', ok(financePayout) && financePayout.data && financePayout.data.status === 'PAID' && financePayout.data.mode === 'simulated', 'status ' + financePayout.status);
-  check('Finance payout reports gross 300, fee 30, net 270 and teacher phone 256771000055', financePayout.data && Number(financePayout.data.grossAmount) === 300 && Number(financePayout.data.fee) === 30 && Number(financePayout.data.netAmount) === 270 && financePayout.data.phone === '256771000055' && financePayout.data.payoutSourcePhone === '256778212576');
+  check('Finance admin records the approved withdrawal payout manually (200)', ok(financePayout) && financePayout.data && financePayout.data.status === 'PAID' && financePayout.data.mode === 'manual', 'status ' + financePayout.status);
+  check('Finance payout reports gross 300, fee 30, net 270 and teacher phone 256771000055', financePayout.data && Number(financePayout.data.grossAmount) === 300 && Number(financePayout.data.fee) === 30 && Number(financePayout.data.netAmount) === 270 && financePayout.data.phone === '256771000055' && financePayout.data.payoutMode === 'manual');
   const financePaidRowList = await req('GET', '/api/payments/withdraw-requests', null, tokens.FINANCE);
   const financePaidRow = ok(financePaidRowList) ? byId(financePaidRowList.data, financeRequestId) : null;
   check('Finance-admin paid request stores PAID, net and payout phone', financePaidRow && financePaidRow.status === 'PAID' && Number(financePaidRow.fee) === 30 && Number(financePaidRow.net_amount) === 270 && financePaidRow.payout_phone === '256771000055' && financePaidRow.teacher_phone === '256771000055' && financePaidRow.reviewer_name === 'Finance Alpha');
@@ -1278,6 +1502,8 @@ async function main() {
 
   const logout = await req('POST', '/api/auth/logout', {}, tokens.ADMIN);
   check('Logout endpoint responds successfully', ok(logout), 'status ' + logout.status);
+
+  await stopNardoMock();
 
   /* ------------------------------------------------------------------ */
   console.log('\n' + '='.repeat(64));

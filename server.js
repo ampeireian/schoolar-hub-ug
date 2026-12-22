@@ -8,11 +8,11 @@ const bodyParser = require('body-parser');
 
 const env = require('./config/env');
 const { initSupabase, getSupabaseState } = require('./supabase');
-const momo = require('./momoService');
 const sms = require('./smsService');
 const { logger, httpLogger } = require('./middleware/logger');
 const { apiLimiter, authLimiter, paymentLimiter, chatLimiter, quizLimiter, writeLimiter } = require('./middleware/security');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
+const subscriptionGate = require('./middleware/subscriptionGate');
 
 const authRoutes = require('./routes/auth');
 const quizRoutes = require('./routes/quiz');
@@ -27,6 +27,15 @@ const walletRoutes = require('./routes/wallets');
 
 const app = express();
 app.disable('x-powered-by');
+
+function nardoPayConfigured() {
+  return Boolean(env.NARDOPAY_API_KEY && env.NARDOPAY_CREATE_LINK_URL && env.NARDOPAY_WEBHOOK_SECRET);
+}
+
+function nardoSubscriptionConfigured() {
+  return Boolean(env.NARDOPAY_SUBSCRIPTION_API_KEY && env.NARDOPAY_SUBSCRIPTION_LINK_URL &&
+    env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET);
+}
 
 /* ------------------------------------------------------------------ */
 /* Security & platform middleware                                      */
@@ -70,6 +79,11 @@ app.use(cors(function (req, callback) {
   return callback(null, { origin: false });
 }));
 
+/* Capture the exact raw bytes for NardoPay webhook HMAC verification before
+ * the global JSON parser consumes the request stream. */
+app.use('/api/payments/nardo-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
+app.use('/api/payments/nardo-subscription-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
+
 app.use(bodyParser.json({ limit: '512kb' }));
 app.use(bodyParser.urlencoded({ extended: true, limit: '512kb' }));
 app.use(httpLogger());
@@ -81,6 +95,7 @@ app.use(httpLogger());
 app.get('/api/health', function (req, res) {
   const state = getSupabaseState();
   const databaseStatus = state.reachable ? 'up' : (state.configured ? 'fallback' : 'not-configured');
+  const nardoConfigured = nardoPayConfigured();
   res.json({
     status: 'healthy',
     name: env.APP_NAME,
@@ -96,9 +111,16 @@ app.get('/api/health', function (req, res) {
           ? 'Connected to Supabase'
           : (state.configured ? 'Unreachable - serving from in-memory fallback store' : 'Not configured - serving from blank in-memory store')
       },
-      momo: {
-        status: momo.isMoMoConfigured() ? 'configured' : 'simulated',
-        environment: env.MTN_TARGET_ENVIRONMENT
+      nardoPay: {
+        status: nardoConfigured ? 'configured' : 'not-configured',
+        provider: 'NardoPay',
+        mode: nardoConfigured ? 'live' : 'disabled'
+      },
+      subscription: {
+        status: nardoSubscriptionConfigured() ? 'configured' : 'not-configured',
+        provider: 'NardoPay',
+        amountUgx: env.SUBSCRIPTION_FEE_UGX,
+        mode: 'parents-only-when-locked'
       },
       sms: {
         status: sms.isSmsConfigured() ? 'configured' : 'simulated',
@@ -124,15 +146,15 @@ app.use('/api/users', writeLimiter);
 /* ------------------------------------------------------------------ */
 
 app.use('/api/auth', authRoutes);
-app.use('/api/quiz', quizRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/users', userRoutes);
-app.use('/api/chat', chatRoutes);
+app.use('/api/quiz', subscriptionGate, quizRoutes);
+app.use('/api/payments', subscriptionGate, paymentRoutes);
+app.use('/api/users', subscriptionGate, userRoutes);
+app.use('/api/chat', subscriptionGate, chatRoutes);
 app.use('/api/admin/lock', adminLockRoutes);
 app.use('/api/schools', schoolRoutes);
-app.use('/api/dashboard', dashboardRoutes);
-app.use('/api/reports', reportRoutes);
-app.use('/api/wallet', walletRoutes);
+app.use('/api/dashboard', subscriptionGate, dashboardRoutes);
+app.use('/api/reports', subscriptionGate, reportRoutes);
+app.use('/api/wallet', subscriptionGate, walletRoutes);
 
 /* ------------------------------------------------------------------ */
 /* Static SPA                                                          */
@@ -166,7 +188,8 @@ async function start() {
   return new Promise(function (resolve, reject) {
     const server = app.listen(env.PORT, function () {
       logger.info(env.APP_NAME + ' backend running on http://localhost:' + env.PORT + ' (mode: ' +
-        (getSupabaseState().reachable ? 'live database' : 'in-memory') + ', MoMo: ' + momo.getMode() +
+        (getSupabaseState().reachable ? 'live database' : 'in-memory') + ', NardoPay: ' +
+        (nardoPayConfigured() ? 'configured' : 'not-configured') +
         ', SMS: ' + sms.getMode() + ')');
       resolve(server);
     });

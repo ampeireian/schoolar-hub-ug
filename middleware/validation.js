@@ -166,8 +166,8 @@ function validateUserRegistration(req, res, next) {
 function validateDeposit(req, res, next) {
   const b = body(req);
   if (isBlank(b.userId)) return bad(res, 'A wallet user is required.');
-  const phone = normalizeUgandaPhone(b.phone);
-  if (!phone) return bad(res, 'Enter a valid Ugandan MoMo number, e.g. 0700123456.');
+  const currency = isBlank(b.currency) ? 'UGX' : String(b.currency).trim().toUpperCase();
+  if (currency !== 'UGX') return bad(res, 'Only UGX wallet deposits are supported.');
   const amount = Number(b.amount);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
     return bad(res, 'Deposit amount must be greater than 0 and not more than UGX 10,000,000.');
@@ -186,7 +186,7 @@ function validateWithdrawal(req, res, next) {
     return bad(res, 'Withdrawal source must be PLAY or SAVINGS.');
   }
   if (!isBlank(b.phone) && !normalizeUgandaPhone(b.phone)) {
-    return bad(res, 'Enter a valid Ugandan MoMo number for the payout.');
+    return bad(res, 'Enter a valid Ugandan phone number for the payout.');
   }
   return next();
 }

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Student portal — stake on teacher-timed quizzes, track payouts, request withdrawals to a teacher's MoMo number and chat with your linked parent on Schoolar Hub UG.">
-  <meta name="theme-color" content="#2d5a27">
+  <meta name="description" content="Student portal - stake on teacher-timed quizzes, track payouts, request withdrawals to a teacher's payout phone number and chat with your linked parent on Schoolar Hub UG.">
+  <meta name="theme-color" content="#1f2a24">
   <title>Student portal · Schoolar Hub UG</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
@@ -45,7 +45,7 @@
       <div class="side-foot">
         <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
           <span class="theme-swatch" aria-hidden="true"></span>
-          <span class="theme-label js-theme-label">Theme: Blue</span>
+          <span class="theme-label js-theme-label">Theme: Day</span>
         </button>
         <button type="button" class="btn outline sm js-logout">Log out</button>
       </div>
@@ -77,7 +77,7 @@
           <div class="row hero-chips">
             <span class="chip">Teacher-set timing</span>
             <span class="chip">One attempt per quiz</span>
-            <span class="chip">Weak attempts feed savings</span>
+            <span class="chip">Parent-paid term access</span>
           </div>
         </section>
 
@@ -220,7 +220,7 @@
               <div class="card-head">
                 <div>
                   <h2 id="withdrawTitle">Request a withdrawal</h2>
-                  <p>Enter your teacher's phone number and your name. A super admin or school finance admin reviews every request and sends the approved payout by MTN MoMo to the teacher's number, minus a 10% developer fee. Your linked parent can also review requests.</p>
+                  <p>Enter your teacher's phone number and your name. A super admin or school finance admin reviews every request and pays the approved amount outside the app to the teacher's number, minus a 10% developer fee. Your linked parent can also review requests.</p>
                 </div>
               </div>
               <div id="withdrawAlert" class="alert" role="alert" hidden></div>
@@ -242,7 +242,7 @@
                 <div class="field">
                   <label for="withdrawTeacherPhone">Teacher's phone number</label>
                   <input id="withdrawTeacherPhone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="e.g. 0700123456" autocomplete="tel">
-                  <span class="help">Ugandan MTN MoMo number where the approved payout will be sent.</span>
+                  <span class="help">Ugandan phone number where the approved payout will be sent.</span>
                 </div>
                 <div class="field">
                   <label for="withdrawStudentName">Your name</label>
@@ -261,7 +261,7 @@
               <div class="card-head">
                 <div>
                   <h2 id="myRequestsTitle">My withdrawal requests</h2>
-                  <p>Track each request from review to payout on the teacher's MoMo number.</p>
+                  <p>Track each request from review to payout on the teacher's phone number.</p>
                 </div>
               </div>
               <div id="myRequests" aria-live="polite">

@@ -27,7 +27,6 @@ function parseOrigins(value) {
 }
 
 const tokenSecret = clean(process.env.TOKEN_SECRET) || crypto.randomBytes(48).toString('hex');
-const targetPhone = clean(process.env.MTN_TARGET_PHONE) || '0778212576';
 
 const env = {
   PORT: parsePort(process.env.PORT, 3000),
@@ -50,20 +49,8 @@ const env = {
   SUPABASE_ANON_KEY: clean(process.env.SUPABASE_ANON_KEY),
   SUPABASE_SERVICE_ROLE_KEY: clean(process.env.SUPABASE_SERVICE_ROLE_KEY),
 
-  MTN_USER_ID: clean(process.env.MTN_USER_ID),
-  MTN_API_KEY: clean(process.env.MTN_API_KEY),
-  MTN_SUBSCRIPTION_KEY: clean(process.env.MTN_SUBSCRIPTION_KEY),
-
-  /* Optional dedicated disbursement API user / key / subscription key. */
-  MTN_DISBURSEMENT_USER_ID: clean(process.env.MTN_DISBURSEMENT_USER_ID),
-  MTN_DISBURSEMENT_API_KEY: clean(process.env.MTN_DISBURSEMENT_API_KEY),
-  MTN_DISBURSEMENT_SUBSCRIPTION_KEY: clean(process.env.MTN_DISBURSEMENT_SUBSCRIPTION_KEY),
-
-  MTN_TARGET_ENVIRONMENT: clean(process.env.MTN_TARGET_ENVIRONMENT) || 'sandbox',
-  MTN_TARGET_PHONE: targetPhone,
-
   APP_NAME: clean(process.env.APP_NAME) || 'Schoolar Hub UG',
-  SUPPORT_EMAIL: clean(process.env.SUPPORT_EMAIL) || 'support@schoolarhubug.com',
+  SUPPORT_EMAIL: clean(process.env.SUPPORT_EMAIL) || 'ampeiretech@gmail.com',
 
   /* Yoola SMS (OTP delivery for password reset and phone verification). */
   YOOLA_API_KEY: clean(process.env.YOOLA_API_KEY),
@@ -75,13 +62,23 @@ const env = {
   YOOLA_SIMULATE: parseBool(process.env.YOOLA_SIMULATE, false),
   OTP_TTL_MINUTES: Math.max(1, Math.min(60, parseInt(process.env.OTP_TTL_MINUTES, 10) || 10)),
   OTP_RESEND_COOLDOWN_SECONDS: Math.max(0, Math.min(600, parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS, 10) || 60)),
-  /* NardoPay payment aggregator */
+
+  /* NardoPay payment aggregator (deposits only; withdrawals are recorded manually). */
   NARDOPAY_API_KEY: clean(process.env.NARDOPAY_API_KEY),
   NARDOPAY_WEBHOOK_SECRET: clean(process.env.NARDOPAY_WEBHOOK_SECRET),
-  NARDOPAY_WEBHOOK_URL: clean(process.env.NARDOPAY_WEBHOOK_URL),
-  NARDOPAY_CREATE_LINK_URL: clean(process.env.NARDOPAY_CREATE_LINK_URL),
-  OTP_TTL_MINUTES: Math.max(1, Math.min(60, parseInt(process.env.OTP_TTL_MINUTES, 10) || 10)),
-  OTP_RESEND_COOLDOWN_SECONDS: Math.max(0, Math.min(600, parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS, 10) || 60))
+  NARDOPAY_WEBHOOK_URL: clean(process.env.NARDOPAY_WEBHOOK_URL) || 'https://schoolar-hub-ug.onrender.com/api/payments/nardo-webhook',
+  NARDOPAY_CREATE_LINK_URL: clean(process.env.NARDOPAY_CREATE_LINK_URL) || 'https://nardopay.com/p/schoolrhubugplaywalletdeposit',
+
+  /* NardoPay fixed parent term subscription (unlocks parent + linked students
+   * while the platform is locked). Only parents pay. */
+  NARDOPAY_SUBSCRIPTION_API_KEY: clean(process.env.NARDOPAY_SUBSCRIPTION_API_KEY),
+  NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET: clean(process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET),
+  NARDOPAY_SUBSCRIPTION_WEBHOOK_URL: clean(process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_URL) ||
+    'https://schoolar-hub-ug.onrender.com/api/payments/nardo-subscription-webhook',
+  NARDOPAY_SUBSCRIPTION_LINK_URL: clean(process.env.NARDOPAY_SUBSCRIPTION_LINK_URL) ||
+    'https://schoolarhubugefh1.nardopay.com/p/schoolarhubugfixedsubscription',
+  SUBSCRIPTION_FEE_UGX: Math.max(1, Math.round(Number(process.env.SUBSCRIPTION_FEE_UGX) || 5000)),
+  SUBSCRIPTION_TERM_DAYS: Math.max(1, Math.min(366, parseInt(process.env.SUBSCRIPTION_TERM_DAYS, 10) || 120))
 };
 
 module.exports = env;

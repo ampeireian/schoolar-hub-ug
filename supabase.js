@@ -32,7 +32,7 @@ const FEE_CONFIG = Object.freeze({
 const COLLECTIONS = [
   'schools', 'users', 'wallets', 'subjects', 'quizzes', 'questions',
   'quiz_attempts', 'transactions', 'chat_messages', 'withdrawal_requests',
-  'payments', 'password_resets', 'phone_verifications'
+  'payments', 'subscriptions', 'password_resets', 'phone_verifications'
 ];
 
 const memStore = {};
@@ -1128,10 +1128,14 @@ async function createPayment(data) {
     fee: round2(data.fee || 0),
     net_amount: round2(data.net_amount === undefined ? data.amount : data.net_amount),
     phone: data.phone || null,
+    currency: String(data.currency || 'UGX').trim().toUpperCase(),
     status: String(data.status || 'PENDING').toUpperCase(),
-    mode: data.mode || 'simulated',
+    mode: data.mode || 'live',
     credited: data.credited === true,
-    provider: data.provider || 'MTN MoMo',
+    provider: data.provider || 'NardoPay',
+    provider_link_id: data.provider_link_id || null,
+    provider_link_code: data.provider_link_code || null,
+    provider_reference: data.provider_reference || null,
     created_at: data.created_at || nowIso(),
     completed_at: data.completed_at || null
   };
@@ -1161,7 +1165,10 @@ async function getPaymentByReference(referenceId) {
 
 async function updatePaymentByReference(referenceId, patch) {
   const ref = String(referenceId || '').trim();
-  const cleanPatch = pick(patch || {}, ['status', 'credited', 'completed_at', 'fee', 'net_amount']);
+  const cleanPatch = pick(patch || {}, [
+    'status', 'credited', 'completed_at', 'fee', 'net_amount', 'currency',
+    'provider_link_id', 'provider_link_code', 'provider_reference'
+  ]);
   if (cleanPatch.status) cleanPatch.status = String(cleanPatch.status).toUpperCase();
   return withLive(async function (sb) {
     const result = await sb.from('payments').update(cleanPatch).eq('reference_id', ref).select().maybeSingle();
@@ -1172,6 +1179,109 @@ async function updatePaymentByReference(referenceId, patch) {
     if (!row) return null;
     Object.assign(row, cleanPatch);
     return clone(row);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Parent term subscriptions (NardoPay fixed 5,000 UGX gate)           */
+/* ------------------------------------------------------------------ */
+
+async function createSubscription(data) {
+  const payload = {
+    reference_id: String(data.reference_id || ''),
+    parent_user_id: data.parent_user_id,
+    initiated_by: data.initiated_by || null,
+    amount: round2(data.amount),
+    currency: String(data.currency || 'UGX').trim().toUpperCase(),
+    status: String(data.status || 'PENDING').toUpperCase(),
+    provider: data.provider || 'NardoPay',
+    provider_reference: data.provider_reference || null,
+    term: data.term || null,
+    paid_at: data.paid_at || null,
+    expires_at: data.expires_at || null,
+    created_at: data.created_at || nowIso()
+  };
+  return withLive(async function (sb) {
+    const result = await sb.from('subscriptions').insert(payload).select().single();
+    dbError(result.error);
+    return result.data;
+  }, async function () {
+    const row = Object.assign({ id: nextId('subscriptions', 'subscriptions') }, payload);
+    memStore.subscriptions.push(row);
+    return clone(row);
+  });
+}
+
+async function getSubscriptionByReference(referenceId) {
+  const ref = String(referenceId || '').trim();
+  if (!ref) return null;
+  return withLive(async function (sb) {
+    const result = await sb.from('subscriptions').select('*').eq('reference_id', ref).maybeSingle();
+    dbError(result.error);
+    return result.data || null;
+  }, async function () {
+    const row = memStore.subscriptions.find(function (s) { return String(s.reference_id) === ref; });
+    return row ? clone(row) : null;
+  });
+}
+
+async function updateSubscriptionByReference(referenceId, patch) {
+  const ref = String(referenceId || '').trim();
+  const cleanPatch = pick(patch || {}, [
+    'status', 'provider_reference', 'term', 'paid_at', 'expires_at'
+  ]);
+  if (cleanPatch.status) cleanPatch.status = String(cleanPatch.status).toUpperCase();
+  return withLive(async function (sb) {
+    const result = await sb.from('subscriptions').update(cleanPatch).eq('reference_id', ref).select().maybeSingle();
+    dbError(result.error);
+    return result.data || null;
+  }, async function () {
+    const row = memStore.subscriptions.find(function (s) { return String(s.reference_id) === ref; });
+    if (!row) return null;
+    Object.assign(row, cleanPatch);
+    return clone(row);
+  });
+}
+
+async function getActiveSubscriptionForParent(parentUserId, atIso) {
+  const parentId = parentUserId;
+  if (parentId === null || parentId === undefined || parentId === '') return null;
+  const now = atIso || nowIso();
+  return withLive(async function (sb) {
+    const result = await sb.from('subscriptions')
+      .select('*')
+      .eq('parent_user_id', parentId)
+      .eq('status', 'PAID')
+      .gt('expires_at', now)
+      .order('expires_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    dbError(result.error);
+    return result.data || null;
+  }, async function () {
+    const rows = memStore.subscriptions.filter(function (s) {
+      return sameValue(s.parent_user_id, parentId) &&
+        String(s.status || '').toUpperCase() === 'PAID' &&
+        s.expires_at && new Date(s.expires_at).getTime() > new Date(now).getTime();
+    }).sort(function (a, b) { return new Date(b.expires_at).getTime() - new Date(a.expires_at).getTime(); });
+    return rows.length ? clone(rows[0]) : null;
+  });
+}
+
+async function listSubscriptionsByParent(parentUserId) {
+  const parentId = parentUserId;
+  if (parentId === null || parentId === undefined || parentId === '') return [];
+  return withLive(async function (sb) {
+    const result = await sb.from('subscriptions')
+      .select('*')
+      .eq('parent_user_id', parentId)
+      .order('created_at', { ascending: false });
+    dbError(result.error);
+    return result.data || [];
+  }, async function () {
+    return clone(memStore.subscriptions.filter(function (s) {
+      return sameValue(s.parent_user_id, parentId);
+    }).sort(sortNewestFirst));
   });
 }
 
@@ -1446,6 +1556,13 @@ module.exports = {
   createPayment,
   getPaymentByReference,
   updatePaymentByReference,
+
+  /* parent term subscriptions */
+  createSubscription,
+  getSubscriptionByReference,
+  updateSubscriptionByReference,
+  getActiveSubscriptionForParent,
+  listSubscriptionsByParent,
 
   /* password resets */
   savePasswordReset,

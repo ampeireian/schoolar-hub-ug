@@ -65,7 +65,7 @@ async function notifyWithdrawalPaid(phone, request) {
   const net = Number(request && request.net_amount || 0).toLocaleString('en-US');
   return notifySms(
     phone,
-    'Schoolar Hub UG: Withdrawal payout #' + request.id + ' of UGX ' + net + ' has been sent to this number via MTN MoMo.'
+    'Schoolar Hub UG: Withdrawal payout #' + request.id + ' of UGX ' + net + ' has been recorded as paid manually. Contact the school office if you have not received it.'
   );
 }
 
