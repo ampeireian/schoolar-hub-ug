@@ -1,0 +1,39 @@
+app = "schoolar-hub-ug"
+
+primary_region = "dfw"
+
+[build]
+  # Build command - install npm dependencies
+  image = "node:20"
+
+[deploy]
+  # Start command - run your server
+  release_command = "node server.js"
+  [[services]]
+    # Internal port your app listens on
+    http_checks = []
+    port = 3000
+    internal_port = 3000
+    protocols = "tcp"
+
+    # Auto-assign shared open port
+    [[services.ports]]
+      external_port = 80
+      internal_port = 3000
+      force_https = true
+    [[services.ports]]
+      external_port = 443
+      internal_port = 3000
+      force_https = true
+      auto_tls = true
+
+    # Scaling guidance - start small
+    min_machines_running = 1
+    min_running_instances = 1
+
+  # Always enable VM networking
+  [vm]
+    auto_start = true
+    auto_stop_machines = true
+    crash_safe = true
+    ports_array = true
