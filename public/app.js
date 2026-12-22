@@ -1491,7 +1491,7 @@
               '<div class="wallet-balance play"><span>Play balance</span><strong>' + esc(money(balance)) + '</strong></div>' +
               '<div class="wallet-balance savings"><span>Savings balance</span><strong>' + esc(money((state.wallet && state.wallet.savings_balance) || 0)) + '</strong></div>' +
             '</div>' +
-            '<div class="alert info">Your stake is deducted when you start. Score 30% or more to earn a payout. A score below 30% moves 90% of the stake into your savings wallet and 10% goes to the developer as a platform fee (10% developer fee on transactions).</div>' +
+            '<div class="alert info">Your stake is deducted when you start. Score 41% or more to earn a payout. A score of 40% or below moves 90% of the stake into your savings wallet and 10% goes to the developer as a platform fee (10% developer fee on transactions).</div>' +
             '<div class="field">' +
               '<label for="stakeAmount">Stake amount</label>' +
               '<div class="input-prefix-wrap"><span class="input-prefix">UGX</span><input id="stakeAmount" class="input" type="number" inputmode="numeric" min="100" step="50" value="500" data-autofocus></div>' +
@@ -1787,7 +1787,7 @@
     var r = (data && data.result) || {};
     var score = Number(data && data.score !== undefined ? data.score : r.score);
     if (!isFinite(score)) score = 0;
-    var scoreClass = score >= 60 ? 'green' : score >= 40 ? 'gold' : 'red';
+    var scoreClass = score >= 60 ? 'green' : score > 40 ? 'gold' : 'red';
     var saved = Number(r.redirectedToSavings || r.savingsRedirected || 0);
 
     var noteHtml;
@@ -1862,7 +1862,7 @@
         tableHtml = '<div class="table-wrap"><table class="table">' +
           '<thead><tr><th>Rank</th><th>Student</th><th class="num">Score</th><th class="num">Correct</th><th>Submitted</th></tr></thead>' +
           '<tbody>' + entries.map(function (row) {
-            var tone = Number(row.score) >= 60 ? 'green' : Number(row.score) >= 40 ? 'gold' : 'red';
+            var tone = Number(row.score) >= 60 ? 'green' : Number(row.score) > 40 ? 'gold' : 'red';
             return '<tr' + (row.isCurrentStudent ? ' class="leader-current"' : '') + '>' +
               '<td><span class="cell-main">#' + esc(row.rank) + '</span></td>' +
               '<td><div class="cell-main">' + esc(row.student_name) + (row.isCurrentStudent ? ' <span class="badge primary">You</span>' : '') + '</div>' +
@@ -2662,7 +2662,7 @@
                     ', correct was <strong>' + esc(f.correct_option) + '</strong></li>';
                 }).join('') + '</ul>'
                 : '<div class="small muted">Answered every question correctly.</div>';
-              var tone = Number(row.score) >= 60 ? 'green' : Number(row.score) >= 40 ? 'gold' : 'red';
+              var tone = Number(row.score) >= 60 ? 'green' : Number(row.score) > 40 ? 'gold' : 'red';
               return '<div class="analytics-student">' +
                 '<div class="row between"><strong>' + esc(row.student_name) + '</strong>' +
                   '<span class="badge ' + tone + '">' + esc(Number(row.score || 0)) + '%</span></div>' +

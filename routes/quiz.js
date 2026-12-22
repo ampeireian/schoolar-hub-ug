@@ -711,7 +711,7 @@ router.get('/quizzes/:id/analytics', requireAuth, async function (req, res, next
       ? round2(studentResults.reduce(function (sum, row) { return sum + Number(row.score || 0); }, 0) / studentResults.length)
       : 0;
     const passRate = studentResults.length
-      ? round2((studentResults.filter(function (row) { return Number(row.score) >= 30; }).length / studentResults.length) * 100)
+      ? round2((studentResults.filter(function (row) { return Number(row.score) > 40; }).length / studentResults.length) * 100)
       : 0;
     const mostFailedQuestions = questionStats.slice()
       .filter(function (stat) { return stat.wrong_count > 0; })

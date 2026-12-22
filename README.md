@@ -85,13 +85,12 @@ Score is `correct / total × 100`, rounded to two decimals. The developer fee is
 
 | Score | Tier | Settlement |
 | --- | --- | --- |
-| Below 30% | Weak attempt | **10% of the stake** is credited to the platform/developer wallet (fee); the remaining **90%** is moved into the student's protected savings. No play payout. |
-| 30 – 39% | 1× | Stake returned to play balance in full. No fee. |
-| 40 – 59% | 2× | `gross = stake × 2`; `fee = 10% × profit` where `profit = gross − stake`; `payout = gross − fee` credited to play balance. |
-| 60 – 79% | 3× | `gross = stake × 3`; `fee = 10% × profit`; `payout = gross − fee`. |
-| 80% and above | 4× | `gross = stake × 4`; `fee = 10% × profit`; `payout = gross − fee`. |
+| 40% and below | Weak attempt | **10% of the stake** is credited to the platform/developer wallet (fee); the remaining **90%** is moved into the student's protected savings. No play payout. |
+| 41 – 59% | 1× | Stake returned to play balance in full. No fee. |
+| 60 – 79% | 2× | `gross = stake × 2`; `fee = 10% × profit` where `profit = gross − stake`; `payout = gross − fee` credited to play balance. |
+| 80% and above | 3× | `gross = stake × 3`; `fee = 10% × profit`; `payout = gross − fee`. |
 
-Examples: a UGX 500 stake at 100% returns **UGX 1,850** (`gross 2,000 − 150` fee of 10% on the 1,500 profit); a UGX 500 stake at 20% moves **UGX 450** to savings with a **UGX 50** developer fee.
+Examples: a UGX 500 stake at 100% returns **UGX 1,400** (`gross 1,500 − 100` fee of 10% on the 1,000 profit); a UGX 500 stake at 60% returns **UGX 950** (`gross 1,000 − 50` fee on the 500 profit); a UGX 500 stake at 20% moves **UGX 450** to savings with a **UGX 50** developer fee.
 
 Every movement writes a ledger row: `STAKE`, `QUIZ_PAYOUT`, `SAVINGS_REDIRECT`, `DEV_FEE`, `DEPOSIT`, `WITHDRAWAL`. Developer fees are credited to the first `ADMIN` wallet via `walletService.creditDeveloperFee`, idempotent on the `DEV_FEE` reference (for example `ATT-FEE-<attemptId>`, `DEP-FEE-<paymentRef>`, `WR-FEE-<requestId>`).
 
@@ -195,7 +194,7 @@ $env:SMOKE_BASE = "http://127.0.0.1:3100"; npm run smoke
 3. Admin/teacher/school-admin/parent/student creation, parent linking by `parentEmail` (and `parentId` rejection), role/school scoping and login checks.
 4. Platform lock permissions and the parent term subscription gate: lock/unlock role checks, fee info and maintenance line; while locked an unpaid parent and their linked student get `402 SUBSCRIPTION_REQUIRED`, teachers/admins are not gated, students cannot start a subscription, a parent's mock NardoPay checkout stays inactive until a signed subscription webhook arrives, wrong signatures/amounts are rejected, duplicate webhooks are idempotent, and the paid parent plus linked students regain access while another unpaid parent stays blocked.
 5. Subjects and quizzes: teacher timing validation (default 4s rejected, 5–600s accepted), per-question overrides and effective timings, class targeting required, student quiz lists filtered to their class, cross-class questions/start rejected (`403`).
-6. Quiz attempts: stake minimum, perfect 4× payout with 10% fee on profit, weak-attempt savings redirect with 10% fee, repeat submit rejected, attempt history.
+6. Quiz attempts: stake minimum, payout tier boundaries, perfect 3× payout with 10% fee on profit, weak-attempt savings redirect with 10% fee, 60% 2× payout, repeat submit rejected, attempt history.
 7. Teacher failure analytics (per-student failures, correct answers, question stats, summary, access control) and class leaderboards (rank, class scoping, current-student marker, access control).
 8. Parent dashboard and NardoPay deposits: mocked create-link payload assertions, browser return cannot credit a wallet, invalid signatures and mismatched amount/currency/user rejected, signed `payment.completed` credits net of the 10% developer fee, duplicate webhook idempotency, `payment.failed` handling, status permissions, linked-children visibility, wallet/ledger scoping.
 9. Savings and play withdrawal requests: teacher phone and student name validation, pending balance reservation, parent review, approval deducts gross and records net after 10% fee, rejection, manual payout recording (net) with `DEV_FEE` and `payout_mode: "manual"`, status transitions and admin/other-parent access control.

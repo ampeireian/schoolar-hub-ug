@@ -6,12 +6,11 @@
  * Grades a submitted attempt and settles the stake payout.
  *
  * Payout rules (score = correct / total * 100):
- *   score < 30%          stake redirected to savings (stake - 10% platform fee)
+ *   score <= 40%         stake redirected to savings (stake - 10% platform fee)
  *                        10% developer fee goes to the platform wallet
- *   30% <= score < 40%   stake returned 1x to play balance (no fee)
- *   40% <= score < 60%   2x payout minus 10% developer fee on profit
- *   60% <= score < 80%   3x payout minus 10% developer fee on profit
- *   score >= 80%         4x payout minus 10% developer fee on profit
+ *   40% < score < 60%    stake returned 1x to play balance (no fee)
+ *   60% <= score < 80%   2x payout minus 10% developer fee on profit
+ *   score >= 80%         3x payout minus 10% developer fee on profit
  */
 
 const {
@@ -33,6 +32,21 @@ function engineError(message, status) {
   const err = new Error(message);
   err.status = status || 400;
   return err;
+}
+
+/**
+ * Pure tier lookup so boundaries stay in one place.
+ *   0 - 40%   -> savings_redirect (no multiplier)
+ *   41 - 59%  -> break_even (1x)
+ *   60 - 79%  -> double (2x)
+ *   80 - 100% -> triple (3x)
+ */
+function determinePayoutTier(score) {
+  const finalScore = round2(Math.max(0, Math.min(100, Number(score || 0))));
+  if (finalScore <= 40) return { tier: 'savings_redirect', multiplier: 0 };
+  if (finalScore < 60) return { tier: 'break_even', multiplier: 1 };
+  if (finalScore < 80) return { tier: 'double', multiplier: 2 };
+  return { tier: 'triple', multiplier: 3 };
 }
 
 /**
@@ -69,28 +83,16 @@ async function gradeQuizAndPayout(attemptId, score) {
   let newPlayBalance = playBefore;
   let newSavingsBalance = savingsBefore;
 
-  if (finalScore < 30) {
-    tier = 'savings_redirect';
-    multiplier = 0;
+  const tierInfo = determinePayoutTier(finalScore);
+  tier = tierInfo.tier;
+  multiplier = tierInfo.multiplier;
+
+  if (tier === 'savings_redirect') {
     fee = round2(stake * WEAK_PLATFORM_FEE_RATE);
     redirected = round2(stake - fee);
     newSavingsBalance = round2(savingsBefore + redirected);
     payout = 0;
   } else {
-    if (finalScore < 40) {
-      tier = 'break_even';
-      multiplier = 1;
-    } else if (finalScore < 60) {
-      tier = 'double';
-      multiplier = 2;
-    } else if (finalScore < 80) {
-      tier = 'triple';
-      multiplier = 3;
-    } else {
-      tier = 'quadruple';
-      multiplier = 4;
-    }
-
     grossPayout = round2(stake * multiplier);
     profit = round2(grossPayout - stake);
     fee = multiplier > 1 ? round2(profit * FEE_ON_PROFIT_RATE) : 0;
@@ -174,4 +176,4 @@ async function gradeQuizAndPayout(attemptId, score) {
   };
 }
 
-module.exports = { gradeQuizAndPayout, FEE_ON_PROFIT_RATE, WEAK_PLATFORM_FEE_RATE };
+module.exports = { gradeQuizAndPayout, determinePayoutTier, FEE_ON_PROFIT_RATE, WEAK_PLATFORM_FEE_RATE };
