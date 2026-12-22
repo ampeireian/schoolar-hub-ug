@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Schoolar Hub UG — Urgent Infrastructure Funding Request</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    color: #14213d;
+    background: #ffffff;
+    font-size: 9.7pt;
+    line-height: 1.46;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .doc {
+    width: 210mm;
+    margin: 0 auto;
+    background: #ffffff;
+    padding: 12mm 14mm 11mm;
+    position: relative;
+  }
+  .masthead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 2.5px solid #0e2a5c;
+    margin-bottom: 14px;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .brand img {
+    width: 52px; height: 52px;
+    border-radius: 12px;
+    border: 1px solid #e3e8f1;
+    object-fit: cover;
+  }
+  .eyebrow {
+    font-size: 7.2pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #0f7a4f;
+    margin-bottom: 2px;
+  }
+  .brand-title { font-size: 12.5pt; font-weight: 800; color: #0e2a5c; letter-spacing: -0.01em; }
+  .masthead-date { text-align: right; font-size: 8pt; color: #5b667a; line-height: 1.35; }
+  .masthead-date strong { display: block; color: #14213d; font-size: 9pt; }
+
+  .hero {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 14px;
+    background: linear-gradient(130deg, #0b1c3d 0%, #122b5e 60%, #163a70 100%);
+    color: #ffffff;
+    border-radius: 15px;
+    padding: 19px 20px;
+    margin-bottom: 13px;
+    overflow: hidden;
+  }
+  .kicker {
+    display: inline-block;
+    font-size: 7.2pt;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #9fe3c0;
+    margin-bottom: 7px;
+  }
+  .hero h1 {
+    font-size: 27pt;
+    line-height: 1.04;
+    letter-spacing: -0.025em;
+    margin: 0 0 8px;
+    font-weight: 800;
+  }
+  .lede {
+    margin: 0 0 12px;
+    color: #d7e2f5;
+    font-size: 10pt;
+    line-height: 1.48;
+    max-width: 93%;
+  }
+  .hero-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hero-tags span {
+    font-size: 7.6pt;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.25);
+    background: rgba(255,255,255,0.09);
+    color: #eef5ff;
+  }
+  .ask-card {
+    background: #ffffff;
+    color: #14213d;
+    border-radius: 11px;
+    padding: 13px 14px 11px;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .ask-label { font-size: 7pt; font-weight: 800; letter-spacing: 0.13em; text-transform: uppercase; color: #0f7a4f; margin-bottom: 4px; }
+  .ask-amount { font-size: 22.5pt; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; color: #0b1c3d; }
+  .ask-usd { font-size: 8.6pt; color: #5b667a; margin: 4px 0 8px; }
+  .ask-list { list-style: none; margin: 0 0 8px; padding: 0; border-top: 1px solid #e4e9f2; }
+  .ask-list li { display: flex; justify-content: space-between; gap: 6px; font-size: 8.2pt; padding: 4px 0; border-bottom: 1px solid #eef1f6; color: #33415c; }
+  .ask-list strong { color: #0e2a5c; white-space: nowrap; }
+  .urgent {
+    background: #fff4e5;
+    color: #9a4b06;
+    border: 1px solid #f5d3a6;
+    border-radius: 7px;
+    font-size: 7.5pt;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-align: center;
+    padding: 6px 5px;
+    text-transform: uppercase;
+  }
+
+  h2 {
+    font-size: 13.2pt;
+    color: #0e2a5c;
+    margin: 15px 0 5px;
+    letter-spacing: -0.012em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  h2 .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 21px; height: 21px;
+    border-radius: 6px;
+    background: #e8f5ee;
+    color: #0f7a4f;
+    font-size: 8.3pt;
+    font-weight: 800;
+  }
+  h3 { font-size: 10.3pt; color: #0e2a5c; margin: 11px 0 4px; break-after: avoid; page-break-after: avoid; }
+  h2, h3 { break-after: avoid; page-break-after: avoid; }
+  p { margin: 0 0 7px; }
+  .muted { color: #5b667a; }
+  .small { font-size: 8.3pt; line-height: 1.45; }
+  .lead-callout {
+    background: #f1f8f4;
+    border-left: 4px solid #0f7a4f;
+    padding: 9px 12px;
+    border-radius: 0 8px 8px 0;
+    margin: 8px 0 12px;
+    font-size: 10pt;
+    color: #143326;
+  }
+  .lead-callout strong { color: #0b5d3b; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin: 8px 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 8px 0; }
+  .card {
+    border: 1px solid #dde4ef;
+    border-radius: 10px;
+    padding: 10px 11px;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+  .card h3 { margin-top: 0; font-size: 9.7pt; }
+  .card p { margin-bottom: 0; }
+  .card ul { margin: 3px 0 0 15px; padding: 0; }
+  .card li { margin-bottom: 3px; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 9px 0 11px; }
+  .stat {
+    background: #f5f7fb;
+    border: 1px solid #e0e6f0;
+    border-radius: 9px;
+    padding: 9px 9px 8px;
+    text-align: center;
+    break-inside: avoid;
+  }
+  .stat-val { font-size: 17pt; line-height: 1.05; font-weight: 800; color: #0e2a5c; letter-spacing: -0.02em; }
+  .stat-val.green { color: #0f7a4f; }
+  .stat-label { margin-top: 3px; font-size: 7.4pt; line-height: 1.3; color: #5b667a; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+
+  table { width: 100%; border-collapse: collapse; margin: 7px 0 9px; font-size: 8.55pt; line-height: 1.38; break-inside: avoid; }
+  th {
+    background: #0e2a5c;
+    color: #ffffff;
+    text-align: left;
+    padding: 6px 7px;
+    font-size: 7.7pt;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-weight: 700;
+    vertical-align: bottom;
+  }
+  td { padding: 5.5px 7px; border-bottom: 1px solid #e2e7f0; vertical-align: top; }
+  tbody tr:nth-child(even) td { background: #f7f9fc; }
+  .num-col { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .total-row td { background: #e9f5ef !important; border-top: 2px solid #0f7a4f; border-bottom: none; font-weight: 800; color: #0b4d32; font-size: 9.6pt; padding-top: 7px; padding-bottom: 7px; }
+  .subtotal-row td { background: #f0f3f9 !important; font-weight: 700; }
+  .table-note { font-size: 7.9pt; color: #5b667a; margin: -4px 0 9px; }
+
+  .options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 8px 0; }
+  .option {
+    border: 1px solid #dde4ef;
+    border-radius: 10px;
+    padding: 9px 10px;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+  .option.recommended { border-color: #0f7a4f; background: #f3faf6; }
+  .option .tag { font-size: 6.8pt; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #0f7a4f; margin-bottom: 2px; }
+  .option .opt-name { font-size: 9.4pt; font-weight: 800; color: #0e2a5c; }
+  .option .opt-price { font-size: 14pt; font-weight: 800; color: #0e2a5c; letter-spacing: -0.02em; margin: 2px 0; }
+  .option p { font-size: 8.1pt; color: #44506a; margin: 0; line-height: 1.4; }
+
+  .callout-row { display: grid; grid-template-columns: 1.25fr 1fr; gap: 11px; margin: 8px 0; break-inside: avoid; }
+  .panel {
+    border-radius: 10px;
+    padding: 10px 12px;
+    border: 1px solid #dde4ef;
+    background: #ffffff;
+  }
+  .panel.green { background: #f1f8f4; border-color: #cfe7da; }
+  .panel h3 { margin-top: 0; }
+  .panel p:last-child { margin-bottom: 0; }
+  .big-number { font-size: 22pt; line-height: 1; font-weight: 800; color: #0f7a4f; letter-spacing: -0.02em; margin: 3px 0 2px; }
+
+  ul.clean { margin: 4px 0 8px 16px; padding: 0; }
+  ul.clean li { margin-bottom: 3px; }
+  .checklist { list-style: none; margin: 5px 0 9px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; }
+  .checklist li { position: relative; padding-left: 16px; font-size: 8.8pt; line-height: 1.4; }
+  .checklist li::before { content: '✓'; position: absolute; left: 0; top: 0; color: #0f7a4f; font-weight: 800; }
+
+  .contact-band {
+    background: #0b1c3d;
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 13px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-top: 13px;
+    break-inside: avoid;
+  }
+  .contact-band .name { font-size: 11.5pt; font-weight: 800; margin-bottom: 2px; }
+  .contact-band .role { color: #b9c7df; font-size: 8.6pt; }
+  .contact-band .details { text-align: right; font-size: 9pt; line-height: 1.55; color: #e7eefb; }
+  .contact-band a { color: #9fe3c0; text-decoration: none; font-weight: 700; }
+
+  .appendix {
+    margin-top: 12px;
+    border-top: 1.5px solid #d8e0ec;
+    padding-top: 8px;
+    font-size: 8pt;
+    color: #44506a;
+    break-inside: avoid;
+  }
+  .appendix h3 { font-size: 9.3pt; margin-bottom: 4px; }
+  .appendix table { font-size: 7.7pt; margin: 4px 0 7px; }
+  .appendix td, .appendix th { padding: 4px 6px; }
+  .appendix a { color: #1c4f9c; text-decoration: none; word-break: break-all; }
+  .source-note { font-size: 7.4pt; line-height: 1.4; color: #667085; margin-top: 4px; }
+  .page-break { break-before: page; }
+  .avoid-break { break-inside: avoid; }
+</style>
+</head>
+<body>
+<div class="doc">
+
+  <header class="masthead">
+    <div class="brand">
+      <img src="schoolarhub-logo-doc.jpg" alt="Schoolar Hub UG">
+      <div>
+        <div class="eyebrow">Schoolar Hub UG · Uganda</div>
+        <div class="brand-title">Urgent Infrastructure Funding Request</div>
+      </div>
+    </div>
+    <div class="masthead-date">
+      <strong>22 December 2026</strong>
+      Prepared by Abraham Ampaire<br>Founder &amp; Lead Developer
+    </div>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="kicker">Urgent funding request · Immediate effect</div>
+      <h1>Take Schoolar Hub UG live.</h1>
+      <p class="lede">A built-and-tested school learning and payments platform needs 12 months of public infrastructure — a domain, Node.js hosting and a production database.</p>
+      <div class="hero-tags">
+        <span>6 role-based portals</span>
+        <span>511 automated checks passed</span>
+        <span>Live Supabase connected</span>
+      </div>
+    </div>
+    <aside class="ask-card">
+      <div class="ask-label">Amount requested</div>
+      <div class="ask-amount">UGX 1,660,000</div>
+      <div class="ask-usd">approx. US$383 · 12 months coverage</div>
+      <ul class="ask-list">
+        <li><span>Domain · Jubilee Web Host</span><strong>UGX 48,982</strong></li>
+        <li><span>Node.js hosting · Jupita</span><strong>UGX 130,000</strong></li>
+        <li><span>Supabase Pro · 12 months</span><strong>UGX 1,320,000</strong></li>
+      </ul>
+      <div class="urgent">Needed now · activate in 24–48 hours</div>
+    </aside>
+  </section>
+
+  <h2><span class="num">1</span> Executive summary</h2>
+  <div class="lead-callout">
+    <strong>Schoolar Hub UG is built, tested and connected to a live Supabase database.</strong> It is not yet publicly reachable because it has no domain, no public Node.js hosting and no production database plan.
+  </div>
+  <p>Schoolar Hub UG is a Ugandan education platform that brings school learning, assessment, wallets and parent payments into one role-based web application. It serves six user groups: <strong>students, parents, teachers, school administrators, finance administrators and super administrators</strong>.</p>
+  <p>The requested <strong>UGX 1,660,000</strong> covers the three missing pieces for 12 months: a domain name at Jubilee Web Host (<strong>UGX 48,982</strong>), Node.js hosting on Jupita's Kampala node (<strong>UGX 130,000</strong>) and Supabase Pro (<strong>US$25/month × 12 = US$300 ≈ UGX 1,320,000</strong>). The balance of <strong>UGX 161,018</strong> covers a 5% payment/FX buffer (<strong>UGX 74,949</strong>), a 5% contingency (<strong>UGX 78,697</strong>) and <strong>UGX 7,372</strong> for rounding up to the clean total of <strong>UGX 1,660,000</strong>. With immediate funding, the domain can be registered, hosting activated and the application deployed within <strong>24–48 hours</strong>.</p>
+
+  <h2><span class="num">2</span> Why this funding is needed now</h2>
+  <p>The platform currently runs only on the founder's local machine at <code>http://127.0.0.1:3000</code>. That is enough to demonstrate the product, but it cannot serve schools, parents or students. Four blockers require immediate funding:</p>
+  <div class="grid-2">
+    <div class="card">
+      <h3>No public address</h3>
+      <p>Schools and mobile phones cannot reach a local server. A registered domain gives the platform a public address and allows HTTPS/SSL to be issued.</p>
+    </div>
+    <div class="card">
+      <h3>No public Node.js host</h3>
+      <p>The backend is an Express/Node.js application. It needs a live host with process management, SSL, backups and reliable connectivity. Jupita provides this from Kampala.</p>
+    </div>
+    <div class="card">
+      <h3>Payments need a public callback URL</h3>
+      <p>NardoPay checkout and webhook notifications cannot be completed reliably without a public HTTPS domain. Live subscription and deposit payments cannot be switched on until then.</p>
+    </div>
+    <div class="card">
+      <h3>Supabase Free is not production-ready</h3>
+      <p>Free projects pause after one week of inactivity and have no automatic backups. Pro removes pausing, adds 7-day daily backups, 8 GB database disk and 250 GB egress.</p>
+    </div>
+  </div>
+  <p class="small muted"><strong>Every day without funding is a day the platform cannot onboard a school, collect a subscription or validate live payments.</strong> The application, database schema and live Supabase connection are already prepared; funding is the only step between a tested product and a live service.</p>
+
+  <h2><span class="num">3</span> What has already been completed</h2>
+  <div class="stats">
+    <div class="stat"><div class="stat-val">6</div><div class="stat-label">Role-based portals</div></div>
+    <div class="stat"><div class="stat-val green">511 / 511</div><div class="stat-label">Automated checks passed</div></div>
+    <div class="stat"><div class="stat-val green">LIVE</div><div class="stat-label">Supabase DB connected</div></div>
+    <div class="stat"><div class="stat-val">20 / 20</div><div class="stat-label">Lock &amp; payment UI checks</div></div>
+  </div>
+  <table>
+    <thead><tr><th style="width:27%">Milestone</th><th>Status as of 22 December 2026</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Application &amp; portals</strong></td><td>Built for student, parent, teacher, school admin, finance admin and super admin</td></tr>
+      <tr><td><strong>Core features</strong></td><td>Quizzes and attempts, wallets, NardoPay deposits/subscriptions, withdrawals, approvals, chat, platform lock and subscription gate</td></tr>
+      <tr><td><strong>Live database</strong></td><td>Fresh Supabase project connected; <code>/api/health</code> reports <code>mode: "live"</code> and <code>database.status: "up"</code></td></tr>
+      <tr><td><strong>Schema verification</strong></td><td>REST API and core tables (<code>platform_settings</code>, <code>schools</code>, <code>users</code>) verified reachable</td></tr>
+      <tr><td><strong>Testing</strong></td><td>Smoke test: <strong>511 passed, 0 failed</strong>. Browser lock/payment test: <strong>20/20 checks passed</strong></td></tr>
+      <tr><td><strong>Source control</strong></td><td>Code committed and pushed to GitHub; working tree clean</td></tr>
+      <tr><td><strong>Remaining blockers</strong></td><td>Public domain, public Node.js hosting, production Supabase plan</td></tr>
+    </tbody>
+  </table>
+  <p class="small muted">The product is not a concept or a mock-up. It is a working codebase with a live database connection. The budget below funds only the infrastructure needed to expose it to real users.</p>
+
+  <h2><span class="num">4</span> Funding request and budget</h2>
+  <h3>Recommended option — UGX 1,660,000</h3>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:4%">#</th>
+        <th style="width:16%">Item</th>
+        <th style="width:13%">Provider</th>
+        <th style="width:18%">Plan / term</th>
+        <th style="width:12%; text-align:right">Cost (UGX)</th>
+        <th>What it delivers</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td><td><strong>Domain registration</strong></td><td>Jubilee Web Host</td><td><code>.com</code>, 1 year</td>
+        <td class="num-col">48,982</td>
+        <td>Public address (e.g. <em>schoolarhubug.com</em>); renewal listed at UGX 53,542/year</td>
+      </tr>
+      <tr>
+        <td>2</td><td><strong>Node.js hosting</strong></td><td>Jupita</td><td>Node.js Builder, annual</td>
+        <td class="num-col">130,000</td>
+        <td>1 vCPU, 2 GB RAM, 5 GB NVMe, 2 apps; SSH/Git deploys, PM2, free auto-renewed SSL, nightly backups, Kampala node</td>
+      </tr>
+      <tr>
+        <td>3</td><td><strong>Database &amp; backend services</strong></td><td>Supabase</td><td>Pro, 12 months (US$25/month)</td>
+        <td class="num-col">1,320,000</td>
+        <td>No inactivity pausing; 8 GB DB disk, daily backups kept 7 days, 100,000 MAU, 250 GB egress, 100 GB storage</td>
+      </tr>
+      <tr class="subtotal-row"><td colspan="4">Subtotal</td><td class="num-col">1,498,982</td><td></td></tr>
+      <tr><td colspan="4">Payment, card and FX buffer (5%)</td><td class="num-col">74,949</td><td class="small">Covers card/FX/tax variation on the US$ subscription</td></tr>
+      <tr><td colspan="4">Contingency (5%)</td><td class="num-col">78,697</td><td class="small">Covers provider price or exchange-rate movement before purchase</td></tr>
+      <tr class="subtotal-row"><td colspan="4">Total before rounding</td><td class="num-col">1,652,628</td><td></td></tr>
+      <tr class="total-row"><td colspan="4">TOTAL REQUESTED (ROUNDED UP)</td><td class="num-col">UGX 1,660,000</td><td></td></tr>
+    </tbody>
+  </table>
+  <p class="table-note"><strong>Exchange-rate assumption:</strong> US$1 = UGX 4,400 for budgeting, deliberately above the 22 December 2026 mid-market rate of roughly UGX 4,320–4,330. Any unused buffer remains in the project account for renewals or is returned/allocated as agreed with the funder.</p>
+
+  <div class="options">
+    <div class="option recommended">
+      <div class="tag">Recommended</div>
+      <div class="opt-name">Launch option</div>
+      <div class="opt-price">UGX 1,660,000</div>
+      <p>Full 12-month launch with Jupita Node.js Builder, domain and Supabase Pro, plus buffers.</p>
+    </div>
+    <div class="option">
+      <div class="tag">Lean option</div>
+      <div class="opt-name">Minimum launch</div>
+      <div class="opt-price">UGX 1,570,000</div>
+      <p>Uses Jupita Node.js Starter at UGX 55,000/year (1 GB RAM, 2 GB NVMe, 1 app). Saves UGX 90,000; smaller capacity.</p>
+    </div>
+    <div class="option">
+      <div class="tag">Optional local domain</div>
+      <div class="opt-name">.ug / .co.ug upgrade</div>
+      <div class="opt-price">UGX 1,740,000</div>
+      <p>Uses a Ugandan domain at UGX 123,842/year. <code>.com</code> is recommended first: cheaper to register and renew, and portable.</p>
+    </div>
+  </div>
+
+  <div class="callout-row">
+    <div class="panel">
+      <h3>Partial funding still creates momentum</h3>
+      <table style="margin:4px 0 0; font-size:8.2pt;">
+        <tbody>
+          <tr><td><strong>UGX 1,320,000</strong></td><td>Supabase Pro for 12 months</td></tr>
+          <tr><td><strong>UGX 178,982</strong></td><td>Domain + Jupita Node.js Builder</td></tr>
+          <tr><td><strong>UGX 1,570,000</strong></td><td>Full 12-month launch on Starter plan</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel green">
+      <h3>Vendor-direct payment is welcome</h3>
+      <p>A funder can pay <strong>Jubilee Web Host</strong>, <strong>Jupita</strong> and <strong>Supabase</strong> directly, or send funds to the founder for immediate purchase. Direct payment speeds up activation and provides receipts in the funder's name.</p>
+    </div>
+  </div>
+
+  <h2><span class="num">5</span> Immediate deployment plan</h2>
+  <table>
+    <thead><tr><th style="width:22%">Timing</th><th>Action</th><th style="width:16%; text-align:right">Cost</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Within 24 hours</strong></td><td>Register <code>.com</code> domain at Jubilee Web Host and point DNS to Jupita</td><td class="num-col">UGX 48,982</td></tr>
+      <tr><td><strong>Within 24 hours</strong></td><td>Activate Jupita Node.js Builder annual plan and connect the domain</td><td class="num-col">UGX 130,000</td></tr>
+      <tr><td><strong>Within 24 hours</strong></td><td>Upgrade Supabase organization to Pro (monthly or annual billing)</td><td class="num-col">UGX 1,320,000 budgeted</td></tr>
+      <tr><td><strong>Within 24–48 hours</strong></td><td>Deploy repository from GitHub, configure production environment variables in the host panel, confirm SSL and run health/smoke checks</td><td class="num-col">Included</td></tr>
+      <tr><td><strong>Within 48 hours</strong></td><td>Update NardoPay callback URLs to the new domain and test the live subscription/deposit flow</td><td class="num-col">Included</td></tr>
+      <tr><td><strong>Within 7 days</strong></td><td>Share receipts/invoices, live URL and launch verification report with the funder</td><td class="num-col">Included</td></tr>
+    </tbody>
+  </table>
+  <p class="small muted"><strong>No new software development is required for this launch.</strong> The deployment work is configuration and verification.</p>
+
+  <h2><span class="num">6</span> What the funding achieves over 12 months</h2>
+  <ul class="checklist">
+    <li>A live, branded public website with HTTPS and a custom domain.</li>
+    <li>A production Node.js backend on a Ugandan host with process monitoring, auto-restart and nightly backups.</li>
+    <li>A production Supabase database that never pauses from inactivity and keeps 7-day daily backups.</li>
+    <li>Working NardoPay checkout, webhook callbacks and parent subscription activation.</li>
+    <li>Secure access for all six roles through one platform.</li>
+    <li>Verified smoke-test and health-check reports shared with the funder.</li>
+    <li>Clear pricing and vendor receipts for full accountability.</li>
+    <li>A path to covering future renewals from subscription revenue.</li>
+  </ul>
+
+  <h2><span class="num">7</span> Sustainability: how the platform pays for itself</h2>
+  <div class="callout-row">
+    <div class="panel green">
+      <h3>Recurring revenue model</h3>
+      <p><strong>Parent term subscription:</strong> UGX 5,000 per parent per term for platform access while the platform is locked.</p>
+      <p><strong>Transaction fee:</strong> a 10% developer fee applies on platform transactions, contributing to ongoing operations.</p>
+    </div>
+    <div class="panel">
+      <h3>Infrastructure break-even</h3>
+      <div class="big-number">332</div>
+      <p class="small">parent-term subscription payments per year cover the recommended annual infrastructure cost of UGX 1,660,000.</p>
+      <p class="small" style="margin-top:5px;">Equivalent to about <strong>111 parents</strong> paying for three terms, or <strong>37 schools</strong> with an average of three paying parents each.</p>
+    </div>
+  </div>
+  <p class="small muted">This is a modest target for a school-focused platform. The funding requested here is launch infrastructure, not a permanent subsidy: once schools are onboarded, recurring subscription revenue is intended to cover renewals and infrastructure growth.</p>
+
+  <h2><span class="num">8</span> Accountability and reporting</h2>
+  <div class="grid-3">
+    <div class="card"><h3>Receipts in 48 hours</h3><p class="small">Vendor receipts and invoices shared within 48 hours of purchase.</p></div>
+    <div class="card"><h3>Launch verification</h3><p class="small">Live <code>/api/health</code> output and smoke-test result shared after deployment.</p></div>
+    <div class="card"><h3>Progress updates</h3><p class="small">Updates at launch, 30 days, 6 months and 12 months; unused contingency reported and returned or applied only with approval.</p></div>
+  </div>
+  <p class="small muted"><strong>Restricted use:</strong> funds are used only for the three infrastructure items in this budget and their renewals — no salaries, marketing or personal expenses.</p>
+
+  <section class="contact-band">
+    <div>
+      <div class="name">Abraham Ampaire</div>
+      <div class="role">Founder &amp; Lead Developer · Schoolar Hub UG</div>
+    </div>
+    <div class="details">
+      Email: <a href="mailto:ampeireabraham0@gmail.com">ampeireabraham0@gmail.com</a><br>
+      GitHub: <a href="https://github.com/ampeireian/schoolar-hub-ug">github.com/ampeireian/schoolar-hub-ug</a><br>
+      <span style="font-size:8pt;color:#b9c7df;">Mobile money / bank details provided directly by the founder.</span>
+    </div>
+  </section>
+
+  <section class="appendix">
+    <h3>Appendix · pricing sources and verification (checked 22 December 2026)</h3>
+    <table>
+      <thead><tr><th style="width:17%">Provider</th><th>Published price used</th><th style="width:33%">Source</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Jubilee Web Host</strong></td><td><code>.com</code> register UGX 48,982/year; renew UGX 53,542/year. <code>.ug</code> / <code>.co.ug</code> UGX 123,842/year.</td><td><a href="https://www.jubileewebhost.com/domain-name-registration/domain-pricing/">jubileewebhost.com/domain-name-registration/domain-pricing/</a></td></tr>
+        <tr><td><strong>Jupita</strong></td><td>Node.js Starter UGX 55,000/year; Node.js Builder UGX 130,000/year. Annual billing; free SSL; nightly backups; Kampala node.</td><td><a href="https://www.jupita.net/nodejs-hosting-in-uganda">jupita.net/nodejs-hosting-in-uganda</a></td></tr>
+        <tr><td><strong>Supabase</strong></td><td>Free US$0; Pro from US$25/month per organization, including US$10/month compute credits covering one Micro instance; daily backups; projects not paused.</td><td><a href="https://supabase.com/pricing">supabase.com/pricing</a></td></tr>
+      </tbody>
+    </table>
+    <p style="margin-bottom:3px;"><strong>Platform verification:</strong> fresh Supabase project keys installed in git-ignored <code>.env</code> (never printed or committed); <code>npm run supabase:check</code> returned READY with REST API and core tables reachable; <code>/api/health</code> returned <code>mode: "live"</code> and <code>database.status: "up"</code>; bootstrap super administrator created and authenticated against the live database; smoke test <strong>511 passed, 0 failed</strong>; browser lock/subscription UI test <strong>20/20 checks passed</strong>; code pushed to GitHub.</p>
+    <p class="source-note"><strong>Notes:</strong> Prices are as published by the providers on 22 December 2026 and may change. Final invoices may include VAT or card/FX charges; the 5% buffers cover ordinary variation. Domain availability is confirmed at checkout; the budget uses Jubilee's <code>.com</code> registration price and no specific domain name is guaranteed. Supabase is budgeted at US$25/month for 12 months; the founder may choose monthly or annual billing to manage cash flow. Smoke and lock UI tests were run on isolated local/test instances with mocked NardoPay endpoints; the live service will be re-tested on the public domain after deployment.</p>
+  </section>
+
+</div>
+</body>
+</html>
