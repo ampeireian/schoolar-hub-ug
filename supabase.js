@@ -225,11 +225,27 @@ async function initSupabase() {
       clientOptions
     );
 
+    const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY;
+    const probeHeaders = {
+      apikey: serviceKey,
+      Authorization: 'Bearer ' + serviceKey
+    };
     const probe = await fetch(env.SUPABASE_URL + '/rest/v1/', {
-      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY },
+      headers: probeHeaders,
       signal: AbortSignal.timeout(1800)
     });
-    if (probe.status >= 500) throw new Error('Supabase probe returned HTTP ' + probe.status);
+    if (probe.status === 401 || probe.status === 403) {
+      throw new Error('Supabase rejected the API key (HTTP ' + probe.status + '). Check the project URL and keys.');
+    }
+    if (!probe.ok) throw new Error('Supabase probe returned HTTP ' + probe.status);
+
+    const schemaProbe = await fetch(env.SUPABASE_URL + '/rest/v1/platform_settings?select=key&limit=1', {
+      headers: probeHeaders,
+      signal: AbortSignal.timeout(1800)
+    });
+    if (!schemaProbe.ok) {
+      throw new Error('Supabase schema not ready (HTTP ' + schemaProbe.status + '). Run supabase-schema.sql in the SQL editor.');
+    }
 
     supabaseReachable = true;
     console.log('Supabase reachable. Live database helpers enabled.');
