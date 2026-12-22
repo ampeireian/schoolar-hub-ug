@@ -4,84 +4,97 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Schoolar Hub UG — academic staking and micro-savings for Ugandan schools. Sign in to the student, parent, teacher, school admin or super admin portal.">
-  <meta name="theme-color" content="#1f2a24">
-  <title>Sign in · Schoolar Hub UG</title>
+  <meta name="theme-color" content="#14231b">
+  <title>Sign in — Schoolar Hub UG</title>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="apple-touch-icon" href="logo.png">
+  <link rel="preload" as="image" href="login-hero.webp">
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="login">
   <a class="skip-link" href="#loginForm">Skip to sign-in form</a>
 
   <div class="auth-shell">
-    <!-- Brand / hero panel -->
-    <aside class="auth-brand" aria-label="About Schoolar Hub UG">
-      <div class="auth-hero-image" role="img" aria-label="Students learning together in a Ugandan classroom"></div>
-      <a class="brand" href="index.html">
-        <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png" alt=""></span>
+    <header class="auth-topbar">
+      <a class="brand auth-brand-link" href="index.html">
+        <span class="brand-mark brand-mark-logo auth-brand-mark" aria-hidden="true"><img src="logo.png" alt=""></span>
         <span class="brand-text">
           <span class="brand-name">Schoolar Hub UG</span>
           <span class="brand-sub">Learn · Stake · Save</span>
         </span>
       </a>
 
-      <div class="auth-hero">
-        <h1>Sign in to your portal</h1>
-        <p>Enter your email and password to continue to your dashboard.</p>
-      </div>
-
-      <footer class="auth-brand-foot">
-        <span>© <span id="loginYear">2026</span> Schoolar Hub UG</span>
-        <span>NardoPay · Secure signed sessions</span>
-      </footer>
-    </aside>
-
-    <!-- Sign-in panel -->
-    <main class="auth-panel">
-      <div class="auth-topline">
-        <button type="button" class="theme-btn js-theme-toggle" aria-label="Switch colour theme">
+      <nav class="auth-nav" aria-label="Login page links">
+        <a class="auth-nav-link is-active" href="#loginForm">Sign in</a>
+        <a class="auth-nav-link auth-nav-support" href="mailto:schoolarhubug@gmail.com">Support</a>
+        <button type="button" class="theme-btn auth-theme-btn js-theme-toggle" aria-label="Switch colour theme">
           <span class="theme-swatch" aria-hidden="true"></span>
           <span class="theme-label js-theme-label">Theme: Day</span>
         </button>
-      </div>
+      </nav>
+    </header>
 
-      <div class="auth-card">
+    <main class="auth-panel">
+      <section class="auth-card" aria-labelledby="loginTitle">
         <div class="auth-card-head">
-          <span class="eyebrow">Welcome back</span>
-          <h2 class="auth-title">Sign in</h2>
+          <span class="auth-emblem" aria-hidden="true"><img src="logo.png" alt=""></span>
+          <span class="auth-eyebrow">Schoolar Hub UG</span>
+          <h1 class="auth-title" id="loginTitle">Welcome back</h1>
+          <p class="auth-sub">Sign in to your school portal to continue.</p>
         </div>
 
         <div id="loginAlert" class="alert" role="alert" hidden></div>
 
         <form id="loginForm" class="auth-form" novalidate>
-          <div class="field">
+          <div class="auth-field">
             <label for="loginEmail">Email address</label>
-            <input id="loginEmail" class="input" type="email" name="email" autocomplete="username" placeholder="you@school.ac.ug" required>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="m4 7 8 6 8-6"></path></svg>
+              </span>
+              <input id="loginEmail" class="auth-input" type="email" name="email" autocomplete="username" placeholder="you@school.ac.ug" required>
+            </div>
           </div>
 
-          <div class="field">
-            <div class="field-label-row">
+          <div class="auth-field">
+            <div class="auth-label-row">
               <label for="loginPassword">Password</label>
-              <a href="#" id="forgotLink" class="forgot-link">Forgot password?</a>
+              <a href="#" id="forgotLink" class="auth-text-link">Forgot password?</a>
             </div>
-            <div class="input-wrap">
-              <input id="loginPassword" class="input" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
-              <button type="button" class="input-addon" id="togglePasswordBtn" aria-label="Show password" aria-pressed="false">Show</button>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"></rect><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"></path></svg>
+              </span>
+              <input id="loginPassword" class="auth-input" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
+              <button type="button" class="auth-password-toggle" id="togglePasswordBtn" aria-label="Show password" aria-pressed="false">Show</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="loginSchoolCode">School code <span class="optional">(optional)</span></label>
-            <input id="loginSchoolCode" class="input" type="text" name="schoolCode" autocomplete="off" placeholder="e.g. your school code" maxlength="20" aria-describedby="schoolCodeHelp">
-            <span class="help" id="schoolCodeHelp">Only needed if your account email is registered at more than one school.</span>
+          <div class="auth-field">
+            <label for="loginSchoolCode">School code <span class="auth-optional">(optional)</span></label>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"></path><path d="M5 20V8.5L12 4l7 4.5V20"></path><path d="M9.5 20v-5.5h5V20"></path></svg>
+              </span>
+              <input id="loginSchoolCode" class="auth-input" type="text" name="schoolCode" autocomplete="off" placeholder="e.g. SCH-001" maxlength="20" aria-describedby="schoolCodeHelp">
+            </div>
+            <span class="auth-help" id="schoolCodeHelp">Only needed if your account email is registered at more than one school.</span>
           </div>
 
-          <button type="submit" class="btn lg block" id="loginSubmit">Sign in</button>
+          <button type="submit" class="auth-submit" id="loginSubmit">Sign in</button>
         </form>
 
         <p class="auth-footnote">Protected by rate limiting, signed sessions and role-based access. Never share your password with anyone.</p>
-      </div>
+      </section>
     </main>
+
+    <footer class="auth-footer">
+      <span>© <span id="loginYear">2026</span> Schoolar Hub UG</span>
+      <span class="auth-footer-dot" aria-hidden="true">•</span>
+      <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a>
+      <span class="auth-footer-dot" aria-hidden="true">•</span>
+      <span>Secure NardoPay sessions</span>
+    </footer>
   </div>
 
   <!-- Shared modal shell -->
