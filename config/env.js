@@ -50,7 +50,7 @@ const env = {
   SUPABASE_SERVICE_ROLE_KEY: clean(process.env.SUPABASE_SERVICE_ROLE_KEY),
 
   APP_NAME: clean(process.env.APP_NAME) || 'Schoolar Hub UG',
-  SUPPORT_EMAIL: clean(process.env.SUPPORT_EMAIL) || 'ampeiretech@gmail.com',
+  SUPPORT_EMAIL: clean(process.env.SUPPORT_EMAIL) || 'schoolarhubug@gmail.com',
 
   /* Yoola SMS (OTP delivery for password reset and phone verification). */
   YOOLA_API_KEY: clean(process.env.YOOLA_API_KEY),
@@ -76,7 +76,7 @@ const env = {
   NARDOPAY_SUBSCRIPTION_WEBHOOK_URL: clean(process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_URL) ||
     'https://schoolar-hub-ug.onrender.com/api/payments/nardo-subscription-webhook',
   NARDOPAY_SUBSCRIPTION_LINK_URL: clean(process.env.NARDOPAY_SUBSCRIPTION_LINK_URL) ||
-    'https://schoolarhubugefh1.nardopay.com/p/schoolarhubugfixedsubscription',
+    'https://nardopay.com/p/schoolarhubugfixedsubscription',
   SUBSCRIPTION_FEE_UGX: Math.max(1, Math.round(Number(process.env.SUBSCRIPTION_FEE_UGX) || 5000)),
   SUBSCRIPTION_TERM_DAYS: Math.max(1, Math.min(366, parseInt(process.env.SUBSCRIPTION_TERM_DAYS, 10) || 120))
 };
