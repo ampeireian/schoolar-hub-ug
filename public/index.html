@@ -43,6 +43,18 @@
           <p class="auth-sub">Sign in to your school portal to continue.</p>
         </div>
 
+        <div class="role-picker" role="group" aria-labelledby="rolePickerLabel">
+          <span class="role-picker-label" id="rolePickerLabel">Sign in as</span>
+          <div class="role-grid">
+            <button type="button" class="role-option active" data-role="STUDENT" aria-pressed="true">Student</button>
+            <button type="button" class="role-option" data-role="PARENT" aria-pressed="false">Parent</button>
+            <button type="button" class="role-option" data-role="TEACHER" aria-pressed="false">Teacher</button>
+            <button type="button" class="role-option" data-role="SCHOOL_ADMIN" aria-pressed="false">School admin</button>
+            <button type="button" class="role-option" data-role="FINANCE_ADMIN" aria-pressed="false">Finance admin</button>
+            <button type="button" class="role-option" data-role="ADMIN" aria-pressed="false">Super admin</button>
+          </div>
+        </div>
+
         <div id="loginAlert" class="alert" role="alert" hidden></div>
 
         <form id="loginForm" class="auth-form" novalidate>
