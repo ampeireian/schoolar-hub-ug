@@ -32,6 +32,45 @@ const NARDO_SUB_WEBHOOK_SECRET = String(
 ).trim();
 let nardoMockServer = null;
 const nardoMockRequests = [];
+const FORM_MOCK_PORT = parseInt(process.env.SMOKE_FORM_MOCK_PORT || '43112', 10);
+const FORM_MOCK_ORIGIN = 'http://127.0.0.1:' + FORM_MOCK_PORT;
+let formMockServer = null;
+const formMockRequests = [];
+
+function startFormMock() {
+  return new Promise(function (resolve) {
+    formMockServer = http.createServer(function (httpReq, httpRes) {
+      let raw = '';
+      httpReq.on('data', function (chunk) { raw += chunk; });
+      httpReq.on('end', function () {
+        let parsed = null;
+        try { parsed = raw ? JSON.parse(raw) : null; } catch (e) { parsed = null; }
+        formMockRequests.push({ method: httpReq.method, url: httpReq.url, headers: httpReq.headers, body: parsed });
+        if (httpReq.method === 'POST' && httpReq.url === '/formsubmit') {
+          /* Simulates FormSubmit's single-request HTTP failure path. */
+          const shouldFail = parsed && String(parsed.email || '') === 'relay-fail@example.com';
+          httpRes.writeHead(shouldFail ? 500 : 200, { 'Content-Type': 'application/json' });
+          httpRes.end(JSON.stringify({ success: !shouldFail }));
+          return;
+        }
+        httpRes.writeHead(404, { 'Content-Type': 'application/json' });
+        httpRes.end(JSON.stringify({ success: false, message: 'Not found' }));
+      });
+    });
+    formMockServer.on('error', function (err) {
+      console.log('FormSubmit mock server error: ' + err.message);
+      resolve(false);
+    });
+    formMockServer.listen(FORM_MOCK_PORT, '127.0.0.1', function () { resolve(true); });
+  });
+}
+
+function stopFormMock() {
+  return new Promise(function (resolve) {
+    if (!formMockServer) return resolve();
+    formMockServer.close(function () { resolve(); });
+  });
+}
 
 function startNardoMock() {
   return new Promise(function (resolve) {
@@ -176,6 +215,8 @@ async function main() {
   console.log('Started:  ' + new Date().toISOString());
   const mockStarted = await startNardoMock();
   console.log('NardoPay mock: ' + (mockStarted ? NARDO_MOCK_ORIGIN : 'not started'));
+  const formMockStarted = await startFormMock();
+  console.log('FormSubmit mock: ' + (formMockStarted ? FORM_MOCK_ORIGIN + '/formsubmit' : 'not started'));
   if (!NARDO_WEBHOOK_SECRET) {
     console.error('\nMissing NARDOPAY_WEBHOOK_SECRET in .env (needed to sign test webhook payloads).');
     process.exitCode = 1;
@@ -222,7 +263,10 @@ async function main() {
   check('health reports SMS status as configured or simulated', health.data && health.data.checks && health.data.checks.sms && ['configured', 'simulated'].indexOf(health.data.checks.sms.status) !== -1, health.data && health.data.checks && health.data.checks.sms && health.data.checks.sms.status);
 
   const pages = [
-    { path: '/index.html', page: 'login' },
+    { path: '/index.html', page: 'landing' },
+    { path: '/login.html', page: 'login' },
+    { path: '/careers.html', page: 'careers' },
+    { path: '/partnership.html', page: 'partnership' },
     { path: '/student.html', page: 'student' },
     { path: '/parent.html', page: 'parent' },
     { path: '/teacher.html', page: 'teacher' },
@@ -273,6 +317,53 @@ async function main() {
   check('CSS styles the phone verification control', css.indexOf('.phone-verify-top') !== -1);
   check('teacher portal exposes class-targeted publishing controls', pageTexts['/teacher.html'].indexOf('id="quizClass"') !== -1 && pageTexts['/teacher.html'].indexOf('id="quizAllClasses"') !== -1);
   check('CSS styles analytics and leaderboard views', css.indexOf('.analytics-students') !== -1 && css.indexOf('.failure-bullets') !== -1 && css.indexOf('.leader-current') !== -1);
+
+  const legalPages = ['/terms.html', '/privacy.html', '/data-protection.html'];
+  const legalTexts = {};
+  for (const legalPath of legalPages) {
+    const res = await req('GET', legalPath);
+    const text = String(res.text || '');
+    legalTexts[legalPath] = text;
+    check('GET ' + legalPath + ' returns a public legal page', res.status === 200 && text.indexOf('<!DOCTYPE html>') !== -1 && text.indexOf('data-page="legal"') !== -1, 'status ' + res.status);
+    check(legalPath + ' has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(text) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(text));
+    const pageCsp = String(res.headers.get('content-security-policy') || '');
+    check(legalPath + ' keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(pageCsp) && /script-src-attr\s+'none'/.test(pageCsp) && /frame-ancestors\s+'none'/.test(pageCsp) && String(res.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
+  }
+  check('Terms page covers accounts, fees, subscriptions and Uganda governing law', ['Terms and Conditions', 'Eligibility and accounts', 'UGX 5,000 per parent per term', '10% developer fee', 'courts of Uganda', 'not a substitute for legal advice'].every(function (s) { return legalTexts['/terms.html'].indexOf(s) !== -1; }));
+  check('Privacy page cites Ugandan data protection law, PDPO rights and FormSubmit', ['Data Protection and Privacy Act, 2019', 'Data Protection and Privacy Regulations, 2021', 'Personal Data Protection Office (PDPO)', 'FormSubmit.co', 'not legal advice'].every(function (s) { return legalTexts['/privacy.html'].indexOf(s) !== -1; }));
+  check('Data & Idea Protection page carries legal notice, duties, breach notice and e-signature clauses', ['does not replace legal advice', 'does not guarantee', '24 hours', 'Data Protection and Privacy Act, 2019', 'Computer Misuse Act, 2011', 'Electronic Transactions Act, 2011', 'Electronic Signatures Act, 2011', 'typed full legal name', 'advocate'].every(function (s) { return legalTexts['/data-protection.html'].indexOf(s) !== -1; }));
+  check('Data & Idea Protection page includes its acknowledgement form fields', ['id="dataProtectionForm"', 'name="signature"', 'name="acceptAgreement"', 'name="acceptConfidentiality"', 'name="acceptBreachNotice"', 'name="acceptEvidence"', 'name="infoTypes"', 'name="relationship"', 'name="_honey"'].every(function (s) { return legalTexts['/data-protection.html'].indexOf(s) !== -1; }));
+  const landingText = pageTexts['/index.html'];
+  const loginText = pageTexts['/login.html'];
+  const careersText = pageTexts['/careers.html'];
+  const partnershipText = pageTexts['/partnership.html'];
+
+  check('Landing page hero has a seven-image slideshow with controls and live status', ['id="heroSlideshow"', 'data-hero-prev', 'data-hero-next', 'id="heroSlideStatus"', 'id="heroSlideshowToggle"', 'data-hero-dot="6"'].every(function (s) { return landingText.indexOf(s) !== -1; }) && (landingText.match(/data-hero-slide="/g) || []).length === 7 && (landingText.match(/images\/schools\/school-\d\.jpg/g) || []).length >= 14);
+  check('Landing page has the "Schools we want to work with" gallery with all seven images', landingText.indexOf('id="schools"') !== -1 && landingText.indexOf('Schools we want to work with') !== -1 && ['school-1.jpg', 'school-2.jpg', 'school-3.jpg', 'school-4.jpg', 'school-5.jpg', 'school-6.jpg', 'school-7.jpg'].every(function (f) { return landingText.indexOf('images/schools/' + f) !== -1; }) && (landingText.match(/class="landing-school-card/g) || []).length >= 7);
+  check('Landing page links to sign in, partnership, careers and legal pages', ['href="login.html"', 'href="partnership.html"', 'href="careers.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"'].every(function (s) { return landingText.indexOf(s) !== -1; }));
+  const loginHasNoMarketing = loginText.indexOf('id="careers"') === -1 && loginText.indexOf('data-career-form') === -1 && loginText.indexOf('data-hero-slide') === -1;
+  check('Login page contains only the sign-in/registration UI, not landing or careers content', loginHasNoMarketing && loginText.indexOf('id="loginForm"') !== -1 && loginText.indexOf('data-page="login"') !== -1);
+  check('Login page links to home, partnership, careers and all legal pages', ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"'].every(function (s) { return loginText.indexOf(s) !== -1; }));
+  check('Careers page includes both role tabs and interview forms', ['data-page="careers"', 'id="careers"', 'data-career-tab="MARKETING_OFFICER"', 'data-career-tab="FINANCE_ADMINISTRATOR"', 'id="careerPanelMarketing"', 'id="careerPanelFinance"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
+  check('Marketing Officer interview form has applicant, scope, term, pay and consent fields', ['id="careerFormMarketing"', 'data-career-form="MARKETING_OFFICER"', 'id="mktFullName"', 'name="services"', 'value="Social media management"', 'id="mktStartDate"', 'id="mktEngagement"', 'id="mktInterviewMode"', 'id="mktExpectedPay"', 'id="mktConsentAccurate"', 'id="mktConsentLegal"', 'name="_honey"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
+  check('Finance Administrator interview form has applicant, scope, term, pay and consent fields', ['id="careerFormFinance"', 'data-career-form="FINANCE_ADMINISTRATOR"', 'id="finFullName"', 'name="services"', 'value="Bookkeeping and financial records"', 'id="finStartDate"', 'id="finEngagement"', 'id="finInterviewMode"', 'id="finExpectedPay"', 'id="finConsentAccurate"', 'id="finConsentLegal"', 'name="_honey"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
+  check('Careers page states no applicant fees and that sign-up is not an employment offer', careersText.indexOf('No applicant fees') !== -1 && careersText.indexOf('not an offer of employment') !== -1);
+  check('Partnership page includes the application form with organisation, contact, interests, message and consent fields', ['data-page="partnership"', 'id="partnershipForm"', 'name="organisationName"', 'name="organisationType"', 'value="Secondary school"', 'name="district"', 'name="website"', 'name="learnerCount"', 'name="contactName"', 'name="roleTitle"', 'name="email"', 'name="phone"', 'name="partnershipTypes"', 'value="School launch partnership"', 'name="message"', 'name="consentContact"', 'name="consentLegal"', 'name="agreementVersion"', 'name="_honey"', 'schoolarhubug@gmail.com'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
+  check('Partnership page links to legal pages and explains a submission is an enquiry only', ['href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'does not create a partnership', 'separate written agreement'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
+  check('Legal pages link to home, partnership, careers and sign-in pages', legalPages.every(function (p) { return ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="login.html"'].every(function (s) { return legalTexts[p].indexOf(s) !== -1; }); }));
+  let schoolImagesOk = true;
+  for (let imgIndex = 1; imgIndex <= 7; imgIndex++) {
+    const imgRes = await req('GET', '/images/schools/school-' + imgIndex + '.jpg');
+    const imgType = String(imgRes.headers.get('content-type') || '').toLowerCase();
+    const imgLength = Number(imgRes.headers.get('content-length') || 0);
+    if (imgRes.status !== 200 || imgType.indexOf('image/jpeg') !== 0 || imgLength < 20000) schoolImagesOk = false;
+  }
+  check('All seven school slideshow images are served locally as JPEG files', schoolImagesOk);
+  check('Legal pages mention partnership applications alongside jobs and public forms', ['partnership application', 'FormSubmit.co'].every(function (s) { return legalTexts['/privacy.html'].indexOf(s) !== -1 && legalTexts['/terms.html'].indexOf(s) !== -1; }));
+  check('app.js wires public legal, careers, partnership and landing pages', ['function initCareerSignup', 'function initLegalPages', 'function bindDataProtectionForm', 'function initHeroSlideshow', 'function initLandingPage', 'function initPartnershipPage', 'function bindPartnershipForm', '/api/public/careers/application', '/api/public/data-protection/accept', '/api/public/partnerships/application', 'data-career-form', 'dataProtectionForm', "page === 'landing'", "page === 'careers'", "page === 'partnership'"].every(function (s) { return appJs.indexOf(s) !== -1; }));
+  check('app.js sends signed-out and unauthorised users to login.html, not the landing page', appJs.indexOf("replace('login.html')") !== -1 && appJs.indexOf("replace('index.html')") === -1 && appJs.indexOf("|| 'login.html'") !== -1);
+  check('app.js remains ES5-style (no arrow functions, let/const or template literals)', !/=>/.test(appJs) && !/\b(?:let|const)\s+[A-Za-z_$]/.test(appJs) && appJs.indexOf(String.fromCharCode(96)) === -1);
+  check('CSS styles public legal pages, careers forms, landing slideshow, school gallery and print output', ['.public-careers', '.career-form', '.legal-doc', '.dpa-form', '.legal-toc', '.landing-hero', '.landing-slide', '.landing-school-grid', '.landing-cta', '.careers-page-main', '.partnership-form', '@media print'].every(function (s) { return css.indexOf(s) !== -1; }));
 
   let staticLeak = false;
   Object.keys(pageTexts).forEach(function (k) {
@@ -1510,9 +1601,507 @@ async function main() {
   const financeAdminSummaryCheck = await req('GET', '/api/users', null, tokens.FINANCE);
   check('Finance admin remains scoped after processing flows', ok(financeAdminSummaryCheck) && arr(financeAdminSummaryCheck.data).every(function (u) { return u.school_code === U.codeA; }));
 
+  /* ------------------------------------------------------------------ */
+  group('14. Public careers, partnership and Data & Idea Protection forms (FormSubmit relay)');
+  /* ------------------------------------------------------------------ */
+
+  const formStatus = await req('GET', '/api/public/forms/status');
+  check('Public form status reports the FormSubmit relay as configured', ok(formStatus) && formStatus.data && formStatus.data.provider === 'FormSubmit.co' && formStatus.data.relayConfigured === true);
+  check('Public form status never exposes the relay URL or secrets', ok(formStatus) && !/https?:\/\//i.test(JSON.stringify(formStatus.data)));
+  const formMockMode = formStatus.data && formStatus.data.testRelay === true;
+
+  const careerBase = {
+    role: 'MARKETING_OFFICER',
+    fullName: 'Aisha Nakato',
+    email: 'aisha.' + suffix + '@example.com',
+    phone: '0700123456',
+    location: 'Kampala',
+    currentRole: 'Communications student',
+    portfolioUrl: 'https://example.com/portfolio',
+    services: ['Social media management', 'Content creation and copywriting'],
+    otherServices: 'Photography',
+    startDate: '2027-01-10',
+    engagement: 'Part-time',
+    workArrangement: 'Hybrid',
+    interviewMode: 'Video call',
+    interviewDate: '2027-01-15',
+    expectedPayUgx: 800000,
+    commissionExpectation: 'Discuss at interview',
+    notes: 'Available after 2pm.',
+    consentAccurate: true,
+    consentLegal: true,
+    agreementVersion: '1.0'
+  };
+  const careerBad = function (patch) { return Object.assign({}, careerBase, patch); };
+
+  const careerRoleBad = await req('POST', '/api/public/careers/application', careerBad({ role: 'DESIGNER' }));
+  check('Career form rejects an unknown role (400 role)', careerRoleBad.status === 400 && careerRoleBad.data && careerRoleBad.data.field === 'role');
+  const careerNameBad = await req('POST', '/api/public/careers/application', careerBad({ fullName: ' ' }));
+  check('Career form requires a full name (400 fullName)', careerNameBad.status === 400 && careerNameBad.data && careerNameBad.data.field === 'fullName');
+  const careerEmailBad = await req('POST', '/api/public/careers/application', careerBad({ email: 'not-an-email' }));
+  check('Career form rejects an invalid email (400 email)', careerEmailBad.status === 400 && careerEmailBad.data && careerEmailBad.data.field === 'email');
+  const careerPhoneBad = await req('POST', '/api/public/careers/application', careerBad({ phone: '12345' }));
+  check('Career form rejects an invalid Ugandan phone (400 phone)', careerPhoneBad.status === 400 && careerPhoneBad.data && careerPhoneBad.data.field === 'phone');
+  const careerLinkBad = await req('POST', '/api/public/careers/application', careerBad({ portfolioUrl: 'javascript:alert(1)' }));
+  check('Career form rejects a non-http portfolio link (400 portfolioUrl)', careerLinkBad.status === 400 && careerLinkBad.data && careerLinkBad.data.field === 'portfolioUrl');
+  const careerServiceBad = await req('POST', '/api/public/careers/application', careerBad({ services: ['Invented service'] }));
+  check('Career form rejects services outside the role list (400 services)', careerServiceBad.status === 400 && careerServiceBad.data && careerServiceBad.data.field === 'services');
+  const careerDateBad = await req('POST', '/api/public/careers/application', careerBad({ startDate: '2026-02-31' }));
+  check('Career form rejects an impossible start date (400 startDate)', careerDateBad.status === 400 && careerDateBad.data && careerDateBad.data.field === 'startDate');
+  const careerPayBad = await req('POST', '/api/public/careers/application', careerBad({ expectedPayUgx: -10 }));
+  check('Career form rejects a negative expected pay (400 expectedPayUgx)', careerPayBad.status === 400 && careerPayBad.data && careerPayBad.data.field === 'expectedPayUgx');
+  const careerConsentBad = await req('POST', '/api/public/careers/application', careerBad({ consentLegal: false }));
+  check('Career form requires legal and data-protection consent (400 consentLegal)', careerConsentBad.status === 400 && careerConsentBad.data && careerConsentBad.data.field === 'consentLegal');
+  const careerVersionBad = await req('POST', '/api/public/careers/application', careerBad({ agreementVersion: '0.9' }));
+  check('Career form rejects a stale agreement version (400 agreementVersion)', careerVersionBad.status === 400 && careerVersionBad.data && careerVersionBad.data.field === 'agreementVersion');
+
+  const honeyCountBefore = formMockRequests.length;
+  const careerHoney = await req('POST', '/api/public/careers/application', careerBad({ _honey: 'https://spam.example' }));
+  check('Career honeypot returns a silent success without relaying', ok(careerHoney) && careerHoney.data && careerHoney.data.success === true && (!formMockMode || formMockRequests.length === honeyCountBefore));
+
+  if (formMockMode) {
+    const beforeMkt = formMockRequests.length;
+    const mktSubmit = await req('POST', '/api/public/careers/application', careerBase);
+    const marketingRef = String(mktSubmit.data && mktSubmit.data.reference || '');
+    check('Marketing Officer application is accepted with a JOB-MKT reference', ok(mktSubmit) && mktSubmit.data && mktSubmit.data.success === true && /^SH-JOB-MKT-\d{8}-[A-F0-9]{6}$/.test(marketingRef) && /Marketing Officer/.test(String(mktSubmit.data.message || '')), 'status ' + mktSubmit.status);
+    check('Accepted application response does not expose password fields or full applicant PII', ok(mktSubmit) && !hasPasswordField(mktSubmit.data) && JSON.stringify(mktSubmit.data).indexOf(careerBase.email) === -1);
+    const mktReq = formMockRequests[beforeMkt];
+    const mktBody = (mktReq && mktReq.body) || {};
+    check('Marketing submission relays to FormSubmit as JSON with reply-to and template options', Boolean(mktReq) && mktReq.method === 'POST' && mktReq.url === '/formsubmit' && /application\/json/i.test(String(mktReq.headers['content-type'] || '')) && /application\/json/i.test(String(mktReq.headers.accept || '')) && mktBody._replyto === careerBase.email && mktBody._template === 'table' && mktBody._captcha === 'false');
+    check('Relayed marketing payload carries reference, normalized phone, services and consent', String(mktBody._subject || '').indexOf(marketingRef) !== -1 && mktBody.reference === marketingRef && mktBody.role === 'Marketing Officer' && mktBody.full_name === 'Aisha Nakato' && mktBody.phone === '256700123456' && mktBody.services_can_provide === 'Social media management; Content creation and copywriting' && mktBody.expected_monthly_pay_ugx === '800000' && /version 1\.0/.test(String(mktBody.legal_acceptance || '')) && Boolean(mktBody.submitted_ip) && Boolean(mktBody.submitted_user_agent));
+
+    const financeCareer = Object.assign({}, careerBase, {
+      role: 'FINANCE_ADMINISTRATOR',
+      fullName: 'Brian Okello',
+      email: 'finance.' + suffix + '@example.com',
+      phone: '+256 772 000 111',
+      portfolioUrl: '',
+      services: ['Bookkeeping and financial records']
+    });
+    delete financeCareer.expectedPayUgx;
+    const beforeFin = formMockRequests.length;
+    const finSubmit = await req('POST', '/api/public/careers/application', financeCareer);
+    const financeRef = String(finSubmit.data && finSubmit.data.reference || '');
+    check('Finance Administrator application is accepted with a JOB-FIN reference', ok(finSubmit) && finSubmit.data && finSubmit.data.success === true && /^SH-JOB-FIN-\d{8}-[A-F0-9]{6}$/.test(financeRef) && finSubmit.data.role === 'Finance Administrator', 'status ' + finSubmit.status);
+    const finReq = formMockRequests[beforeFin];
+    const finBody = (finReq && finReq.body) || {};
+    check('Relayed finance payload normalizes the +256 phone and marks unspecified pay', finBody.role === 'Finance Administrator' && finBody.phone === '256772000111' && finBody.expected_monthly_pay_ugx === 'Not specified' && finBody.portfolio_or_cv_link === 'Not provided' && finBody.services_can_provide === 'Bookkeeping and financial records');
+
+    const beforeFail = formMockRequests.length;
+    const relayFail = await req('POST', '/api/public/careers/application', careerBad({ email: 'relay-fail@example.com' }));
+    check('FormSubmit relay failure returns 502 with a support-email fallback', relayFail.status === 502 && /schoolarhubug@gmail\.com/.test(String(relayFail.data && relayFail.data.message || '')) && formMockRequests.length === beforeFail + 1, 'status ' + relayFail.status);
+  } else {
+    console.log('  SKIP  FormSubmit mock relay checks (server FORM_SUBMIT_URL is not pointing at the local mock)');
+  }
+
+  const dpBase = {
+    fullName: 'Brian Okello',
+    email: 'brian.' + suffix + '@example.com',
+    phone: '0772000111',
+    organisation: 'Example School',
+    relationship: 'Contractor or consultant',
+    infoTypes: ['Personal data', 'Source code or designs'],
+    acceptAgreement: true,
+    acceptConfidentiality: true,
+    acceptBreachNotice: true,
+    acceptEvidence: true,
+    signature: 'Brian Okello',
+    agreementVersion: '1.0'
+  };
+  const dpBad = function (patch) { return Object.assign({}, dpBase, patch); };
+
+  const dpEmailBad = await req('POST', '/api/public/data-protection/accept', dpBad({ email: 'not-an-email' }));
+  check('Agreement form rejects an invalid email (400 email)', dpEmailBad.status === 400 && dpEmailBad.data && dpEmailBad.data.field === 'email');
+  const dpPhoneBad = await req('POST', '/api/public/data-protection/accept', dpBad({ phone: '123' }));
+  check('Agreement form rejects an invalid Ugandan phone (400 phone)', dpPhoneBad.status === 400 && dpPhoneBad.data && dpPhoneBad.data.field === 'phone');
+  const dpRelBad = await req('POST', '/api/public/data-protection/accept', dpBad({ relationship: 'Stranger' }));
+  check('Agreement form rejects an unknown relationship (400 relationship)', dpRelBad.status === 400 && dpRelBad.data && dpRelBad.data.field === 'relationship');
+  const dpSigBad = await req('POST', '/api/public/data-protection/accept', dpBad({ signature: 'Someone Else' }));
+  check('Agreement form requires the typed signature to match the legal name (400 signature)', dpSigBad.status === 400 && dpSigBad.data && dpSigBad.data.field === 'signature');
+  const dpAgreementBad = await req('POST', '/api/public/data-protection/accept', dpBad({ acceptAgreement: false }));
+  check('Agreement form requires acceptance of the agreement (400 acceptAgreement)', dpAgreementBad.status === 400 && dpAgreementBad.data && dpAgreementBad.data.field === 'acceptAgreement');
+  const dpEvidenceBad = await req('POST', '/api/public/data-protection/accept', dpBad({ acceptEvidence: false }));
+  check('Agreement form requires the electronic-evidence acknowledgement (400 acceptEvidence)', dpEvidenceBad.status === 400 && dpEvidenceBad.data && dpEvidenceBad.data.field === 'acceptEvidence');
+  const dpVersionBad = await req('POST', '/api/public/data-protection/accept', dpBad({ agreementVersion: '0.9' }));
+  check('Agreement form rejects a stale agreement version (400 agreementVersion)', dpVersionBad.status === 400 && dpVersionBad.data && dpVersionBad.data.field === 'agreementVersion');
+
+  if (formMockMode) {
+    const beforeDp = formMockRequests.length;
+    const dpSubmit = await req('POST', '/api/public/data-protection/accept', dpBase);
+    const dpRef = String(dpSubmit.data && dpSubmit.data.reference || '');
+    check('Signed Data & Idea Protection Agreement returns a DPA reference and timestamp', ok(dpSubmit) && dpSubmit.data && dpSubmit.data.success === true && /^SH-DPA-\d{8}-[A-F0-9]{6}$/.test(dpRef) && !isNaN(new Date(String(dpSubmit.data.acceptedAt || '')).getTime()) && String(dpSubmit.data.message || '').indexOf(dpRef) !== -1, 'status ' + dpSubmit.status);
+    const dpReq = formMockRequests[beforeDp];
+    const dpBody = (dpReq && dpReq.body) || {};
+    check('Relayed agreement payload records acknowledgements, typed signature and audit metadata', String(dpBody._subject || '').indexOf(dpRef) !== -1 && dpBody.agreement_version === '1.0' && dpBody.full_legal_name === 'Brian Okello' && dpBody.phone === '256772000111' && dpBody.organisation === 'Example School' && dpBody.relationship_to_schoolar_hub === 'Contractor or consultant' && dpBody.information_involved === 'Personal data; Source code or designs' && dpBody.electronic_signature === 'Brian Okello' && dpBody.accepted_agreement === 'Yes' && dpBody.accepted_confidentiality_undertaking === 'Yes' && dpBody.accepted_breach_notification_24h === 'Yes' && dpBody.accepted_electronic_evidence_notice === 'Yes' && Boolean(dpBody.submitted_ip) && Boolean(dpBody.submitted_user_agent));
+  }
+
+  const partnershipBase = {
+    organisationName: 'Nakato Secondary School',
+    organisationType: 'Secondary school',
+    district: 'Kampala',
+    website: 'https://school.example/partnership',
+    learnerCount: 850,
+    contactName: 'Amina Okello',
+    roleTitle: 'Head Teacher',
+    email: 'amina.' + suffix + '@example.com',
+    phone: '0700123456',
+    partnershipTypes: ['School launch partnership', 'Funding, CSR or sponsorship'],
+    message: 'We would like to launch Schoolar Hub UG with our senior classes next term.',
+    consentContact: true,
+    consentLegal: true,
+    agreementVersion: '1.0'
+  };
+  const partnershipBad = function (patch) { return Object.assign({}, partnershipBase, patch); };
+
+  const partNameBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ organisationName: ' ' }));
+  check('Partnership form requires an organisation name (400 organisationName)', partNameBad.status === 400 && partNameBad.data && partNameBad.data.field === 'organisationName');
+  const partTypeBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ organisationType: 'Bank' }));
+  check('Partnership form rejects an unknown organisation type (400 organisationType)', partTypeBad.status === 400 && partTypeBad.data && partTypeBad.data.field === 'organisationType');
+  const partDistrictBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ district: '' }));
+  check('Partnership form requires a district or city (400 district)', partDistrictBad.status === 400 && partDistrictBad.data && partDistrictBad.data.field === 'district');
+  const partWebsiteBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ website: 'javascript:alert(1)' }));
+  check('Partnership form rejects a non-http website link (400 website)', partWebsiteBad.status === 400 && partWebsiteBad.data && partWebsiteBad.data.field === 'website');
+  const partLearnersBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ learnerCount: 12.5 }));
+  check('Partnership form rejects a non-whole learner count (400 learnerCount)', partLearnersBad.status === 400 && partLearnersBad.data && partLearnersBad.data.field === 'learnerCount');
+  const partEmailBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ email: 'not-an-email' }));
+  check('Partnership form rejects an invalid email (400 email)', partEmailBad.status === 400 && partEmailBad.data && partEmailBad.data.field === 'email');
+  const partPhoneBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ phone: '12345' }));
+  check('Partnership form rejects an invalid Ugandan phone (400 phone)', partPhoneBad.status === 400 && partPhoneBad.data && partPhoneBad.data.field === 'phone');
+  const partInterestsBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ partnershipTypes: ['Invented partnership'] }));
+  check('Partnership form rejects partnership interests outside the list (400 partnershipTypes)', partInterestsBad.status === 400 && partInterestsBad.data && partInterestsBad.data.field === 'partnershipTypes');
+  const partInterestsEmpty = await req('POST', '/api/public/partnerships/application', partnershipBad({ partnershipTypes: [] }));
+  check('Partnership form requires at least one partnership interest (400 partnershipTypes)', partInterestsEmpty.status === 400 && partInterestsEmpty.data && partInterestsEmpty.data.field === 'partnershipTypes');
+  const partMessageBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ message: 'Too short' }));
+  check('Partnership form requires a message of at least 10 characters (400 message)', partMessageBad.status === 400 && partMessageBad.data && partMessageBad.data.field === 'message');
+  const partConsentBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ consentContact: false }));
+  check('Partnership form requires contact consent (400 consentContact)', partConsentBad.status === 400 && partConsentBad.data && partConsentBad.data.field === 'consentContact');
+  const partLegalBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ consentLegal: false }));
+  check('Partnership form requires legal and data-protection consent (400 consentLegal)', partLegalBad.status === 400 && partLegalBad.data && partLegalBad.data.field === 'consentLegal');
+  const partVersionBad = await req('POST', '/api/public/partnerships/application', partnershipBad({ agreementVersion: '0.9' }));
+  check('Partnership form rejects a stale agreement version (400 agreementVersion)', partVersionBad.status === 400 && partVersionBad.data && partVersionBad.data.field === 'agreementVersion');
+
+  const partHoneyBefore = formMockRequests.length;
+  const partHoney = await req('POST', '/api/public/partnerships/application', partnershipBad({ _honey: 'https://spam.example' }));
+  check('Partnership honeypot returns a silent success without relaying', ok(partHoney) && partHoney.data && partHoney.data.success === true && (!formMockMode || formMockRequests.length === partHoneyBefore));
+
+  if (formMockMode) {
+    const beforePart = formMockRequests.length;
+    const partSubmit = await req('POST', '/api/public/partnerships/application', partnershipBase);
+    const partRef = String(partSubmit.data && partSubmit.data.reference || '');
+    check('Partnership application is accepted with a SH-PART reference and organisation name', ok(partSubmit) && partSubmit.data && partSubmit.data.success === true && /^SH-PART-\d{8}-[A-F0-9]{6}$/.test(partRef) && partSubmit.data.organisationName === partnershipBase.organisationName && String(partSubmit.data.message || '').indexOf(partRef) !== -1 && /does not create a partnership until a separate written agreement/.test(String(partSubmit.data.message || '')), 'status ' + partSubmit.status);
+    check('Accepted partnership response does not expose full applicant PII or password fields', ok(partSubmit) && !hasPasswordField(partSubmit.data) && JSON.stringify(partSubmit.data).indexOf(partnershipBase.email) === -1);
+    const partReq = formMockRequests[beforePart];
+    const partBody = (partReq && partReq.body) || {};
+    check('Partnership submission relays to FormSubmit as JSON with reply-to and template options', Boolean(partReq) && partReq.method === 'POST' && partReq.url === '/formsubmit' && /application\/json/i.test(String(partReq.headers['content-type'] || '')) && /application\/json/i.test(String(partReq.headers.accept || '')) && partBody._replyto === partnershipBase.email && partBody._template === 'table' && partBody._captcha === 'false');
+    check('Relayed partnership payload carries organisation, district, learners, contact, interests, message and legal version', String(partBody._subject || '').indexOf(partRef) !== -1 && partBody.reference === partRef && partBody.form_type === 'Partnership application (Schoolar Hub UG)' && partBody.organisation_name === 'Nakato Secondary School' && partBody.organisation_type === 'Secondary school' && partBody.district_or_city === 'Kampala' && partBody.website_or_social_link === 'https://school.example/partnership' && partBody.learner_count === '850' && partBody.contact_person === 'Amina Okello' && partBody.contact_role === 'Head Teacher' && partBody.email === partnershipBase.email && partBody.phone === '256700123456' && partBody.partnership_interests === 'School launch partnership; Funding, CSR or sponsorship' && String(partBody.message || '').indexOf('senior classes') !== -1 && partBody.contact_consent === 'Yes' && /version 1\.0/.test(String(partBody.legal_acceptance || '')) && Boolean(partBody.submitted_ip) && Boolean(partBody.submitted_user_agent));
+
+    const beforePartFail = formMockRequests.length;
+    const partRelayFail = await req('POST', '/api/public/partnerships/application', partnershipBad({ email: 'relay-fail@example.com' }));
+    check('Partnership relay failure returns 502 with a support-email fallback', partRelayFail.status === 502 && /schoolarhubug@gmail\.com/.test(String(partRelayFail.data && partRelayFail.data.message || '')) && formMockRequests.length === beforePartFail + 1, 'status ' + partRelayFail.status);
+  }
+
+  /* ------------------------------------------------------------------ */
+  group('15. Super-admin CSV user import/export and school data backup');
+  /* ------------------------------------------------------------------ */
+
+  const bulkParentEmail = 'bulk.parent.' + suffix + '@example.com';
+  const bulkStudentEmail = 'bulk.student.' + suffix + '@example.com';
+  const bulkTeacherEmail = 'bulk.teacher.' + suffix + '@example.com';
+  const bulkExplicitEmail = 'bulk.explicit.' + suffix + '@example.com';
+  const dupBulkEmail = 'bulk.dup.' + suffix + '@example.com';
+
+  const usersBeforeDataTools = await req('GET', '/api/users', null, tokens.ADMIN);
+  check('Platform starts the data-tools tests with 11 accounts (bootstrap + 7 School A + 3 School B)',
+    ok(usersBeforeDataTools) && arr(usersBeforeDataTools.data).length === 11,
+    'count ' + arr(usersBeforeDataTools && usersBeforeDataTools.data).length);
+
+  const anonUserExport = await req('GET', '/api/admin/data/users/export?ids=' + encodeURIComponent(U.student.id));
+  check('Anonymous selected-user export is rejected (401)', anonUserExport.status === 401, 'status ' + anonUserExport.status);
+  const ownerUserExport = await req('GET', '/api/admin/data/users/export?ids=' + encodeURIComponent(U.student.id), null, tokens.OWNER);
+  check('School admin cannot export platform users (403)', ownerUserExport.status === 403, 'status ' + ownerUserExport.status);
+  const financeUserExport = await req('GET', '/api/admin/data/users/export?ids=' + encodeURIComponent(U.student.id), null, tokens.FINANCE);
+  check('Finance admin cannot export platform users (403)', financeUserExport.status === 403, 'status ' + financeUserExport.status);
+  const studentUserExport = await req('GET', '/api/admin/data/users/export?ids=' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Student cannot export platform users (403)', studentUserExport.status === 403, 'status ' + studentUserExport.status);
+
+  const anonCsvImport = await req('POST', '/api/admin/data/users/import', { csv: 'username,email,role\nA,a@example.com,TEACHER' });
+  check('Anonymous CSV user import is rejected (401)', anonCsvImport.status === 401, 'status ' + anonCsvImport.status);
+  const ownerCsvImport = await req('POST', '/api/admin/data/users/import', { csv: 'username,email,role\nA,a@example.com,TEACHER' }, tokens.OWNER);
+  check('School admin cannot bulk import users (403)', ownerCsvImport.status === 403, 'status ' + ownerCsvImport.status);
+  const teacherCsvImport = await req('POST', '/api/admin/data/users/import', { csv: 'username,email,role\nA,a@example.com,TEACHER' }, tokens.TEACHER);
+  check('Teacher cannot bulk import users (403)', teacherCsvImport.status === 403, 'status ' + teacherCsvImport.status);
+
+  const emptyCsv = await req('POST', '/api/admin/data/users/import', { csv: '   ' }, tokens.ADMIN);
+  check('CSV import rejects an empty file (400)', emptyCsv.status === 400 && emptyCsv.data && emptyCsv.data.message, 'status ' + emptyCsv.status);
+  const missingHeaderCsv = await req('POST', '/api/admin/data/users/import', { csv: 'email,role\na@example.com,TEACHER' }, tokens.ADMIN);
+  check('CSV import requires username, email and role headers (400)', missingHeaderCsv.status === 400 && /username, email and role/.test(String(missingHeaderCsv.data && missingHeaderCsv.data.message)), 'status ' + missingHeaderCsv.status);
+  const duplicateHeaderCsv = await req('POST', '/api/admin/data/users/import', { csv: 'username,email,role,email\nA,a@example.com,TEACHER,b@example.com' }, tokens.ADMIN);
+  check('CSV import rejects duplicate mapped headers (400)', duplicateHeaderCsv.status === 400 && /more than once/.test(String(duplicateHeaderCsv.data && duplicateHeaderCsv.data.message)), 'status ' + duplicateHeaderCsv.status);
+  const tooManyCsvRows = ['username,email,role', ...Array.from({ length: 251 }, function (_, i) { return 'Row ' + i + ',row' + i + '@example.com,TEACHER'; })].join('\n');
+  const tooManyRowsRes = await req('POST', '/api/admin/data/users/import', { csv: tooManyCsvRows }, tokens.ADMIN);
+  check('CSV import rejects more than 250 user rows (400)', tooManyRowsRes.status === 400 && /at most 250/.test(String(tooManyRowsRes.data && tooManyRowsRes.data.message)), 'status ' + tooManyRowsRes.status);
+  const oversizedCsv = 'username,email,role\n' + 'A,a@example.com,TEACHER\n' + 'x'.repeat(360 * 1024) + '\n';
+  const oversizedCsvRes = await req('POST', '/api/admin/data/users/import', { csv: oversizedCsv }, tokens.ADMIN);
+  check('CSV import rejects a file over 350 KB (400)', oversizedCsvRes.status === 400 && /350 KB/.test(String(oversizedCsvRes.data && oversizedCsvRes.data.message)), 'status ' + oversizedCsvRes.status);
+
+  const bulkRows = [
+    ['username', 'email', 'role', 'school_code', 'phone_number', 'class_name', 'parent_email', 'password', 'approved'],
+    ['Bulk Parent', bulkParentEmail, 'PARENT', U.codeA, '0700111222', '', '', '', 'true'],
+    ['Bulk Student', bulkStudentEmail, 'STUDENT', U.codeA, '0700111333', 'S.3 North, Day', bulkParentEmail, '', 'true'],
+    ['Bulk Teacher', bulkTeacherEmail, 'TEACHER', U.codeA, '0770111444', '', '', '', 'true'],
+    ['=1+1', bulkExplicitEmail, 'SCHOOL_ADMIN', U.codeA, '', '', '', 'BulkPass#2026', 'false'],
+    ['Existing Student', studentEmail, 'STUDENT', U.codeA, '', '', parentEmail, '', 'true'],
+    ['Bad Role', 'bad.role.' + suffix + '@example.com', 'PRINCIPAL', U.codeA, '', '', '', '', 'true'],
+    ['Bad School', 'bad.school.' + suffix + '@example.com', 'STUDENT', 'SCH-999', '', '', '', '', 'true'],
+    ['Ghost Parent', 'bad.parent.' + suffix + '@example.com', 'STUDENT', U.codeA, '', '', 'missing.' + suffix + '@example.com', '', 'true'],
+    ['Dup One', dupBulkEmail, 'TEACHER', U.codeA, '', '', '', '', 'true'],
+    ['Dup Two', dupBulkEmail, 'TEACHER', U.codeA, '', '', '', '', 'true']
+  ];
+  const bulkCsv = bulkRows.map(function (row) {
+    return row.map(function (cell) {
+      const text = String(cell === undefined || cell === null ? '' : cell);
+      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    }).join(',');
+  }).join('\r\n') + '\r\n';
+
+  const bulkImport = await req('POST', '/api/admin/data/users/import', { csv: bulkCsv }, tokens.ADMIN);
+  const bulkSummary = (bulkImport.data && bulkImport.data.summary) || {};
+  const bulkCreated = arr(bulkImport.data && bulkImport.data.created);
+  const bulkSkipped = arr(bulkImport.data && bulkImport.data.skipped);
+  check('Super admin imports a mixed CSV: 5 created and 5 skipped',
+    ok(bulkImport) && bulkSummary.totalRows === 10 && bulkSummary.created === 5 && bulkSummary.skipped === 5 && bulkCreated.length === 5 && bulkSkipped.length === 5,
+    JSON.stringify(bulkSummary));
+  check('CSV import reports temporary passwords for 4 rows and links 1 parent',
+    bulkSummary.temporaryPasswords === 4 && bulkSummary.linkedParents === 1, JSON.stringify(bulkSummary));
+  check('CSV import response never includes password hashes or auth identifiers',
+    !hasPasswordField(bulkImport.data) && JSON.stringify(bulkImport.data).indexOf('password_hash') === -1 && JSON.stringify(bulkImport.data).indexOf('auth_id') === -1);
+  const skippedByEmail = {};
+  bulkSkipped.forEach(function (s) { skippedByEmail[String(s.email || '')] = s; });
+  check('CSV import skips an existing email and a duplicate email inside the file',
+    skippedByEmail[studentEmail] && /already exists/.test(skippedByEmail[studentEmail].message) &&
+    skippedByEmail[dupBulkEmail] && /Duplicate email in CSV/.test(skippedByEmail[dupBulkEmail].message), JSON.stringify(skippedByEmail[dupBulkEmail] || {}));
+  check('CSV import skips an invalid role, an unknown school and an unresolved parent',
+    skippedByEmail['bad.role.' + suffix + '@example.com'] && /Role must be one of/.test(skippedByEmail['bad.role.' + suffix + '@example.com'].message) &&
+    skippedByEmail['bad.school.' + suffix + '@example.com'] && /Unknown school_code/.test(skippedByEmail['bad.school.' + suffix + '@example.com'].message) &&
+    skippedByEmail['bad.parent.' + suffix + '@example.com'] && /Parent email is not registered/.test(skippedByEmail['bad.parent.' + suffix + '@example.com'].message));
+  const tempEntry = function (email) {
+    return bulkCreated.find(function (c) { return String(c.email || '') === email; }) || null;
+  };
+  check('Bulk Parent, Student and Teacher receive one-time temporary passwords while the explicit-password row does not',
+    tempEntry(bulkParentEmail) && typeof tempEntry(bulkParentEmail).temporaryPassword === 'string' && tempEntry(bulkParentEmail).temporaryPassword.length >= 8 &&
+    tempEntry(bulkStudentEmail) && typeof tempEntry(bulkStudentEmail).temporaryPassword === 'string' &&
+    tempEntry(bulkTeacherEmail) && typeof tempEntry(bulkTeacherEmail).temporaryPassword === 'string' &&
+    tempEntry(bulkExplicitEmail) && tempEntry(bulkExplicitEmail).temporaryPassword === undefined);
+
+  const usersAfterCsv = await req('GET', '/api/users', null, tokens.ADMIN);
+  const usersAfterCsvRows = arr(usersAfterCsv.data);
+  const bulkParentRow = usersAfterCsvRows.find(function (u) { return u.email === bulkParentEmail; }) || null;
+  const bulkStudentRow = usersAfterCsvRows.find(function (u) { return u.email === bulkStudentEmail; }) || null;
+  const bulkTeacherRow = usersAfterCsvRows.find(function (u) { return u.email === bulkTeacherEmail; }) || null;
+  const bulkExplicitRow = usersAfterCsvRows.find(function (u) { return u.email === bulkExplicitEmail; }) || null;
+  const dupBulkRow = usersAfterCsvRows.find(function (u) { return u.email === dupBulkEmail; }) || null;
+  check('Imported CSV accounts appear in the user directory with school scoping',
+    ok(usersAfterCsv) && usersAfterCsvRows.length === 16 &&
+    usersAfterCsvRows.filter(function (u) { return u.school_code === U.codeA; }).length === 12 &&
+    bulkParentRow && bulkStudentRow && bulkTeacherRow && bulkExplicitRow && dupBulkRow &&
+    bulkParentRow.school_code === U.codeA && bulkStudentRow.school_code === U.codeA && dupBulkRow.school_code === U.codeA,
+    'total ' + usersAfterCsvRows.length);
+  check('Imported student stores the quoted class, normalized phone and parent link',
+    bulkStudentRow && bulkStudentRow.class_name === 'S.3 North, Day' && bulkStudentRow.phone_number === '256700111333' &&
+    bulkParentRow && bulkParentRow.phone_number === '256700111222' &&
+    bulkStudentRow.parent_id !== null && String(bulkStudentRow.parent_id) === String(bulkParentRow.id));
+  check('Imported explicit-password account is pending and stored without exposing its password',
+    bulkExplicitRow && bulkExplicitRow.approved === false && bulkExplicitRow.role === 'SCHOOL_ADMIN' &&
+    !hasPasswordField(usersAfterCsv.data) && usersAfterCsv.text.indexOf('BulkPass#2026') === -1);
+  const bulkParentTemp = tempEntry(bulkParentEmail) && tempEntry(bulkParentEmail).temporaryPassword;
+  const bulkParentLogin = await login(bulkParentEmail, bulkParentTemp, 'PARENT', U.codeA);
+  check('Imported parent can sign in with the generated temporary password', ok(bulkParentLogin) && bulkParentLogin.data && bulkParentLogin.data.user && bulkParentLogin.data.user.school_code === U.codeA, 'status ' + bulkParentLogin.status);
+  const bulkTeacherLogin = await login(bulkTeacherEmail, tempEntry(bulkTeacherEmail) && tempEntry(bulkTeacherEmail).temporaryPassword, 'TEACHER', U.codeA);
+  check('Imported teacher can sign in with the generated temporary password', ok(bulkTeacherLogin) && bulkTeacherLogin.data && bulkTeacherLogin.data.user && bulkTeacherLogin.data.user.role === 'TEACHER' && bulkTeacherLogin.data.user.school_code === U.codeA, 'status ' + bulkTeacherLogin.status);
+  const bulkExplicitLogin = await login(bulkExplicitEmail, 'BulkPass#2026', 'SCHOOL_ADMIN', U.codeA);
+  check('Imported explicit-password pending account cannot sign in yet (403)', bulkExplicitLogin.status === 403, 'status ' + bulkExplicitLogin.status);
+
+  const bulkReimport = await req('POST', '/api/admin/data/users/import', { csv: bulkCsv }, tokens.ADMIN);
+  check('Re-importing the same CSV creates 0 accounts and skips all 10 rows',
+    ok(bulkReimport) && bulkReimport.data && bulkReimport.data.summary && bulkReimport.data.summary.created === 0 &&
+    bulkReimport.data.summary.skipped === 10 && arr(bulkReimport.data.created).length === 0,
+    JSON.stringify(bulkReimport.data && bulkReimport.data.summary));
+
+  const exportIds = [String(U.student.id), String(bulkExplicitRow.id)].join(',');
+  const selectedExport = await req('GET', '/api/admin/data/users/export?ids=' + encodeURIComponent(exportIds), null, tokens.ADMIN);
+  const selectedCsv = String(selectedExport.text || '');
+  const selectedLines = selectedCsv.trim().split(/\r?\n/);
+  check('Selected-user export returns a CSV attachment with a header and only the 2 selected rows',
+    ok(selectedExport) && /text\/csv/.test(String(selectedExport.headers.get('content-type') || '')) &&
+    /attachment; filename="schoolarhub-selected-users-/.test(String(selectedExport.headers.get('content-disposition') || '')) &&
+    selectedLines.length === 3 && selectedLines[0] === 'username,email,role,school_code,phone_number,class_name,parent_email,approved,created_at',
+    'status ' + selectedExport.status + ', lines ' + selectedLines.length);
+  check('Selected-user CSV contains parent email, selected accounts and no password columns',
+    selectedCsv.indexOf('Student Alpha') !== -1 && selectedCsv.indexOf(studentEmail) !== -1 && selectedCsv.indexOf(parentEmail) !== -1 &&
+    selectedCsv.indexOf('Parent Alpha') === -1 && selectedCsv.indexOf('Bulk Teacher') === -1 && selectedCsv.indexOf(bulkExplicitEmail) !== -1 &&
+    !/password/i.test(selectedCsv) && selectedCsv.indexOf('password_hash') === -1);
+  check('Exported CSV neutralises a username that begins with a spreadsheet formula',
+    selectedCsv.indexOf("'=1+1") !== -1 && selectedCsv.indexOf('\n=1+1') === -1, JSON.stringify(selectedLines[2] || ''));
+  check('Selected-user export rejects invalid IDs (400)', (await req('GET', '/api/admin/data/users/export?ids=abc', null, tokens.ADMIN)).status === 400);
+  check('Selected-user export requires at least one ID (400)', (await req('GET', '/api/admin/data/users/export', null, tokens.ADMIN)).status === 400);
+  check('Selected-user export returns 404 for unknown users', (await req('GET', '/api/admin/data/users/export?ids=987654321', null, tokens.ADMIN)).status === 404);
+  const tooManyExportIds = Array.from({ length: 501 }, function (_, i) { return i + 1; }).join(',');
+  check('Selected-user export rejects more than 500 IDs (400)', (await req('GET', '/api/admin/data/users/export?ids=' + tooManyExportIds, null, tokens.ADMIN)).status === 400);
+
+  const anonSchoolExport = await req('GET', '/api/admin/data/schools/' + encodeURIComponent(U.codeA) + '/export');
+  check('Anonymous school backup export is rejected (401)', anonSchoolExport.status === 401, 'status ' + anonSchoolExport.status);
+  const ownerSchoolExport = await req('GET', '/api/admin/data/schools/' + encodeURIComponent(U.codeA) + '/export', null, tokens.OWNER);
+  check('School admin cannot export school backups (403)', ownerSchoolExport.status === 403, 'status ' + ownerSchoolExport.status);
+  const financeSchoolExport = await req('GET', '/api/admin/data/schools/' + encodeURIComponent(U.codeA) + '/export', null, tokens.FINANCE);
+  check('Finance admin cannot export school backups (403)', financeSchoolExport.status === 403, 'status ' + financeSchoolExport.status);
+  const missingSchoolExport = await req('GET', '/api/admin/data/schools/SCH-999/export', null, tokens.ADMIN);
+  check('School backup export returns 404 for an unknown school', missingSchoolExport.status === 404, 'status ' + missingSchoolExport.status);
+
+  const schoolAExport = await req('GET', '/api/admin/data/schools/' + encodeURIComponent(U.codeA) + '/export', null, tokens.ADMIN);
+  const backup = schoolAExport.data && typeof schoolAExport.data === 'object' ? schoolAExport.data : {};
+  check('School A backup export returns a JSON attachment',
+    ok(schoolAExport) && /application\/json/.test(String(schoolAExport.headers.get('content-type') || '')) &&
+    /attachment; filename="schoolarhub-SCH-\d+-backup-/.test(String(schoolAExport.headers.get('content-disposition') || '')) &&
+    /no-store/.test(String(schoolAExport.headers.get('cache-control') || '')),
+    'status ' + schoolAExport.status);
+  check('School backup identifies format, version, school and owner',
+    backup.format === 'schoolarhub-ug.school-data' && backup.version === 1 &&
+    backup.school && backup.school.code === U.codeA && backup.school.name === schoolPayloadA.name &&
+    backup.school.approved === true && String(backup.school.owner_ref) === String(U.owner.id));
+  const backupCounts = backup.counts || {};
+  check('School backup counts match the School A records (12 users after CSV import)',
+    backupCounts.users === 12 && arr(backup.users).length === 12 && arr(backup.wallets).length === 12 &&
+    backupCounts.wallets === 12 &&
+    backupCounts.subjects === arr(backup.subjects).length && backupCounts.subjects > 0 &&
+    backupCounts.quizzes === arr(backup.quizzes).length && backupCounts.quizzes > 0 &&
+    backupCounts.questions === arr(backup.questions).length && backupCounts.questions > 0 &&
+    backupCounts.attempts === arr(backup.attempts).length && backupCounts.attempts === 3 &&
+    backupCounts.transactions === arr(backup.transactions).length && backupCounts.transactions > 0 &&
+    backupCounts.withdrawal_requests === arr(backup.withdrawal_requests).length && backupCounts.withdrawal_requests > 0,
+    JSON.stringify(backupCounts));
+  const backupText = JSON.stringify(backup);
+  check('School backup never includes password hashes, auth IDs or plaintext passwords',
+    backupText.indexOf('password_hash') === -1 && backupText.indexOf('auth_id') === -1 && backupText.indexOf('password') === -1 &&
+    arr(backup.users).every(function (u) { return !('password_hash' in u) && !('auth_id' in u) && !('password' in u); }));
+  const backupStudent = arr(backup.users).find(function (u) { return u.ref === String(U.student.id); }) || null;
+  const backupParent = arr(backup.users).find(function (u) { return u.ref === String(U.parent.id); }) || null;
+  const backupStudentRow = arr(backup.users).find(function (u) { return u.email === bulkStudentEmail; }) || null;
+  const backupParentRow = arr(backup.users).find(function (u) { return u.email === bulkParentEmail; }) || null;
+  check('School backup keeps parent references scoped to the school',
+    backupStudent && backupParent && backupStudent.parent_ref === String(U.parent.id) && backupParent.role === 'PARENT' &&
+    backupStudentRow && backupParentRow && backupStudentRow.parent_ref === backupParentRow.ref &&
+    arr(backup.users).filter(function (u) { return Boolean(u.parent_ref); }).length === 2);
+  check('School backup wallet balances use two-decimal numbers and only school users',
+    arr(backup.wallets).every(function (w) { return Number.isFinite(Number(w.play_balance)) && Number.isFinite(Number(w.savings_balance)); }) &&
+    arr(backup.wallets).every(function (w) { return arr(backup.users).some(function (u) { return u.ref === w.user_ref; }); }));
+
+  const anonSchoolImport = await req('POST', '/api/admin/data/schools/import', { data: backup });
+  check('Anonymous school backup import is rejected (401)', anonSchoolImport.status === 401, 'status ' + anonSchoolImport.status);
+  const ownerSchoolImport = await req('POST', '/api/admin/data/schools/import', { data: backup }, tokens.OWNER);
+  check('School admin cannot import school backups (403)', ownerSchoolImport.status === 403, 'status ' + ownerSchoolImport.status);
+  const financeSchoolImport = await req('POST', '/api/admin/data/schools/import', { data: backup }, tokens.FINANCE);
+  check('Finance admin cannot import school backups (403)', financeSchoolImport.status === 403, 'status ' + financeSchoolImport.status);
+
+  const schoolImportOne = await req('POST', '/api/admin/data/schools/import', { data: backup }, tokens.ADMIN);
+  const importedSchoolOne = (schoolImportOne.data && schoolImportOne.data.school) || {};
+  const importSummaryOne = (schoolImportOne.data && schoolImportOne.data.summary) || {};
+  const importCredentialsOne = arr(schoolImportOne.data && schoolImportOne.data.credentials);
+  const importedCodeOne = String(importedSchoolOne.code || '');
+  check('Super admin imports the School A backup as a new approved school (201)',
+    schoolImportOne.status === 201 && /^SCH-\d{3,}$/.test(importedCodeOne) && importedCodeOne !== U.codeA &&
+    importedSchoolOne.name === schoolPayloadA.name + ' (Imported)' && importedSchoolOne.approved === true,
+    'status ' + schoolImportOne.status + ', code ' + importedCodeOne + ', name ' + importedSchoolOne.name);
+  check('Imported school summary matches the backup exactly',
+    importSummaryOne.users === 12 && importSummaryOne.linkedParents === 2 && importSummaryOne.wallets === 12 &&
+    importSummaryOne.subjects === backupCounts.subjects && importSummaryOne.quizzes === backupCounts.quizzes &&
+    importSummaryOne.questions === backupCounts.questions && importSummaryOne.attempts === backupCounts.attempts &&
+    importSummaryOne.transactions === backupCounts.transactions && importSummaryOne.withdrawal_requests === backupCounts.withdrawal_requests,
+    JSON.stringify(importSummaryOne));
+  check('Imported school returns one-time temporary credentials for every imported user',
+    importCredentialsOne.length === 12 &&
+    importCredentialsOne.every(function (c) { return typeof c.temporaryPassword === 'string' && c.temporaryPassword.length >= 8 && c.school_code === importedCodeOne; }) &&
+    importCredentialsOne.every(function (c) { return c.email && c.role && c.id !== undefined; }) &&
+    hasPasswordField(schoolImportOne.data) === false &&
+    JSON.stringify(schoolImportOne.data).indexOf('password_hash') === -1 &&
+    JSON.stringify(schoolImportOne.data).indexOf('auth_id') === -1);
+  const importedTeacherCred = importCredentialsOne.find(function (c) { return c.email === bulkTeacherEmail; }) || null;
+  const importedTeacherLogin = await login(bulkTeacherEmail, importedTeacherCred && importedTeacherCred.temporaryPassword, 'TEACHER', importedCodeOne);
+  check('An imported teacher can sign in to the new school with the one-time password',
+    ok(importedTeacherLogin) && importedTeacherLogin.data && importedTeacherLogin.data.user &&
+    importedTeacherLogin.data.user.school_code === importedCodeOne && importedTeacherLogin.data.user.role === 'TEACHER' &&
+    bulkTeacherRow && String(importedTeacherLogin.data.user.id) !== String(bulkTeacherRow.id),
+    'status ' + importedTeacherLogin.status);
+
+  const importedExportOne = await req('GET', '/api/admin/data/schools/' + encodeURIComponent(importedCodeOne) + '/export', null, tokens.ADMIN);
+  const importedBundleOne = importedExportOne.data && typeof importedExportOne.data === 'object' ? importedExportOne.data : {};
+  const importedOwnerRow = arr(importedBundleOne.users).find(function (u) { return u.ref === String(importedBundleOne.school && importedBundleOne.school.owner_ref); }) || null;
+  const importedParentRow = arr(importedBundleOne.users).find(function (u) { return u.email === bulkParentEmail; }) || null;
+  const importedStudentRow = arr(importedBundleOne.users).find(function (u) { return u.email === bulkStudentEmail; }) || null;
+  check('Exported imported school keeps remapped IDs, owner and parent links',
+    ok(importedExportOne) && importedBundleOne.school && importedBundleOne.school.code === importedCodeOne &&
+    importedOwnerRow && importedOwnerRow.role === 'SCHOOL_ADMIN' && importedOwnerRow.email === ownerAEmail &&
+    importedParentRow && importedStudentRow && importedStudentRow.parent_ref === importedParentRow.ref &&
+    importedStudentRow.ref !== String(U.student.id) && importedParentRow.ref !== String(U.parent.id) &&
+    importedBundleOne.school.owner_ref !== String(U.owner.id) &&
+    arr(importedBundleOne.users).length === 12 && arr(importedBundleOne.attempts).length === 3 &&
+    arr(importedBundleOne.quizzes).length === backupCounts.quizzes && arr(importedBundleOne.questions).length === backupCounts.questions &&
+    arr(importedBundleOne.transactions).length === backupCounts.transactions &&
+    arr(importedBundleOne.withdrawal_requests).length === backupCounts.withdrawal_requests,
+    'status ' + importedExportOne.status);
+
+  const schoolImportTwo = await req('POST', '/api/admin/data/schools/import', { data: backup }, tokens.ADMIN);
+  const importedSchoolTwo = (schoolImportTwo.data && schoolImportTwo.data.school) || {};
+  check('Importing the same backup again creates a third distinct school copy (201)',
+    schoolImportTwo.status === 201 && /^SCH-\d{3,}$/.test(String(importedSchoolTwo.code || '')) &&
+    importedSchoolTwo.code !== U.codeA && importedSchoolTwo.code !== importedCodeOne &&
+    importedSchoolTwo.name === schoolPayloadA.name + ' (Imported 2)' &&
+    schoolImportTwo.data && schoolImportTwo.data.summary && schoolImportTwo.data.summary.users === 12,
+    'status ' + schoolImportTwo.status + ', code ' + importedSchoolTwo.code + ', name ' + importedSchoolTwo.name);
+
+  const schoolAExportAfterImports = await req('GET', '/api/admin/data/schools/' + encodeURIComponent(U.codeA) + '/export', null, tokens.ADMIN);
+  check('Original School A data is unchanged after importing its backup twice',
+    ok(schoolAExportAfterImports) && schoolAExportAfterImports.data && schoolAExportAfterImports.data.counts &&
+    schoolAExportAfterImports.data.counts.users === 12 && schoolAExportAfterImports.data.counts.attempts === 3 &&
+    schoolAExportAfterImports.data.users.length === 12);
+
+  const schoolsBeforeInvalid = await req('GET', '/api/schools', null, tokens.ADMIN);
+  const schoolCountBeforeInvalid = arr(schoolsBeforeInvalid.data).length;
+  const usersBeforeInvalid = await req('GET', '/api/users', null, tokens.ADMIN);
+  const userCountBeforeInvalid = arr(usersBeforeInvalid.data).length;
+  check('After two imports the platform has 4 schools and 40 accounts',
+    schoolCountBeforeInvalid === 4 && userCountBeforeInvalid === 40,
+    'schools ' + schoolCountBeforeInvalid + ', users ' + userCountBeforeInvalid);
+
+  const badFormatImport = await req('POST', '/api/admin/data/schools/import', { data: { format: 'not-schoolarhub', version: 1 } }, tokens.ADMIN);
+  check('School import rejects an unknown backup format (400)', badFormatImport.status === 400 && /not a Schoolar Hub UG school backup/.test(String(badFormatImport.data && badFormatImport.data.message)), 'status ' + badFormatImport.status);
+  const badJsonImport = await req('POST', '/api/admin/data/schools/import', { data: '{not valid json' }, tokens.ADMIN);
+  check('School import rejects malformed JSON (400)', badJsonImport.status === 400 && /valid JSON/.test(String(badJsonImport.data && badJsonImport.data.message)), 'status ' + badJsonImport.status);
+  const badVersionImport = await req('POST', '/api/admin/data/schools/import', { data: Object.assign({}, backup, { version: 99 }) }, tokens.ADMIN);
+  check('School import rejects an unsupported backup version (400)', badVersionImport.status === 400 && /Unsupported school backup version/.test(String(badVersionImport.data && badVersionImport.data.message)), 'status ' + badVersionImport.status);
+  const badRoleClone = JSON.parse(JSON.stringify(backup));
+  badRoleClone.users[0].role = 'ADMIN';
+  const badRoleImport = await req('POST', '/api/admin/data/schools/import', { data: badRoleClone }, tokens.ADMIN);
+  check('School import rejects ADMIN users inside a school backup (400)', badRoleImport.status === 400 && /role must be one of/.test(String(badRoleImport.data && badRoleImport.data.message)), 'status ' + badRoleImport.status);
+  const badParentClone = JSON.parse(JSON.stringify(backup));
+  const badParentStudent = badParentClone.users.find(function (u) { return u.role === 'STUDENT'; });
+  badParentStudent.parent_ref = 'missing-parent-ref';
+  const badParentImport = await req('POST', '/api/admin/data/schools/import', { data: badParentClone }, tokens.ADMIN);
+  check('School import rejects a parent reference that is not in the backup (400)', badParentImport.status === 400 && /parent_ref does not match an imported user/.test(String(badParentImport.data && badParentImport.data.message)), 'status ' + badParentImport.status);
+  const badOwnerClone = JSON.parse(JSON.stringify(backup));
+  badOwnerClone.school.owner_ref = badOwnerClone.users.find(function (u) { return u.role === 'TEACHER'; }).ref;
+  const badOwnerImport = await req('POST', '/api/admin/data/schools/import', { data: badOwnerClone }, tokens.ADMIN);
+  check('School import rejects an owner_ref that is not a SCHOOL_ADMIN (400)', badOwnerImport.status === 400 && /owner_ref must reference an imported SCHOOL_ADMIN/.test(String(badOwnerImport.data && badOwnerImport.data.message)), 'status ' + badOwnerImport.status);
+
+  const schoolsAfterInvalid = await req('GET', '/api/schools', null, tokens.ADMIN);
+  const usersAfterInvalid = await req('GET', '/api/users', null, tokens.ADMIN);
+  check('Failed backup imports leave no partial schools or users behind',
+    arr(schoolsAfterInvalid.data).length === schoolCountBeforeInvalid && arr(usersAfterInvalid.data).length === userCountBeforeInvalid,
+    'schools ' + arr(schoolsAfterInvalid.data).length + ', users ' + arr(usersAfterInvalid.data).length);
+
   const logout = await req('POST', '/api/auth/logout', {}, tokens.ADMIN);
   check('Logout endpoint responds successfully', ok(logout), 'status ' + logout.status);
 
+  await stopFormMock();
   await stopNardoMock();
 
   /* ------------------------------------------------------------------ */

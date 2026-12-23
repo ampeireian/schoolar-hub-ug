@@ -3,128 +3,215 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Schoolar Hub UG — academic staking and micro-savings for Ugandan schools. Sign in to the student, parent, teacher, school admin or super admin portal.">
+  <meta name="description" content="Schoolar Hub UG — academic staking, micro-savings and school portals for Ugandan schools. Meet the schools we want to work with, apply for a partnership or sign in to your portal.">
   <meta name="theme-color" content="#14231b">
-  <title>Sign in — Schoolar Hub UG</title>
+  <meta property="og:title" content="Schoolar Hub UG — Learn · Stake · Save">
+  <meta property="og:description" content="Academic staking and micro-savings built for Ugandan schools. Explore partnership opportunities with the schools we want to work with.">
+  <meta property="og:image" content="images/schools/school-1.jpg">
+  <title>Schoolar Hub UG — Academic staking &amp; micro-savings for Ugandan schools</title>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="apple-touch-icon" href="logo.png">
-  <link rel="preload" as="image" href="login-hero.webp">
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-page="login">
-  <a class="skip-link" href="#loginForm">Skip to sign-in form</a>
+<body data-page="landing">
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
 
-  <div class="auth-shell">
-    <header class="auth-topbar">
-      <a class="brand auth-brand-link" href="index.html">
-        <span class="brand-mark brand-mark-logo auth-brand-mark" aria-hidden="true"><img src="logo.png" alt=""></span>
-        <span class="brand-text">
-          <span class="brand-name">Schoolar Hub UG</span>
-          <span class="brand-sub">Learn · Stake · Save</span>
-        </span>
-      </a>
-
-      <nav class="auth-nav" aria-label="Login page links">
-        <a class="auth-nav-link is-active" href="#loginForm">Sign in</a>
-        <a class="auth-nav-link auth-nav-support" href="mailto:schoolarhubug@gmail.com">Support</a>
-        <button type="button" class="theme-btn auth-theme-btn js-theme-toggle" aria-label="Switch colour theme">
-          <span class="theme-swatch" aria-hidden="true"></span>
-          <span class="theme-label js-theme-label">Theme: Day</span>
-        </button>
-      </nav>
+  <div class="legal-shell landing-shell">
+    <header class="legal-topbar landing-topbar">
+      <div class="legal-topbar-inner">
+        <a class="brand legal-brand" href="index.html">
+          <span class="brand-mark brand-mark-logo legal-brand-mark" aria-hidden="true"><img src="logo.png" alt=""></span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub UG</span>
+            <span class="brand-sub">Learn · Stake · Save</span>
+          </span>
+        </a>
+        <nav class="legal-nav" aria-label="Main public page links">
+          <a class="is-active" href="index.html" aria-current="page">Home</a>
+          <a href="#schools">Schools</a>
+          <a href="partnership.html">Partnership</a>
+          <a href="careers.html">Careers</a>
+          <a href="login.html">Sign in</a>
+          <button type="button" class="theme-btn legal-theme-btn js-theme-toggle" aria-label="Switch colour theme">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-label js-theme-label">Theme: Day</span>
+          </button>
+        </nav>
+      </div>
     </header>
 
-    <main class="auth-panel">
-      <section class="auth-card" aria-labelledby="loginTitle">
-        <div class="auth-card-head">
-          <span class="auth-emblem" aria-hidden="true"><img src="logo.png" alt=""></span>
-          <span class="auth-eyebrow">Schoolar Hub UG</span>
-          <h1 class="auth-title" id="loginTitle">Welcome back</h1>
-          <p class="auth-sub">Sign in to your school portal to continue.</p>
-        </div>
-
-        <div class="role-picker" role="group" aria-labelledby="rolePickerLabel">
-          <span class="role-picker-label" id="rolePickerLabel">Sign in as</span>
-          <div class="role-grid">
-            <button type="button" class="role-option active" data-role="STUDENT" aria-pressed="true">Student</button>
-            <button type="button" class="role-option" data-role="PARENT" aria-pressed="false">Parent</button>
-            <button type="button" class="role-option" data-role="TEACHER" aria-pressed="false">Teacher</button>
-            <button type="button" class="role-option" data-role="SCHOOL_ADMIN" aria-pressed="false">School admin</button>
-            <button type="button" class="role-option" data-role="FINANCE_ADMIN" aria-pressed="false">Finance admin</button>
-            <button type="button" class="role-option" data-role="ADMIN" aria-pressed="false">Super admin</button>
+    <main id="mainContent">
+      <section class="landing-hero" id="landingHero" aria-labelledby="landingHeroTitle">
+        <div class="landing-slides" id="heroSlideshow" aria-roledescription="carousel" aria-label="Schools we want to work with">
+          <div class="landing-slide is-active" data-hero-slide="0" role="group" aria-roledescription="slide" aria-label="School spotlight 1 of 7">
+            <img src="images/schools/school-1.jpg" alt="School community spotlight 1">
+          </div>
+          <div class="landing-slide" data-hero-slide="1" role="group" aria-roledescription="slide" aria-label="School spotlight 2 of 7" aria-hidden="true">
+            <img src="images/schools/school-2.jpg" alt="School community spotlight 2" loading="lazy">
+          </div>
+          <div class="landing-slide" data-hero-slide="2" role="group" aria-roledescription="slide" aria-label="School spotlight 3 of 7" aria-hidden="true">
+            <img src="images/schools/school-3.jpg" alt="School community spotlight 3" loading="lazy">
+          </div>
+          <div class="landing-slide" data-hero-slide="3" role="group" aria-roledescription="slide" aria-label="School spotlight 4 of 7" aria-hidden="true">
+            <img src="images/schools/school-4.jpg" alt="School community spotlight 4" loading="lazy">
+          </div>
+          <div class="landing-slide" data-hero-slide="4" role="group" aria-roledescription="slide" aria-label="School spotlight 5 of 7" aria-hidden="true">
+            <img src="images/schools/school-5.jpg" alt="School community spotlight 5" loading="lazy">
+          </div>
+          <div class="landing-slide" data-hero-slide="5" role="group" aria-roledescription="slide" aria-label="School spotlight 6 of 7" aria-hidden="true">
+            <img src="images/schools/school-6.jpg" alt="School community spotlight 6" loading="lazy">
+          </div>
+          <div class="landing-slide" data-hero-slide="6" role="group" aria-roledescription="slide" aria-label="School spotlight 7 of 7" aria-hidden="true">
+            <img src="images/schools/school-7.jpg" alt="School community spotlight 7" loading="lazy">
           </div>
         </div>
+        <div class="landing-hero-scrim" aria-hidden="true"></div>
 
-        <div id="loginAlert" class="alert" role="alert" hidden></div>
+        <div class="landing-hero-inner">
+          <p class="landing-kicker">Schoolar Hub UG · Learn · Stake · Save</p>
+          <h1 id="landingHeroTitle">Academic staking and micro-savings built for Ugandan schools.</h1>
+          <p class="landing-hero-lead">Students practise with teacher-timed quizzes, families save for the future, and schools run every wallet, withdrawal and report from one trusted portal.</p>
+          <div class="landing-hero-actions">
+            <a class="landing-btn landing-btn-primary" href="login.html">Sign in to your portal</a>
+            <a class="landing-btn landing-btn-secondary" href="partnership.html">Apply to partner with us</a>
+            <a class="landing-btn landing-btn-ghost" href="careers.html">See open roles</a>
+          </div>
+          <p class="landing-hero-note">The images above show the school communities we want to work with through our launch partnerships.</p>
+        </div>
 
-        <form id="loginForm" class="auth-form" novalidate>
-          <div class="auth-field">
-            <label for="loginEmail">Email address</label>
-            <div class="auth-input-wrap">
-              <span class="auth-input-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="m4 7 8 6 8-6"></path></svg>
-              </span>
-              <input id="loginEmail" class="auth-input" type="email" name="email" autocomplete="username" placeholder="you@school.ac.ug" required>
+        <div class="landing-slide-controls" aria-label="Hero slideshow controls">
+          <button type="button" class="landing-slide-btn" data-hero-prev aria-label="Show previous school image">&lsaquo;</button>
+          <div class="landing-slide-dots" role="group" aria-label="Choose hero school image">
+            <button type="button" class="landing-slide-dot is-active" data-hero-dot="0" aria-label="Show school image 1" aria-pressed="true"></button>
+            <button type="button" class="landing-slide-dot" data-hero-dot="1" aria-label="Show school image 2" aria-pressed="false"></button>
+            <button type="button" class="landing-slide-dot" data-hero-dot="2" aria-label="Show school image 3" aria-pressed="false"></button>
+            <button type="button" class="landing-slide-dot" data-hero-dot="3" aria-label="Show school image 4" aria-pressed="false"></button>
+            <button type="button" class="landing-slide-dot" data-hero-dot="4" aria-label="Show school image 5" aria-pressed="false"></button>
+            <button type="button" class="landing-slide-dot" data-hero-dot="5" aria-label="Show school image 6" aria-pressed="false"></button>
+            <button type="button" class="landing-slide-dot" data-hero-dot="6" aria-label="Show school image 7" aria-pressed="false"></button>
+          </div>
+          <button type="button" class="landing-slide-btn" data-hero-next aria-label="Show next school image">&rsaquo;</button>
+          <span class="landing-slide-status" id="heroSlideStatus" aria-live="polite">1 / 7</span>
+          <button type="button" class="landing-slide-pause" id="heroSlideshowToggle" aria-pressed="false">Pause slideshow</button>
+        </div>
+      </section>
+
+      <section class="landing-section landing-intro" aria-labelledby="landingIntroTitle">
+        <div class="landing-section-inner">
+          <div class="landing-head">
+            <p class="landing-kicker dark">Why Schoolar Hub UG</p>
+            <h2 id="landingIntroTitle">A complete learning-and-savings platform for the whole school community.</h2>
+            <p>One login connects students, parents, teachers, school administrators, finance teams and the super administrator — each with the right view and controls.</p>
+          </div>
+          <div class="landing-feature-grid">
+            <article class="landing-feature-card">
+              <span class="landing-feature-num" aria-hidden="true">01</span>
+              <h3>Learn with purpose</h3>
+              <p>Teacher-timed quizzes with class targeting, per-question countdowns and clear feedback on every missed question.</p>
+            </article>
+            <article class="landing-feature-card">
+              <span class="landing-feature-num" aria-hidden="true">02</span>
+              <h3>Stake and save</h3>
+              <p>Students stake UGX on quizzes; strong scores earn tiered payouts while weak attempts move into protected savings.</p>
+            </article>
+            <article class="landing-feature-card">
+              <span class="landing-feature-num" aria-hidden="true">03</span>
+              <h3>Families stay involved</h3>
+              <p>Parents deposit by NardoPay, review withdrawal requests, record payouts and chat with their linked children.</p>
+            </article>
+            <article class="landing-feature-card">
+              <span class="landing-feature-num" aria-hidden="true">04</span>
+              <h3>Schools stay in control</h3>
+              <p>School-scoped portals, manual payout records, finance administrators, role-based access and transparent fee reporting.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="landing-section landing-schools" id="schools" aria-labelledby="landingSchoolsTitle">
+        <div class="landing-section-inner">
+          <div class="landing-head">
+            <p class="landing-kicker dark">Schools we want to work with</p>
+            <h2 id="landingSchoolsTitle">Built with Ugandan schools, for Ugandan learners.</h2>
+            <p>We are inviting schools, school groups and education partners to join our launch network. These are the school communities we want to work with — and we would love to hear from yours.</p>
+          </div>
+          <div class="landing-school-grid">
+            <figure class="landing-school-card landing-school-feature">
+              <img src="images/schools/school-1.jpg" alt="School community spotlight 1" loading="lazy">
+              <figcaption><span>School spotlight 1</span> A school community we want to work with through launch partnerships.</figcaption>
+            </figure>
+            <figure class="landing-school-card">
+              <img src="images/schools/school-2.jpg" alt="School community spotlight 2" loading="lazy">
+              <figcaption><span>School spotlight 2</span> Learning communities we want to work with.</figcaption>
+            </figure>
+            <figure class="landing-school-card">
+              <img src="images/schools/school-3.jpg" alt="School community spotlight 3" loading="lazy">
+              <figcaption><span>School spotlight 3</span> Learning communities we want to work with.</figcaption>
+            </figure>
+            <figure class="landing-school-card">
+              <img src="images/schools/school-4.jpg" alt="School community spotlight 4" loading="lazy">
+              <figcaption><span>School spotlight 4</span> Learning communities we want to work with.</figcaption>
+            </figure>
+            <figure class="landing-school-card">
+              <img src="images/schools/school-5.jpg" alt="School community spotlight 5" loading="lazy">
+              <figcaption><span>School spotlight 5</span> Learning communities we want to work with.</figcaption>
+            </figure>
+            <figure class="landing-school-card">
+              <img src="images/schools/school-6.jpg" alt="School community spotlight 6" loading="lazy">
+              <figcaption><span>School spotlight 6</span> Learning communities we want to work with.</figcaption>
+            </figure>
+            <figure class="landing-school-card">
+              <img src="images/schools/school-7.jpg" alt="School community spotlight 7" loading="lazy">
+              <figcaption><span>School spotlight 7</span> Learning communities we want to work with.</figcaption>
+            </figure>
+          </div>
+          <div class="landing-schools-actions">
+            <a class="landing-btn landing-btn-dark" href="partnership.html">Apply for a partnership</a>
+            <a class="landing-text-link" href="mailto:schoolarhubug@gmail.com">Talk to our team: schoolarhubug@gmail.com</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="landing-cta" aria-labelledby="landingCtaTitle">
+        <div class="landing-section-inner">
+          <div class="landing-cta-grid">
+            <div class="landing-cta-card">
+              <p class="landing-kicker dark">For schools &amp; organisations</p>
+              <h2 id="landingCtaTitle">Bring Schoolar Hub UG to your school.</h2>
+              <p>Tell us about your school, network or organisation and the partnership you have in mind. We will review your application and get in touch.</p>
+              <a class="landing-btn landing-btn-dark" href="partnership.html">Start a partnership application</a>
+            </div>
+            <div class="landing-cta-card landing-cta-card-alt">
+              <p class="landing-kicker dark">Careers</p>
+              <h2>Help us reach more schools.</h2>
+              <p>We are inviting interview sign-ups for Marketing Officer and Finance Administrator roles. No applicant fees, ever.</p>
+              <a class="landing-btn landing-btn-dark" href="careers.html">View careers &amp; interview sign-up</a>
             </div>
           </div>
-
-          <div class="auth-field">
-            <div class="auth-label-row">
-              <label for="loginPassword">Password</label>
-              <a href="#" id="forgotLink" class="auth-text-link">Forgot password?</a>
-            </div>
-            <div class="auth-input-wrap">
-              <span class="auth-input-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"></rect><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"></path></svg>
-              </span>
-              <input id="loginPassword" class="auth-input" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
-              <button type="button" class="auth-password-toggle" id="togglePasswordBtn" aria-label="Show password" aria-pressed="false">Show</button>
-            </div>
-          </div>
-
-          <div class="auth-field">
-            <label for="loginSchoolCode">School code <span class="auth-optional">(optional)</span></label>
-            <div class="auth-input-wrap">
-              <span class="auth-input-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"></path><path d="M5 20V8.5L12 4l7 4.5V20"></path><path d="M9.5 20v-5.5h5V20"></path></svg>
-              </span>
-              <input id="loginSchoolCode" class="auth-input" type="text" name="schoolCode" autocomplete="off" placeholder="e.g. SCH-001" maxlength="20" aria-describedby="schoolCodeHelp">
-            </div>
-            <span class="auth-help" id="schoolCodeHelp">Only needed if your account email is registered at more than one school.</span>
-          </div>
-
-          <button type="submit" class="auth-submit" id="loginSubmit">Sign in</button>
-        </form>
-
-        <p class="auth-footnote">Protected by rate limiting, signed sessions and role-based access. Never share your password with anyone.</p>
+        </div>
       </section>
     </main>
 
-    <footer class="auth-footer">
-      <span>© <span id="loginYear">2026</span> Schoolar Hub UG</span>
-      <span class="auth-footer-dot" aria-hidden="true">•</span>
+    <footer class="legal-footer">
+      <span>&copy; <span id="landingYear">2026</span> Schoolar Hub UG</span>
+      <span aria-hidden="true">&middot;</span>
+      <a href="login.html">Sign in</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="partnership.html">Partnership</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="careers.html">Careers</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="terms.html">Terms &amp; Conditions</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="privacy.html">Privacy Policy</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="data-protection.html">Data &amp; Idea Protection</a>
+      <span aria-hidden="true">&middot;</span>
       <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a>
-      <span class="auth-footer-dot" aria-hidden="true">•</span>
-      <span>Secure NardoPay sessions</span>
     </footer>
   </div>
 
-  <!-- Shared modal shell -->
-  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <div class="modal-head">
-        <div>
-          <div class="modal-title" id="modalTitle"></div>
-          <div class="modal-sub" id="modalSub" hidden></div>
-        </div>
-        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
-      </div>
-      <div class="modal-body" id="modalBody"></div>
-      <div class="modal-foot" id="modalFoot" hidden></div>
-    </div>
-  </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
-
   <script src="app.js"></script>
 </body>
 </html>

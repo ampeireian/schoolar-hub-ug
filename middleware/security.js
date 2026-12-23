@@ -26,6 +26,8 @@ const writeLimiter = limiter(15, 300, 'Too many changes were submitted. Please s
  * while allowing a forgot-password + phone verification flow. Per-account
  * resend cooldowns and 5-attempt code limits apply on top. */
 const otpLimiter = limiter(15, 30, 'Too many verification code requests. Please wait a few minutes and try again.');
+/* Public careers / partnership / legal acknowledgement forms: 45 submissions per 15 minutes per IP. */
+const publicFormLimiter = limiter(15, 45, 'Too many form submissions. Please wait a few minutes and try again.');
 
 module.exports = {
   apiLimiter,
@@ -35,5 +37,6 @@ module.exports = {
   chatLimiter,
   quizLimiter,
   writeLimiter,
-  otpLimiter
+  otpLimiter,
+  publicFormLimiter
 };

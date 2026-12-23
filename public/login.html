@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign in to Schoolar Hub UG — academic staking and micro-savings for Ugandan schools, parents, teachers and administrators.">
+  <meta name="theme-color" content="#14231b">
+  <title>Sign in — Schoolar Hub UG</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="preload" as="image" href="login-hero.webp">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="login">
+  <a class="skip-link" href="#loginForm">Skip to sign-in form</a>
+
+  <div class="auth-shell">
+    <header class="auth-topbar">
+      <a class="brand auth-brand-link" href="index.html">
+        <span class="brand-mark brand-mark-logo auth-brand-mark" aria-hidden="true"><img src="logo.png" alt=""></span>
+        <span class="brand-text">
+          <span class="brand-name">Schoolar Hub UG</span>
+          <span class="brand-sub">Learn · Stake · Save</span>
+        </span>
+      </a>
+
+      <nav class="auth-nav" aria-label="Login page links">
+        <a class="auth-nav-link" href="index.html">Home</a>
+        <a class="auth-nav-link" href="partnership.html">Partnership</a>
+        <a class="auth-nav-link" href="careers.html">Careers</a>
+        <a class="auth-nav-link is-active" href="#loginForm">Sign in</a>
+        <a class="auth-nav-link auth-nav-support" href="mailto:schoolarhubug@gmail.com">Support</a>
+        <button type="button" class="theme-btn auth-theme-btn js-theme-toggle" aria-label="Switch colour theme">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span class="theme-label js-theme-label">Theme: Day</span>
+        </button>
+      </nav>
+    </header>
+
+    <main class="auth-panel" id="mainContent">
+      <section class="auth-card" aria-labelledby="loginTitle">
+        <div class="auth-card-head">
+          <span class="auth-emblem" aria-hidden="true"><img src="logo.png" alt=""></span>
+          <span class="auth-eyebrow">Schoolar Hub UG</span>
+          <h1 class="auth-title" id="loginTitle">Welcome back</h1>
+          <p class="auth-sub">Sign in to your school portal to continue.</p>
+        </div>
+
+        <div class="role-picker" role="group" aria-labelledby="rolePickerLabel">
+          <span class="role-picker-label" id="rolePickerLabel">Sign in as</span>
+          <div class="role-grid">
+            <button type="button" class="role-option active" data-role="STUDENT" aria-pressed="true">Student</button>
+            <button type="button" class="role-option" data-role="PARENT" aria-pressed="false">Parent</button>
+            <button type="button" class="role-option" data-role="TEACHER" aria-pressed="false">Teacher</button>
+            <button type="button" class="role-option" data-role="SCHOOL_ADMIN" aria-pressed="false">School admin</button>
+            <button type="button" class="role-option" data-role="FINANCE_ADMIN" aria-pressed="false">Finance admin</button>
+            <button type="button" class="role-option" data-role="ADMIN" aria-pressed="false">Super admin</button>
+          </div>
+        </div>
+
+        <div id="loginAlert" class="alert" role="alert" hidden></div>
+
+        <form id="loginForm" class="auth-form" novalidate>
+          <div class="auth-field">
+            <label for="loginEmail">Email address</label>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><path d="m4 7 8 6 8-6"></path></svg>
+              </span>
+              <input id="loginEmail" class="auth-input" type="email" name="email" autocomplete="username" placeholder="you@school.ac.ug" required>
+            </div>
+          </div>
+
+          <div class="auth-field">
+            <div class="auth-label-row">
+              <label for="loginPassword">Password</label>
+              <a href="#" id="forgotLink" class="auth-text-link">Forgot password?</a>
+            </div>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"></rect><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"></path></svg>
+              </span>
+              <input id="loginPassword" class="auth-input" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required>
+              <button type="button" class="auth-password-toggle" id="togglePasswordBtn" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+          </div>
+
+          <div class="auth-field">
+            <label for="loginSchoolCode">School code <span class="auth-optional">(optional)</span></label>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"></path><path d="M5 20V8.5L12 4l7 4.5V20"></path><path d="M9.5 20v-5.5h5V20"></path></svg>
+              </span>
+              <input id="loginSchoolCode" class="auth-input" type="text" name="schoolCode" autocomplete="off" placeholder="e.g. SCH-001" maxlength="20" aria-describedby="schoolCodeHelp">
+            </div>
+            <span class="auth-help" id="schoolCodeHelp">Only needed if your account email is registered at more than one school.</span>
+          </div>
+
+          <button type="submit" class="auth-submit" id="loginSubmit">Sign in</button>
+        </form>
+
+        <p class="auth-footnote">Protected by rate limiting, signed sessions and role-based access. Never share your password with anyone.</p>
+
+        <nav class="auth-card-links" aria-label="Legal and policy pages">
+          <a href="terms.html">Terms &amp; Conditions</a>
+          <span aria-hidden="true">·</span>
+          <a href="privacy.html">Privacy Policy</a>
+          <span aria-hidden="true">·</span>
+          <a href="data-protection.html">Data &amp; Idea Protection</a>
+        </nav>
+      </section>
+    </main>
+
+    <footer class="auth-footer">
+      <span>© <span id="loginYear">2026</span> Schoolar Hub UG</span>
+      <span class="auth-footer-dot" aria-hidden="true">•</span>
+      <a href="index.html">Home</a>
+      <span class="auth-footer-dot" aria-hidden="true">&bull;</span>
+      <a href="partnership.html">Partnership</a>
+      <span class="auth-footer-dot" aria-hidden="true">&bull;</span>
+      <a href="careers.html">Careers</a>
+      <span class="auth-footer-dot" aria-hidden="true">&bull;</span>
+      <a href="terms.html">Terms &amp; Conditions</a>
+      <span class="auth-footer-dot" aria-hidden="true">•</span>
+      <a href="privacy.html">Privacy Policy</a>
+      <span class="auth-footer-dot" aria-hidden="true">•</span>
+      <a href="data-protection.html">Data &amp; Idea Protection</a>
+      <span class="auth-footer-dot" aria-hidden="true">•</span>
+      <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a>
+    </footer>
+  </div>
+
+  <!-- Shared modal shell -->
+  <div id="modalRoot" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle"></div>
+          <div class="modal-sub" id="modalSub" hidden></div>
+        </div>
+        <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot" hidden></div>
+    </div>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

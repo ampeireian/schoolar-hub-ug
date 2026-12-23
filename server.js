@@ -12,6 +12,7 @@ const sms = require('./smsService');
 const { logger, httpLogger } = require('./middleware/logger');
 const { apiLimiter, authLimiter, paymentLimiter, chatLimiter, quizLimiter, writeLimiter } = require('./middleware/security');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
+const { requireAuth, requireRole } = require('./middleware/auth');
 const subscriptionGate = require('./middleware/subscriptionGate');
 
 const authRoutes = require('./routes/auth');
@@ -20,10 +21,12 @@ const paymentRoutes = require('./routes/payment');
 const userRoutes = require('./routes/users');
 const chatRoutes = require('./routes/chat');
 const adminLockRoutes = require('./routes/adminLock');
+const adminDataRoutes = require('./routes/adminData');
 const schoolRoutes = require('./routes/schools');
 const dashboardRoutes = require('./routes/dashboard');
 const reportRoutes = require('./routes/reports');
 const walletRoutes = require('./routes/wallets');
+const publicFormsRoutes = require('./routes/publicForms');
 
 const app = express();
 app.disable('x-powered-by');
@@ -83,6 +86,11 @@ app.use(cors(function (req, callback) {
  * the global JSON parser consumes the request stream. */
 app.use('/api/payments/nardo-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
 app.use('/api/payments/nardo-subscription-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
+/* Super-admin data tools: authenticate first, then allow bounded higher body
+ * limits for CSV (1 MB) and whole-school JSON backups (4 MB). */
+app.use('/api/admin/data', requireAuth, requireRole('ADMIN'));
+app.use('/api/admin/data/users/import', bodyParser.json({ limit: '1mb' }));
+app.use('/api/admin/data/schools/import', bodyParser.json({ limit: '4mb' }));
 
 app.use(bodyParser.json({ limit: '512kb' }));
 app.use(bodyParser.urlencoded({ extended: true, limit: '512kb' }));
@@ -151,10 +159,13 @@ app.use('/api/payments', subscriptionGate, paymentRoutes);
 app.use('/api/users', subscriptionGate, userRoutes);
 app.use('/api/chat', subscriptionGate, chatRoutes);
 app.use('/api/admin/lock', adminLockRoutes);
+app.use('/api/admin/data', adminDataRoutes);
 app.use('/api/schools', schoolRoutes);
 app.use('/api/dashboard', subscriptionGate, dashboardRoutes);
 app.use('/api/reports', subscriptionGate, reportRoutes);
 app.use('/api/wallet', subscriptionGate, walletRoutes);
+/* Public careers, partnership and Data & Idea Protection forms (not behind the subscription gate). */
+app.use('/api/public', publicFormsRoutes);
 
 /* ------------------------------------------------------------------ */
 /* Static SPA                                                          */

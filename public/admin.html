@@ -40,6 +40,7 @@
         <a class="side-link" href="#roster"><span class="side-ico" aria-hidden="true">◉</span>Platform roster</a>
         <a class="side-link" href="#schools"><span class="side-ico" aria-hidden="true">▤</span>Schools</a>
         <a class="side-link" href="#users"><span class="side-ico" aria-hidden="true">✎</span>All users</a>
+        <a class="side-link" href="#data-tools"><span class="side-ico" aria-hidden="true">⇅</span>Import / export</a>
         <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">₵</span>Withdrawals</a>
         <a class="side-link" href="#top-students"><span class="side-ico" aria-hidden="true">★</span>Top students</a>
         <a class="side-link" href="#developer-fees"><span class="side-ico" aria-hidden="true">₵</span>Developer fees</a>
@@ -254,6 +255,69 @@
           </div>
         </section>
 
+        <section class="card flush mt-5" id="data-tools" aria-labelledby="dataToolsTitle">
+          <div class="card-body-pad">
+            <div class="card-head">
+              <div>
+                <h2 id="dataToolsTitle">Import / export data</h2>
+                <p>Super-admin tools: bulk import users from CSV, export selected users, and back up or import whole-school data as JSON.</p>
+              </div>
+              <span class="badge gold">Super admin only</span>
+            </div>
+            <div class="data-tools-grid">
+              <div class="data-tool">
+                <h3>Bulk users (.csv)</h3>
+                <p class="small">Import up to 250 users per CSV file. Required headers: <code>username,email,role</code>. Optional headers: <code>school_code,phone_number,class_name,parent_email,password,approved</code>.</p>
+                <p class="tiny muted">Existing emails and invalid rows are skipped and reported per row. Blank passwords generate temporary passwords that are shown once after import. Use <code>parent_email</code> on STUDENT rows to link an existing or same-file approved PARENT in the same school.</p>
+                <div class="row mt-2">
+                  <button type="button" class="btn outline sm" id="adminCsvTemplateBtn">Download CSV template</button>
+                </div>
+                <form id="adminCsvImportForm" class="stack-sm mt-3" novalidate>
+                  <div class="field">
+                    <label for="adminCsvFile">CSV file</label>
+                    <input id="adminCsvFile" class="input file-input" type="file" accept=".csv,text/csv">
+                    <span class="help">Max 350 KB and 250 data rows. Accounts are created only when you submit.</span>
+                  </div>
+                  <div class="row">
+                    <button type="submit" class="btn forest" id="adminCsvImportBtn">Import users</button>
+                    <span class="help" id="adminCsvFileName">No file selected.</span>
+                  </div>
+                </form>
+                <div id="adminCsvImportAlert" class="alert mt-3" role="alert" hidden></div>
+                <div id="adminCsvImportResult" class="import-result mt-3" hidden></div>
+              </div>
+              <div class="data-tool">
+                <h3>School data backup (.json)</h3>
+                <p class="small">Export one school's profile, users (without passwords), wallets, subjects, quizzes, questions, attempts, transaction ledger and withdrawal requests. Import a backup as a new school; each imported user receives a temporary password shown once.</p>
+                <div class="field">
+                  <label for="adminExportSchoolSelect">School to export</label>
+                  <select id="adminExportSchoolSelect" class="select">
+                    <option value="">Choose a school...</option>
+                  </select>
+                </div>
+                <div class="row mt-2">
+                  <button type="button" class="btn forest" id="adminExportSchoolBtn">Export school data</button>
+                  <span class="help" id="adminExportSchoolHint">Download a JSON backup for the selected school.</span>
+                </div>
+                <hr class="divider">
+                <form id="adminSchoolImportForm" class="stack-sm" novalidate>
+                  <div class="field">
+                    <label for="adminSchoolImportFile">Import school backup file</label>
+                    <input id="adminSchoolImportFile" class="input file-input" type="file" accept=".json,application/json">
+                    <span class="help">Max 3.5 MB. Creates a new school, or uses a new code and name if the original still exists. NardoPay payment and subscription records are not included in the backup.</span>
+                  </div>
+                  <div class="row">
+                    <button type="submit" class="btn forest" id="adminSchoolImportBtn">Import as new school</button>
+                    <span class="help" id="adminSchoolImportFileName">No file selected.</span>
+                  </div>
+                </form>
+                <div id="adminSchoolImportAlert" class="alert mt-3" role="alert" hidden></div>
+                <div id="adminSchoolImportResult" class="import-result mt-3" hidden></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <div class="section layout-main">
           <section class="card flush" id="users" aria-labelledby="adminUsersTitle">
             <div class="card-body-pad" style="padding-bottom: 0;">
@@ -282,12 +346,17 @@
                   <option value="ADMIN">Super admins</option>
                 </select>
               </div>
+              <div class="row between bulk-export-bar">
+                <span class="small" id="adminSelectedUsersCount" aria-live="polite">0 selected</span>
+                <button type="button" class="btn outline sm" id="adminExportSelectedBtn" disabled>Export selected (.csv)</button>
+              </div>
             </div>
             <div class="table-wrap">
               <table class="table">
                 <caption class="sr-only">All platform users</caption>
                 <thead>
                   <tr>
+                    <th scope="col" class="check-col"><input type="checkbox" id="adminSelectAllUsers" aria-label="Select all filtered users"></th>
                     <th scope="col">User</th>
                     <th scope="col">Role</th>
                     <th scope="col">School</th>
@@ -297,7 +366,7 @@
                   </tr>
                 </thead>
                 <tbody id="adminUsersBody">
-                  <tr><td colspan="6"><div class="empty">Loading users…</div></td></tr>
+                  <tr><td colspan="7"><div class="empty">Loading users…</div></td></tr>
                 </tbody>
               </table>
             </div>

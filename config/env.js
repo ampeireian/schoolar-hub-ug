@@ -52,6 +52,9 @@ const env = {
   APP_NAME: clean(process.env.APP_NAME) || 'Schoolar Hub UG',
   SUPPORT_EMAIL: clean(process.env.SUPPORT_EMAIL) || 'schoolarhubug@gmail.com',
 
+  /* Public forms relay to FormSubmit.co. Override only for local mock testing. */
+  FORM_SUBMIT_URL: clean(process.env.FORM_SUBMIT_URL) || 'https://formsubmit.co/ajax/schoolarhubug@gmail.com',
+
   /* Yoola SMS (OTP delivery for password reset and phone verification). */
   YOOLA_API_KEY: clean(process.env.YOOLA_API_KEY),
   YOOLA_BASE_URL: (clean(process.env.YOOLA_BASE_URL) || 'https://yoolasms.com/api/v1').replace(/\/+$/, ''),

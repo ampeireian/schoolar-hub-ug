@@ -359,11 +359,11 @@
   function requireUser(roles) {
     var user = getUser();
     if (!user || !getToken()) {
-      window.location.replace('index.html');
+      window.location.replace('login.html');
       return null;
     }
     if (roles && roles.length && roles.indexOf(String(user.role || '').toUpperCase()) === -1) {
-      window.location.replace(ROLE_HOME[String(user.role || '').toUpperCase()] || 'index.html');
+      window.location.replace(ROLE_HOME[String(user.role || '').toUpperCase()] || 'login.html');
       return null;
     }
     return user;
@@ -387,7 +387,7 @@
         btn.disabled = true;
         api('/api/auth/logout', { method: 'POST' }).catch(function () { return null; }).then(function () {
           clearSession();
-          window.location.replace('index.html');
+          window.location.replace('login.html');
         });
       });
     });
@@ -723,7 +723,7 @@
           if (res.status === 401 && opts.auth !== false) {
             clearSession();
             var page = document.body ? document.body.getAttribute('data-page') : '';
-            if (page !== 'login') window.location.replace('index.html');
+            if (page !== 'login') window.location.replace('login.html');
           }
           if (res.status === 402 && data && data.code === 'SUBSCRIPTION_REQUIRED') {
             window.setTimeout(function () { checkWebappLock(); }, 0);
@@ -731,6 +731,82 @@
           throw err;
         }
         return data;
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* File download helpers (CSV / JSON exports + one-time credentials)   */
+  /* ------------------------------------------------------------------ */
+
+  function fileStamp() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+  }
+
+  function triggerDownload(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = filename || 'download';
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    window.setTimeout(function () {
+      if (link.parentNode) link.parentNode.removeChild(link);
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  function csvRowsToText(rows) {
+    return (rows || []).map(function (row) {
+      return row.map(function (cell) {
+        var text = cell === null || cell === undefined ? '' : String(cell);
+        if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+        if (/[",\r\n]/.test(text)) text = '"' + text.replace(/"/g, '""') + '"';
+        return text;
+      }).join(',');
+    }).join('\r\n') + '\r\n';
+  }
+
+  function readTextFile(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '')); };
+      reader.onerror = function () { reject(new Error('Could not read that file. Please choose it again.')); };
+      reader.readAsText(file);
+    });
+  }
+
+  function downloadApi(path, fallbackName) {
+    var headers = {};
+    var token = getToken();
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    return fetch(path, { method: 'GET', headers: headers }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (text) {
+          var data = {};
+          if (text) {
+            try { data = JSON.parse(text); }
+            catch (e) { data = { message: text }; }
+          }
+          var err = new Error((data && (data.message || data.error)) || ('Download failed with status ' + res.status));
+          err.status = res.status;
+          if (res.status === 401) {
+            clearSession();
+            window.location.replace('login.html');
+          }
+          throw err;
+        });
+      }
+      var disposition = res.headers.get('Content-Disposition') || '';
+      var match = /filename="?([^";]+)"?/i.exec(disposition);
+      var filename = match && match[1] ? match[1] : (fallbackName || 'download');
+      return res.blob().then(function (blob) {
+        triggerDownload(blob, filename);
+        return filename;
       });
     });
   }
@@ -1141,7 +1217,443 @@
     });
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Public legal pages + careers sign-up forms                         */
+  /* ------------------------------------------------------------------ */
+
+  function initLegalPages() {
+    applyTheme(currentTheme());
+    bindThemeButtons();
+    setText('#legalYear', String(new Date().getFullYear()));
+    $$('.js-print-legal').forEach(function (btn) {
+      if (btn.getAttribute('data-print-bound') === '1') return;
+      btn.setAttribute('data-print-bound', '1');
+      btn.addEventListener('click', function () { window.print(); });
+    });
+    var dpForm = $('#dataProtectionForm');
+    if (dpForm) bindDataProtectionForm(dpForm);
+  }
+
+  function formField(form, name) {
+    var el = form ? form.querySelector('[name="' + name + '"]') : null;
+    if (!el || el.type === 'checkbox') return '';
+    return String(el.value || '').trim();
+  }
+
+  function formChecked(form, name) {
+    return $$('input[name="' + name + '"]', form).some(function (el) { return el.checked; });
+  }
+
+  function formSelected(form, name) {
+    return $$('input[name="' + name + '"]:checked', form).map(function (el) { return el.value; });
+  }
+
+  function focusFormField(form, name) {
+    if (!name) return;
+    var el = form.querySelector('[name="' + name + '"]');
+    if (el && typeof el.focus === 'function') el.focus();
+  }
+
+  function initCareerSignup() {
+    var tabs = $$('[data-career-tab]');
+    var panels = $$('[data-career-panel]');
+    if (!tabs.length) return;
+
+    function selectTab(role, shouldFocus) {
+      tabs.forEach(function (tab) {
+        var active = tab.getAttribute('data-career-tab') === role;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        tab.setAttribute('tabindex', active ? '0' : '-1');
+        if (active && shouldFocus) tab.focus();
+      });
+      panels.forEach(function (panel) {
+        var active = panel.getAttribute('data-career-panel') === role;
+        if (active) panel.removeAttribute('hidden');
+        else panel.setAttribute('hidden', '');
+      });
+    }
+
+    tabs.forEach(function (tab, index) {
+      tab.addEventListener('click', function () {
+        selectTab(tab.getAttribute('data-career-tab'), false);
+      });
+      tab.addEventListener('keydown', function (event) {
+        var key = event.key;
+        var nextIndex = -1;
+        if (key === 'ArrowRight' || key === 'ArrowDown') nextIndex = (index + 1) % tabs.length;
+        else if (key === 'ArrowLeft' || key === 'ArrowUp') nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (key === 'Home') nextIndex = 0;
+        else if (key === 'End') nextIndex = tabs.length - 1;
+        if (nextIndex === -1) return;
+        event.preventDefault();
+        selectTab(tabs[nextIndex].getAttribute('data-career-tab'), true);
+      });
+    });
+
+    var activeTab = tabs.filter(function (tab) { return tab.getAttribute('aria-selected') === 'true'; })[0] || tabs[0];
+    selectTab(activeTab.getAttribute('data-career-tab'), false);
+
+    $$('[data-career-form]').forEach(function (form) {
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        submitCareerForm(form);
+      });
+    });
+  }
+
+  function submitCareerForm(form) {
+    var alertEl = $('.alert', form);
+    var btn = form.querySelector('button[type="submit"]');
+    if (alertEl) setAlert(alertEl, '');
+
+    function invalid(message, fieldName) {
+      if (alertEl) setAlert(alertEl, message, 'error');
+      focusFormField(form, fieldName);
+    }
+
+    var role = form.getAttribute('data-career-form') || '';
+    var fullName = formField(form, 'fullName');
+    var email = formField(form, 'email').toLowerCase();
+    var phoneRaw = formField(form, 'phone');
+    var location = formField(form, 'location');
+    var portfolioUrl = formField(form, 'portfolioUrl');
+    var services = formSelected(form, 'services');
+    var startDate = formField(form, 'startDate');
+    var engagement = formField(form, 'engagement');
+    var workArrangement = formField(form, 'workArrangement');
+    var interviewMode = formField(form, 'interviewMode');
+    var interviewDate = formField(form, 'interviewDate');
+    var expectedRaw = formField(form, 'expectedPayUgx');
+
+    if (fullName.length < 2) return invalid('Enter your full name.', 'fullName');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return invalid('Enter a valid email address.', 'email');
+    if (!normalizePhone(phoneRaw)) return invalid('Enter a valid Ugandan phone number, e.g. 0700 123 456.', 'phone');
+    if (location.length < 2) return invalid('Enter your district or city.', 'location');
+    if (portfolioUrl && !/^https?:\/\/\S+$/i.test(portfolioUrl)) return invalid('Enter a valid link starting with http:// or https://, or leave it blank.', 'portfolioUrl');
+    if (!services.length) return invalid('Select at least one service you can provide.', 'services');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return invalid('Select a valid available-from date.', 'startDate');
+    if (!engagement) return invalid('Select an engagement type.', 'engagement');
+    if (!workArrangement) return invalid('Select a work arrangement.', 'workArrangement');
+    if (!interviewMode) return invalid('Select an interview mode.', 'interviewMode');
+    if (interviewDate && !/^\d{4}-\d{2}-\d{2}$/.test(interviewDate)) return invalid('Select a valid preferred interview date, or leave it blank.', 'interviewDate');
+
+    var expectedPay = null;
+    if (expectedRaw !== '') {
+      var payNumber = Number(expectedRaw);
+      if (!isFinite(payNumber) || payNumber < 0 || payNumber > 100000000) {
+        return invalid('Enter expected monthly pay in UGX between 0 and 100,000,000, or leave it blank.', 'expectedPayUgx');
+      }
+      expectedPay = Math.round(payNumber);
+    }
+
+    if (!formChecked(form, 'consentAccurate')) return invalid('Confirm that the information you provided is accurate.', 'consentAccurate');
+    if (!formChecked(form, 'consentLegal')) return invalid('Agree to the Terms and Conditions, Privacy Policy and Data & Idea Protection Agreement.', 'consentLegal');
+
+    var payload = {
+      role: role,
+      fullName: fullName,
+      email: email,
+      phone: phoneRaw,
+      location: location,
+      currentRole: formField(form, 'currentRole'),
+      portfolioUrl: portfolioUrl,
+      services: services,
+      otherServices: formField(form, 'otherServices'),
+      startDate: startDate,
+      engagement: engagement,
+      workArrangement: workArrangement,
+      interviewMode: interviewMode,
+      interviewDate: interviewDate,
+      commissionExpectation: formField(form, 'commissionExpectation'),
+      notes: formField(form, 'notes'),
+      consentAccurate: true,
+      consentLegal: true,
+      agreementVersion: formField(form, 'agreementVersion'),
+      _honey: formField(form, '_honey')
+    };
+    if (expectedPay !== null) payload.expectedPayUgx = expectedPay;
+
+    setBusy(btn, true, 'Submitting…');
+    api('/api/public/careers/application', { method: 'POST', auth: false, body: payload })
+      .then(function (data) {
+        setBusy(btn, false);
+        if (alertEl) setAlert(alertEl, data.message || 'Your interview sign-up has been submitted.', 'success');
+        form.reset();
+        toast('Interview sign-up submitted. Reference: ' + (data.reference || ''), 'success');
+      })
+      .catch(function (err) {
+        setBusy(btn, false);
+        if (alertEl) setAlert(alertEl, errorMessage(err), 'error');
+        focusFormField(form, err && err.data && err.data.field);
+        toast(errorMessage(err), 'error');
+      });
+  }
+
+  function bindDataProtectionForm(form) {
+    var alertEl = $('#dpAlert', form) || $('#dpAlert');
+    var btn = form.querySelector('button[type="submit"]');
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (alertEl) setAlert(alertEl, '');
+
+      function invalid(message, fieldName) {
+        if (alertEl) setAlert(alertEl, message, 'error');
+        focusFormField(form, fieldName);
+      }
+
+      var fullName = formField(form, 'fullName');
+      var email = formField(form, 'email').toLowerCase();
+      var phoneRaw = formField(form, 'phone');
+      var organisation = formField(form, 'organisation');
+      var relationship = formField(form, 'relationship');
+      var infoTypes = formSelected(form, 'infoTypes');
+      var signature = formField(form, 'signature');
+
+      if (fullName.length < 2) return invalid('Enter your full legal name.', 'fullName');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return invalid('Enter a valid email address.', 'email');
+      if (phoneRaw && !normalizePhone(phoneRaw)) return invalid('Enter a valid Ugandan phone number, or leave it blank.', 'phone');
+      if (!relationship) return invalid('Select your relationship with Schoolar Hub UG.', 'relationship');
+      if (!formChecked(form, 'acceptAgreement')) return invalid('Confirm that you have read and agree to the Data & Idea Protection Agreement.', 'acceptAgreement');
+      if (!formChecked(form, 'acceptConfidentiality')) return invalid('Confirm that you will keep the data and ideas confidential and will not leak or misuse them.', 'acceptConfidentiality');
+      if (!formChecked(form, 'acceptBreachNotice')) return invalid('Confirm that you will report a suspected data leak or unauthorised access within 24 hours.', 'acceptBreachNotice');
+      if (!formChecked(form, 'acceptEvidence')) return invalid('Confirm that you understand this electronic record may be relied on as evidence and is not a guarantee of a court outcome.', 'acceptEvidence');
+      if (signature.length < 2) return invalid('Type your full legal name as your electronic signature.', 'signature');
+      if (signature.replace(/\s+/g, ' ').toLowerCase() !== fullName.replace(/\s+/g, ' ').toLowerCase()) {
+        return invalid('Your typed signature must match your full legal name exactly.', 'signature');
+      }
+
+      var payload = {
+        fullName: fullName,
+        email: email,
+        phone: phoneRaw,
+        organisation: organisation,
+        relationship: relationship,
+        infoTypes: infoTypes,
+        acceptAgreement: true,
+        acceptConfidentiality: true,
+        acceptBreachNotice: true,
+        acceptEvidence: true,
+        signature: signature,
+        agreementVersion: formField(form, 'agreementVersion'),
+        _honey: formField(form, '_honey')
+      };
+
+      setBusy(btn, true, 'Signing…');
+      api('/api/public/data-protection/accept', { method: 'POST', auth: false, body: payload })
+        .then(function (data) {
+          setBusy(btn, false);
+          if (alertEl) setAlert(alertEl, data.message || 'Your Data & Idea Protection Agreement has been signed and submitted.', 'success');
+          var dateDisplay = $('#dpDateDisplay', form);
+          if (dateDisplay) setText(dateDisplay, data.acceptedAt ? shortDateTime(data.acceptedAt) : shortDateTime(new Date()));
+          form.reset();
+          toast('Agreement signed. Reference: ' + (data.reference || ''), 'success');
+        })
+        .catch(function (err) {
+          setBusy(btn, false);
+          if (alertEl) setAlert(alertEl, errorMessage(err), 'error');
+          focusFormField(form, err && err.data && err.data.field);
+          toast(errorMessage(err), 'error');
+        });
+    });
+  }
+
+  function initLandingPage() {
+    applyTheme(currentTheme());
+    bindThemeButtons();
+    setText('#landingYear', String(new Date().getFullYear()));
+    initHeroSlideshow();
+  }
+
+  function initHeroSlideshow() {
+    var root = $('#landingHero');
+    if (!root) return;
+    var slides = $$('[data-hero-slide]', root);
+    if (slides.length < 2) return;
+    var dots = $$('[data-hero-dot]', root);
+    var prevBtn = $('[data-hero-prev]', root);
+    var nextBtn = $('[data-hero-next]', root);
+    var pauseBtn = $('#heroSlideshowToggle');
+    var statusEl = $('#heroSlideStatus');
+    var index = 0;
+    var paused = false;
+    var hoverPaused = false;
+    var timer = null;
+    var reduceMotion = false;
+    try {
+      reduceMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) { reduceMotion = false; }
+
+    function render() {
+      slides.forEach(function (slide, i) {
+        var active = i === index;
+        slide.classList.toggle('is-active', active);
+        if (active) slide.removeAttribute('aria-hidden');
+        else slide.setAttribute('aria-hidden', 'true');
+      });
+      dots.forEach(function (dot, i) {
+        var active = i === index;
+        dot.classList.toggle('is-active', active);
+        dot.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (statusEl) setText(statusEl, String(index + 1) + ' / ' + String(slides.length));
+    }
+
+    function stop() {
+      if (timer) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function start() {
+      stop();
+      if (paused || hoverPaused || reduceMotion) return;
+      timer = window.setInterval(function () {
+        if (document.hidden) return;
+        index = (index + 1) % slides.length;
+        render();
+      }, 5500);
+    }
+
+    function go(step) {
+      index = (index + step + slides.length) % slides.length;
+      render();
+      start();
+    }
+
+    function setPaused(value) {
+      paused = Boolean(value);
+      if (pauseBtn) {
+        pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+        setText(pauseBtn, paused ? 'Play slideshow' : 'Pause slideshow');
+      }
+      start();
+    }
+
+    if (prevBtn) prevBtn.addEventListener('click', function () { go(-1); });
+    if (nextBtn) nextBtn.addEventListener('click', function () { go(1); });
+    dots.forEach(function (dot) {
+      dot.addEventListener('click', function () {
+        var next = parseInt(dot.getAttribute('data-hero-dot'), 10);
+        if (!isNaN(next) && next >= 0 && next < slides.length) {
+          index = next;
+          render();
+          start();
+        }
+      });
+    });
+    if (pauseBtn) pauseBtn.addEventListener('click', function () { setPaused(!paused); });
+    root.addEventListener('mouseenter', function () { hoverPaused = true; stop(); });
+    root.addEventListener('mouseleave', function () { hoverPaused = false; start(); });
+    root.addEventListener('focusin', function () { hoverPaused = true; stop(); });
+    root.addEventListener('focusout', function () { hoverPaused = false; start(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) start(); });
+
+    render();
+    start();
+  }
+
+  function initCareersPage() {
+    applyTheme(currentTheme());
+    bindThemeButtons();
+    setText('#careersYear', String(new Date().getFullYear()));
+    initCareerSignup();
+  }
+
+  function initPartnershipPage() {
+    applyTheme(currentTheme());
+    bindThemeButtons();
+    setText('#partnershipYear', String(new Date().getFullYear()));
+    var form = $('#partnershipForm');
+    if (form) bindPartnershipForm(form);
+  }
+
+  function bindPartnershipForm(form) {
+    var alertEl = $('#partnershipAlert', form) || $('#partnershipAlert');
+    var btn = form.querySelector('button[type="submit"]');
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (alertEl) setAlert(alertEl, '');
+
+      function invalid(message, fieldName) {
+        if (alertEl) setAlert(alertEl, message, 'error');
+        focusFormField(form, fieldName);
+      }
+
+      var organisationName = formField(form, 'organisationName');
+      var organisationType = formField(form, 'organisationType');
+      var district = formField(form, 'district');
+      var website = formField(form, 'website');
+      var learnerCountRaw = formField(form, 'learnerCount');
+      var contactName = formField(form, 'contactName');
+      var roleTitle = formField(form, 'roleTitle');
+      var email = formField(form, 'email').toLowerCase();
+      var phoneRaw = formField(form, 'phone');
+      var partnershipTypes = formSelected(form, 'partnershipTypes');
+      var message = formField(form, 'message');
+
+      if (organisationName.length < 2) return invalid('Enter the name of your school, organisation or group.', 'organisationName');
+      if (!organisationType) return invalid('Select the type of organisation you represent.', 'organisationType');
+      if (district.length < 2) return invalid('Enter your district or city in Uganda.', 'district');
+      if (website && !/^https?:\/\/\S+$/i.test(website)) return invalid('Enter a valid website or social page link starting with http:// or https://, or leave it blank.', 'website');
+
+      var learnerCount = null;
+      if (learnerCountRaw !== '') {
+        var countNumber = Number(learnerCountRaw);
+        if (!isFinite(countNumber) || countNumber < 0 || countNumber > 1000000 || Math.floor(countNumber) !== countNumber) {
+          return invalid('Enter the number of learners as a whole number between 0 and 1,000,000, or leave it blank.', 'learnerCount');
+        }
+        learnerCount = countNumber;
+      }
+
+      if (contactName.length < 2) return invalid('Enter the name of the contact person.', 'contactName');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return invalid('Enter a valid email address.', 'email');
+      if (!normalizePhone(phoneRaw)) return invalid('Enter a valid Ugandan phone number, e.g. 0700 123 456.', 'phone');
+      if (!partnershipTypes.length) return invalid('Select at least one partnership option.', 'partnershipTypes');
+      if (message.length < 10) return invalid('Tell us briefly about the partnership you have in mind (at least 10 characters).', 'message');
+      if (!formChecked(form, 'consentContact')) return invalid('Confirm that Schoolar Hub UG may contact you about this partnership enquiry.', 'consentContact');
+      if (!formChecked(form, 'consentLegal')) return invalid('Agree to the Terms and Conditions, Privacy Policy and Data & Idea Protection Agreement.', 'consentLegal');
+
+      var payload = {
+        organisationName: organisationName,
+        organisationType: organisationType,
+        district: district,
+        website: website,
+        contactName: contactName,
+        roleTitle: roleTitle,
+        email: email,
+        phone: phoneRaw,
+        partnershipTypes: partnershipTypes,
+        message: message,
+        consentContact: true,
+        consentLegal: true,
+        agreementVersion: formField(form, 'agreementVersion'),
+        _honey: formField(form, '_honey')
+      };
+      if (learnerCount !== null) payload.learnerCount = learnerCount;
+
+      setBusy(btn, true, 'Submitting...');
+      api('/api/public/partnerships/application', { method: 'POST', auth: false, body: payload })
+        .then(function (data) {
+          setBusy(btn, false);
+          if (alertEl) setAlert(alertEl, data.message || 'Your partnership application has been submitted.', 'success');
+          form.reset();
+          toast('Partnership application submitted. Reference: ' + (data.reference || ''), 'success');
+        })
+        .catch(function (err) {
+          setBusy(btn, false);
+          if (alertEl) setAlert(alertEl, errorMessage(err), 'error');
+          focusFormField(form, err && err.data && err.data.field);
+          toast(errorMessage(err), 'error');
+        });
+    });
+  }
+
   function initLogin() {
+    applyTheme(currentTheme());
     bindThemeButtons();
     checkWebappLock();
     setText('#loginYear', String(new Date().getFullYear()));
@@ -1190,7 +1702,7 @@
           saveSession(data.token, data.user);
           setBusy(btn, false, null, 'Sign in');
           setAlert('#loginAlert', 'Welcome back, ' + (data.user.username || '') + '. Opening your portal…', 'success');
-          window.location.href = ROLE_HOME[String(data.user.role || '').toUpperCase()] || 'index.html';
+          window.location.href = ROLE_HOME[String(data.user.role || '').toUpperCase()] || 'login.html';
         }).catch(function (err) {
           setBusy(btn, false, null, 'Sign in');
           setAlert('#loginAlert', errorMessage(err), 'error');
@@ -3466,7 +3978,7 @@
     var state = {
       user: user, summary: null, schools: [], users: [], withdrawals: [], devSummary: null, devLogs: [],
       locked: false, lockState: null, schoolFilter: '', roleFilter: '', search: '',
-      withdrawStatusFilter: '', withdrawSearch: ''
+      withdrawStatusFilter: '', withdrawSearch: '', selectedUserIds: {}
     };
     var firstName = String(user.username || 'Administrator').split(' ')[0];
     setText('#adminGreeting', 'Welcome back, ' + firstName + '.');
@@ -3586,6 +4098,13 @@
             });
         });
       });
+      /* Refresh the school backup export selector while keeping the current choice if still valid. */
+      var exportSchoolSelect = $('#adminExportSchoolSelect');
+      if (exportSchoolSelect) {
+        var currentExport = exportSchoolSelect.value;
+        var exportStillThere = !currentExport || state.schools.some(function (s) { return s.code === currentExport; });
+        exportSchoolSelect.innerHTML = options(state.schools.map(function (s) { return { value: s.code, label: s.name + ' (' + s.code + ')' }; }), exportStillThere ? currentExport : '', true, 'Choose a school…');
+      }
       /* Refresh school selector while keeping the current filter if still valid */
       var schoolFilter = $('#adminSchoolFilter');
       if (schoolFilter) {
@@ -3608,36 +4127,73 @@
       });
     }
 
+    function selectedUserIdList() {
+      return Object.keys(state.selectedUserIds).filter(function (id) { return state.selectedUserIds[id]; });
+    }
+
+    function updateSelectionUi(rows) {
+      var ids = selectedUserIdList();
+      setText('#adminSelectedUsersCount', ids.length + ' selected');
+      var exportBtn = $('#adminExportSelectedBtn');
+      if (exportBtn) exportBtn.disabled = ids.length === 0;
+      var selectAll = $('#adminSelectAllUsers');
+      if (selectAll) {
+        var visible = rows || adminFilteredUsers();
+        var checkedVisible = visible.filter(function (u) { return state.selectedUserIds[String(u.id)]; }).length;
+        selectAll.disabled = visible.length === 0;
+        selectAll.checked = visible.length > 0 && checkedVisible === visible.length;
+        selectAll.indeterminate = checkedVisible > 0 && checkedVisible < visible.length;
+      }
+    }
+
     function renderUsers() {
       var body = $('#adminUsersBody');
       if (!body) return;
+      var existingIds = {};
+      state.users.forEach(function (u) { existingIds[String(u.id)] = true; });
+      Object.keys(state.selectedUserIds).forEach(function (id) {
+        if (!existingIds[id]) delete state.selectedUserIds[id];
+      });
       var rows = adminFilteredUsers();
       setText('#adminUsersCount', rows.length + ' of ' + state.users.length + ' accounts shown');
       if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="6"><div class="empty">No accounts match these filters.</div></td></tr>';
+        body.innerHTML = '<tr><td colspan="7"><div class="empty">No accounts match these filters.</div></td></tr>';
+        updateSelectionUi(rows);
         return;
       }
       body.innerHTML = rows.map(function (u) {
         var role = String(u.role || '').toUpperCase();
+        var id = String(u.id);
         var parent = u.parent_id !== null && u.parent_id !== undefined
           ? state.users.find(function (p) { return String(p.id) === String(u.parent_id); })
           : null;
         return '<tr>' +
+          '<td class="check-col"><input type="checkbox" class="js-admin-user-check" data-user-id="' + esc(id) + '"' + (state.selectedUserIds[id] ? ' checked' : '') + ' aria-label="Select ' + esc(u.username) + '"></td>' +
           '<td><div class="row"><span class="avatar sm ' + (ROLE_TONE[role] || '') + '" aria-hidden="true">' + esc(initials(u.username)) + '</span>' +
             '<div><div class="cell-main">' + esc(u.username) + '</div><div class="cell-sub">' + esc(u.email) + '</div></div></div></td>' +
           '<td><span class="badge ' + (role === 'STUDENT' ? 'primary' : role === 'PARENT' ? 'green' : role === 'TEACHER' ? 'blue' : 'gold') + '">' + esc(roleLabel(role)) + '</span></td>' +
           '<td><div class="small">' + esc(u.school_name || '—') + '</div><div class="cell-sub">' + esc(u.school_code || '') + '</div></td>' +
           '<td><div class="small">' + (role === 'STUDENT' ? esc(u.class_name || 'No class') + (parent ? ' · Parent: ' + esc(parent.username) : '') : esc(u.phone_number || '—')) + '</div></td>' +
           '<td>' + (u.approved === false ? '<span class="badge gold">Pending</span>' : '<span class="badge green">Active</span>') + '</td>' +
-          '<td><div class="btn-row"><button type="button" class="btn outline sm js-admin-reset-pw" data-user-id="' + esc(u.id) + '">Reset password</button></div></td>' +
+          '<td><div class="btn-row"><button type="button" class="btn outline sm js-admin-reset-pw" data-user-id="' + esc(id) + '">Reset password</button></div></td>' +
         '</tr>';
       }).join('');
+      $$('.js-admin-user-check', body).forEach(function (box) {
+        box.addEventListener('change', function () {
+          var id = String(box.getAttribute('data-user-id') || '');
+          if (!id) return;
+          if (box.checked) state.selectedUserIds[id] = true;
+          else delete state.selectedUserIds[id];
+          updateSelectionUi(rows);
+        });
+      });
       $$('.js-admin-reset-pw', body).forEach(function (btn) {
         btn.addEventListener('click', function () {
           var target = state.users.find(function (u) { return String(u.id) === String(btn.getAttribute('data-user-id')); });
           if (target) openResetPasswordModal(target, refreshAll);
         });
       });
+      updateSelectionUi(rows);
     }
 
     function renderWithdrawals() {
@@ -3814,6 +4370,296 @@
         setBusy(withdrawRefreshBtn, true, 'Refreshing...');
         refreshAll().then(function () {
           setBusy(withdrawRefreshBtn, false, null, 'Refresh requests');
+        });
+      });
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Super-admin import / export data tools                             */
+    /* ------------------------------------------------------------------ */
+
+    function safeSegment(value) {
+      return String(value || 'school').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'school';
+    }
+
+    function resultStat(label, value) {
+      return '<div class="result-stat"><span class="result-stat-value">' +
+        esc(value === undefined || value === null ? '—' : String(value)) +
+        '</span><span class="result-stat-label">' + esc(label) + '</span></div>';
+    }
+
+    function credentialsHtml(credentials) {
+      if (!credentials || !credentials.length) return '';
+      return '<h4 class="mt-3">Temporary credentials (shown once)</h4>' +
+        '<p class="tiny muted">Share these securely with the account owners. Download and save the credentials file now; the passwords cannot be viewed again.</p>' +
+        '<div class="table-wrap mt-2"><table class="table">' +
+        '<caption class="sr-only">Temporary credentials</caption>' +
+        '<thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">School</th><th scope="col">Temporary password</th></tr></thead><tbody>' +
+        credentials.map(function (c) {
+          return '<tr>' +
+            '<td><div class="cell-main">' + esc(c.username) + '</div><div class="cell-sub">' + esc(c.email) + '</div></td>' +
+            '<td>' + esc(roleLabel(c.role)) + '</td>' +
+            '<td>' + esc(c.school_code || '—') + '</td>' +
+            '<td><code>' + esc(c.temporaryPassword) + '</code></td>' +
+          '</tr>';
+        }).join('') +
+        '</tbody></table></div>' +
+        '<div class="row mt-2"><button type="button" class="btn outline sm" data-role="download-credentials">Download credentials (.csv)</button></div>';
+    }
+
+    function bindCredentialsButton(container, credentials, filenamePrefix) {
+      if (!container || !credentials || !credentials.length) return;
+      var btn = container.querySelector('[data-role="download-credentials"]');
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        var rows = [['username', 'email', 'role', 'school_code', 'temporary_password']];
+        credentials.forEach(function (c) {
+          rows.push([c.username, c.email, c.role, c.school_code || '', c.temporaryPassword || '']);
+        });
+        triggerDownload(new Blob([csvRowsToText(rows)], { type: 'text/csv;charset=utf-8' }), filenamePrefix + '-' + fileStamp() + '.csv');
+        toast('Credentials CSV downloaded.', 'success');
+      });
+    }
+
+    function renderCsvImportResult(data) {
+      var resultEl = $('#adminCsvImportResult');
+      if (!resultEl) return;
+      var created = Array.isArray(data.created) ? data.created : [];
+      var skipped = Array.isArray(data.skipped) ? data.skipped : [];
+      var warnings = Array.isArray(data.warnings) ? data.warnings : [];
+      var summary = data.summary || {};
+      var credentials = created.filter(function (c) { return Boolean(c.temporaryPassword); });
+      var html = '<h4>Import summary</h4>' +
+        '<p class="small">' + esc(data.message || '') + '</p>' +
+        '<div class="result-grid">' +
+          resultStat('Rows in file', summary.totalRows) +
+          resultStat('Accounts created', summary.created) +
+          resultStat('Rows skipped', summary.skipped) +
+          resultStat('Temporary passwords', summary.temporaryPasswords || credentials.length) +
+          resultStat('Parent links', summary.linkedParents || 0) +
+        '</div>';
+      html += credentialsHtml(credentials);
+      if (skipped.length) {
+        html += '<h4 class="mt-3">Skipped rows</h4>' +
+          '<div class="table-wrap mt-2"><table class="table">' +
+          '<caption class="sr-only">Skipped CSV rows</caption>' +
+          '<thead><tr><th scope="col">Row</th><th scope="col">Email / name</th><th scope="col">Reason</th></tr></thead><tbody>' +
+          skipped.map(function (s) {
+            return '<tr><td class="num">' + esc(s.row) + '</td>' +
+              '<td><div class="cell-main">' + esc(s.email || '—') + '</div><div class="cell-sub">' + esc(s.username || '') + '</div></td>' +
+              '<td>' + esc(s.message || 'Skipped') + '</td></tr>';
+          }).join('') +
+          '</tbody></table></div>';
+      }
+      if (warnings.length) {
+        html += '<h4 class="mt-3">Warnings</h4><ul class="import-warnings">' +
+          warnings.map(function (w) {
+            return '<li>Row ' + esc(w.row) + ' (' + esc(w.email || '') + '): ' + esc(w.message || 'Warning') + '</li>';
+          }).join('') + '</ul>';
+      }
+      resultEl.innerHTML = html;
+      resultEl.hidden = false;
+      bindCredentialsButton(resultEl, credentials, 'schoolarhub-imported-credentials');
+    }
+
+    function renderSchoolImportResult(data) {
+      var resultEl = $('#adminSchoolImportResult');
+      if (!resultEl) return;
+      var school = data.school || {};
+      var summary = data.summary || {};
+      var credentials = Array.isArray(data.credentials) ? data.credentials : [];
+      var html = '<h4>New school created</h4>' +
+        '<p class="small">' + esc(data.message || '') + '</p>' +
+        '<div class="result-grid">' +
+          resultStat('School code', school.code || '—') +
+          resultStat('Users', summary.users || 0) +
+          resultStat('Linked parents', summary.linkedParents || 0) +
+          resultStat('Subjects', summary.subjects || 0) +
+          resultStat('Quizzes', summary.quizzes || 0) +
+          resultStat('Questions', summary.questions || 0) +
+          resultStat('Attempts', summary.attempts || 0) +
+          resultStat('Transactions', summary.transactions || 0) +
+          resultStat('Withdrawal requests', summary.withdrawal_requests || 0) +
+        '</div>' +
+        credentialsHtml(credentials);
+      resultEl.innerHTML = html;
+      resultEl.hidden = false;
+      bindCredentialsButton(resultEl, credentials, 'schoolarhub-school-' + safeSegment(school.code) + '-credentials');
+    }
+
+    function formatFileSize(bytes) {
+      var n = Number(bytes || 0);
+      if (n < 1024) return n + ' bytes';
+      if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + ' KB';
+      return (Math.round((n / (1024 * 1024)) * 10) / 10) + ' MB';
+    }
+
+    var selectAllUsers = $('#adminSelectAllUsers');
+    if (selectAllUsers) {
+      selectAllUsers.addEventListener('change', function () {
+        var rows = adminFilteredUsers();
+        rows.forEach(function (u) {
+          var id = String(u.id);
+          if (selectAllUsers.checked) state.selectedUserIds[id] = true;
+          else delete state.selectedUserIds[id];
+        });
+        renderUsers();
+      });
+    }
+
+    var exportSelectedBtn = $('#adminExportSelectedBtn');
+    if (exportSelectedBtn) {
+      exportSelectedBtn.addEventListener('click', function () {
+        var ids = selectedUserIdList();
+        if (!ids.length) {
+          toast('Select at least one user to export.', 'error');
+          return;
+        }
+        setBusy(exportSelectedBtn, true, 'Exporting…');
+        downloadApi('/api/admin/data/users/export?ids=' + encodeURIComponent(ids.join(',')), 'schoolarhub-selected-users.csv')
+          .then(function (filename) {
+            setBusy(exportSelectedBtn, false, null, 'Export selected (.csv)');
+            toast('Exported ' + ids.length + ' user(s) to ' + filename + '.', 'success');
+          })
+          .catch(function (err) {
+            setBusy(exportSelectedBtn, false, null, 'Export selected (.csv)');
+            toast(errorMessage(err), 'error');
+          });
+      });
+    }
+
+    var csvTemplateBtn = $('#adminCsvTemplateBtn');
+    if (csvTemplateBtn) {
+      csvTemplateBtn.addEventListener('click', function () {
+        var code = (state.schools[0] && state.schools[0].code) || 'SCH-001';
+        var rows = [
+          ['username', 'email', 'role', 'school_code', 'phone_number', 'class_name', 'parent_email', 'password', 'approved'],
+          ['Aisha Nakato', 'aisha.nakato@example.com', 'STUDENT', code, '0700123456', 'Senior 2', 'grace.auma@example.com', '', 'true'],
+          ['James Okello', 'james.okello@example.com', 'TEACHER', code, '0770123456', '', '', '', 'true'],
+          ['Grace Auma', 'grace.auma@example.com', 'PARENT', code, '0750123456', '', '', '', 'true']
+        ];
+        triggerDownload(new Blob([csvRowsToText(rows)], { type: 'text/csv;charset=utf-8' }), 'schoolarhub-users-template.csv');
+        toast('CSV template downloaded. Replace the sample rows with your own data.', 'success');
+      });
+    }
+
+    var csvForm = $('#adminCsvImportForm');
+    if (csvForm) {
+      var csvFileInput = $('#adminCsvFile');
+      if (csvFileInput) {
+        csvFileInput.addEventListener('change', function () {
+          var file = csvFileInput.files && csvFileInput.files[0];
+          setText('#adminCsvFileName', file ? file.name + ' (' + formatFileSize(file.size) + ')' : 'No file selected.');
+        });
+      }
+      csvForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        setAlert('#adminCsvImportAlert', '');
+        var resultEl = $('#adminCsvImportResult');
+        if (resultEl) { resultEl.hidden = true; resultEl.innerHTML = ''; }
+        var file = csvFileInput && csvFileInput.files && csvFileInput.files[0];
+        if (!file) {
+          setAlert('#adminCsvImportAlert', 'Choose a CSV file first.', 'error');
+          if (csvFileInput) csvFileInput.focus();
+          return;
+        }
+        if (!/\.csv$/i.test(file.name || '')) {
+          setAlert('#adminCsvImportAlert', 'Choose a .csv file.', 'error');
+          return;
+        }
+        if (file.size > 350 * 1024) {
+          setAlert('#adminCsvImportAlert', 'CSV file is too large. Keep it under 350 KB.', 'error');
+          return;
+        }
+        var btn = $('#adminCsvImportBtn');
+        setBusy(btn, true, 'Importing…');
+        readTextFile(file).then(function (text) {
+          return api('/api/admin/data/users/import', { method: 'POST', body: { csv: text } });
+        }).then(function (data) {
+          setBusy(btn, false, null, 'Import users');
+          renderCsvImportResult(data);
+          var skippedCount = (data.skipped || []).length;
+          setAlert('#adminCsvImportAlert', data.message || 'CSV import processed.', skippedCount ? 'warning' : 'success');
+          toast(data.message || 'CSV import processed.', skippedCount ? 'info' : 'success');
+          csvForm.reset();
+          setText('#adminCsvFileName', 'No file selected.');
+          refreshAll();
+        }).catch(function (err) {
+          setBusy(btn, false, null, 'Import users');
+          setAlert('#adminCsvImportAlert', errorMessage(err), 'error');
+        });
+      });
+    }
+
+    var exportSchoolBtn = $('#adminExportSchoolBtn');
+    if (exportSchoolBtn) {
+      exportSchoolBtn.addEventListener('click', function () {
+        var sel = $('#adminExportSchoolSelect');
+        var code = sel ? String(sel.value || '') : '';
+        if (!code) {
+          toast('Choose a school to export.', 'error');
+          if (sel) sel.focus();
+          return;
+        }
+        setBusy(exportSchoolBtn, true, 'Exporting…');
+        downloadApi('/api/admin/data/schools/' + encodeURIComponent(code) + '/export', 'schoolarhub-' + code + '-backup.json')
+          .then(function (filename) {
+            setBusy(exportSchoolBtn, false, null, 'Export school data');
+            toast('School backup downloaded: ' + filename, 'success');
+          })
+          .catch(function (err) {
+            setBusy(exportSchoolBtn, false, null, 'Export school data');
+            toast(errorMessage(err), 'error');
+          });
+      });
+    }
+
+    var schoolImportForm = $('#adminSchoolImportForm');
+    if (schoolImportForm) {
+      var schoolFileInput = $('#adminSchoolImportFile');
+      if (schoolFileInput) {
+        schoolFileInput.addEventListener('change', function () {
+          var file = schoolFileInput.files && schoolFileInput.files[0];
+          setText('#adminSchoolImportFileName', file ? file.name + ' (' + formatFileSize(file.size) + ')' : 'No file selected.');
+        });
+      }
+      schoolImportForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        setAlert('#adminSchoolImportAlert', '');
+        var resultEl = $('#adminSchoolImportResult');
+        if (resultEl) { resultEl.hidden = true; resultEl.innerHTML = ''; }
+        var file = schoolFileInput && schoolFileInput.files && schoolFileInput.files[0];
+        if (!file) {
+          setAlert('#adminSchoolImportAlert', 'Choose a school backup (.json) file first.', 'error');
+          if (schoolFileInput) schoolFileInput.focus();
+          return;
+        }
+        if (!/\.json$/i.test(file.name || '')) {
+          setAlert('#adminSchoolImportAlert', 'Choose a .json school backup file.', 'error');
+          return;
+        }
+        if (file.size > 3.5 * 1024 * 1024) {
+          setAlert('#adminSchoolImportAlert', 'Backup file is too large. Keep it under 3.5 MB.', 'error');
+          return;
+        }
+        var btn = $('#adminSchoolImportBtn');
+        setBusy(btn, true, 'Importing…');
+        readTextFile(file).then(function (text) {
+          var parsed;
+          try { parsed = JSON.parse(text); }
+          catch (e) { throw new Error('That file is not valid JSON. Choose a Schoolar Hub school backup file.'); }
+          return api('/api/admin/data/schools/import', { method: 'POST', body: { data: parsed } });
+        }).then(function (data) {
+          setBusy(btn, false, null, 'Import as new school');
+          renderSchoolImportResult(data);
+          setAlert('#adminSchoolImportAlert', data.message || 'School backup imported.', 'success');
+          toast(data.message || 'School backup imported.', 'success');
+          schoolImportForm.reset();
+          setText('#adminSchoolImportFileName', 'No file selected.');
+          refreshAll();
+        }).catch(function (err) {
+          setBusy(btn, false, null, 'Import as new school');
+          setAlert('#adminSchoolImportAlert', errorMessage(err), 'error');
         });
       });
     }
@@ -4067,6 +4913,10 @@
     bindModalChrome();
     var page = (document.body && document.body.getAttribute('data-page')) || '';
     if (page === 'login') initLogin();
+    else if (page === 'landing') initLandingPage();
+    else if (page === 'careers') initCareersPage();
+    else if (page === 'partnership') initPartnershipPage();
+    else if (page === 'legal') initLegalPages();
     else if (page === 'student') initStudent();
     else if (page === 'parent') initParent();
     else if (page === 'teacher') initTeacher();
