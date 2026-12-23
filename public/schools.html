@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Schoolar Hub UG registered schools directory — search approved Ugandan schools by name or school code, copy a code for sign-in and learn how to register your school.">
+  <meta name="theme-color" content="#14231b">
+  <link rel="canonical" href="https://schools.schoolarhubug.com/">
+  <meta property="og:title" content="Registered Schools — Schoolar Hub UG">
+  <meta property="og:description" content="Search approved schools on Schoolar Hub UG by school name or school code.">
+  <title>Registered Schools — Schoolar Hub UG</title>
+  <link rel="icon" type="image/png" href="/logo.png">
+  <link rel="apple-touch-icon" href="/logo.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="schools">
+  <a class="skip-link" href="#schoolDirectory">Skip to the school directory</a>
+
+  <div class="legal-shell">
+    <header class="legal-topbar">
+      <div class="legal-topbar-inner">
+        <a class="brand legal-brand" href="https://schoolarhubug.com/index.html">
+          <span class="brand-mark brand-mark-logo legal-brand-mark" aria-hidden="true"><img src="/logo.png" alt=""></span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub UG</span>
+            <span class="brand-sub">Learn · Stake · Save</span>
+          </span>
+        </a>
+        <nav class="legal-nav" aria-label="Public page links">
+          <a href="https://schoolarhubug.com/index.html">Home</a>
+          <a class="is-active" href="https://schools.schoolarhubug.com/" aria-current="page">Registered schools</a>
+          <a href="https://schoolarhubug.com/partnership.html">Partnership</a>
+          <a href="https://schoolarhubug.com/careers.html">Careers</a>
+          <a href="https://schoolarhubug.com/support.html">Support</a>
+          <a href="https://schoolarhubug.com/login.html">Sign in</a>
+          <button type="button" class="theme-btn legal-theme-btn js-theme-toggle" aria-label="Switch colour theme">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-label js-theme-label">Theme: Day</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <section class="legal-hero">
+      <div class="legal-hero-inner">
+        <p class="eyebrow">Registered schools</p>
+        <h1>Find approved schools on Schoolar Hub UG</h1>
+        <p class="legal-lead">Every school in this directory has registered on Schoolar Hub UG and been approved by the platform administrator. Search by school name or school code, copy the code you need for sign-in, and confirm that your school is on the platform.</p>
+        <div class="legal-meta">
+          <span class="legal-chip">Approved schools only</span>
+          <span class="legal-chip">School codes for sign-in</span>
+          <span class="legal-chip">Ugandan schools</span>
+        </div>
+        <div class="legal-hero-actions">
+          <a class="legal-hero-link" href="#school-directory">Search the directory</a>
+          <a class="legal-hero-link" href="https://schoolarhubug.com/login.html">Sign in to your portal</a>
+          <a class="legal-hero-link" href="https://schoolarhubug.com/index.html">Back to home</a>
+        </div>
+      </div>
+    </section>
+
+    <main class="legal-main" id="schoolDirectory">
+      <div class="legal-layout">
+        <aside class="legal-toc" aria-label="On this page">
+          <p class="legal-toc-title">On this page</p>
+          <nav aria-label="Registered schools sections">
+            <a href="#before-you-search">Before you search</a>
+            <a href="#school-directory">School directory</a>
+            <a href="#find-code">Use a school code</a>
+            <a href="#register-school">Register your school</a>
+            <a href="#join-partnership">Join the network</a>
+            <a href="#contact-schools">Contact us</a>
+          </nav>
+        </aside>
+
+        <article class="legal-doc">
+          <div class="legal-callout info" id="before-you-search">
+            <strong>Before you search</strong>
+            <p>This directory lists approved schools only. A school that has registered but is still awaiting approval is not shown until a super administrator approves it. Never share your password, SMS verification code or mobile-money PIN with anyone — Schoolar Hub UG staff will never ask for them.</p>
+          </div>
+
+          <h2 id="school-directory">Search approved schools</h2>
+          <p>Use the search box to filter by school name or school code. Each entry shows the official school code, the date the school was registered and a quick way to sign in with that code.</p>
+          <div class="school-spotlight">
+            <h3>School spotlight</h3>
+            <p>These approved schools are actively partnering with Schoolar Hub UG:</p>
+            <ul>
+              <li><strong>Janan Schools</strong> — Kampala-based, offering O-Level and A-Level programs</li>
+              <li><strong>Elite Schools</strong> — Wakiso district, known for ICT integration</li>
+              <li><strong>Seeta High Schools</strong> — Mukono district, strong academic performance</li>
+              <li><strong>Kaboja International</strong> — Jinja district, international curriculum</li>
+            </ul>
+            <p>These schools have adopted Schoolar Hub UG for academic staking and micro-savings. <a href="#join-partnership">Apply for a partnership</a> to connect with these schools and gain access to teacher analytics and student quiz performance.</p>
+          </div>
+          <form class="schools-search" id="schoolSearchForm" role="search" novalidate>
+            <div class="schools-search-field">
+              <label for="schoolSearch">Search by school name or code</label>
+              <input class="input schools-search-input" id="schoolSearch" name="q" type="search" maxlength="160" autocomplete="off" placeholder="e.g. Nakato Secondary or SCH-001">
+            </div>
+            <button type="button" class="btn schools-search-clear" id="schoolSearchClear">Clear search</button>
+          </form>
+          <p class="schools-status" id="schoolDirectoryStatus" role="status" aria-live="polite">Loading registered schools…</p>
+          <div class="school-directory-grid" id="schoolDirectoryList" aria-label="Approved registered schools">
+            <p class="school-directory-loading">Loading registered schools…</p>
+          </div>
+
+          <h2 id="find-code">Use a school code to sign in</h2>
+          <p>Students, parents and teachers may need a school code when signing in. Copy the code shown on the school entry and enter it on the <a href="https://schoolarhubug.com/login.html">sign-in page</a>.</p>
+          <ul>
+            <li><strong>Students, parents and teachers:</strong> select your role and paste or type the exact school code, for example <code>SCH-001</code>.</li>
+            <li><strong>School administrators, finance administrators and super administrators:</strong> your account is tied to your school or the platform, so you normally do not need to enter a school code.</li>
+            <li><strong>New accounts:</strong> students, parents and teachers must be approved by their school administrator before signing in, and a new school owner must be approved by the super administrator.</li>
+            <li><strong>Code not accepted:</strong> check for extra spaces and make sure your school is the one linked to your account. See <a href="https://schoolarhubug.com/support.html">Support &amp; error help</a> if sign-in still fails.</li>
+          </ul>
+
+          <h2 id="register-school">Register your school</h2>
+          <div class="legal-callout warning">
+            <strong>Is your school missing from the directory?</strong>
+            <p>Only approved schools are listed. If your school has registered and is awaiting approval, wait for the super administrator to approve it before asking again. Do not create duplicate school accounts.</p>
+          </div>
+          <p>To register a school on Schoolar Hub UG, email <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a> with the school name, the owner’s full name, the owner’s email address and a Ugandan phone number. Once the school is approved, the owner can sign in to the school administrator portal and the school appears in this directory.</p>
+          <ul>
+            <li><strong>School owner:</strong> manages the school roster, approves student, parent and teacher accounts, links parents and resets passwords for the school.</li>
+            <li><strong>Finance administrator:</strong> handles school-scoped deposits, withdrawal reviews and manual payout records.</li>
+            <li><strong>Families:</strong> parents top up through NardoPay and pay the fixed <strong>UGX 5,000 per term</strong> parent subscription while the platform is locked; a transparent <strong>8% developer fee</strong> applies to deposits, withdrawals and quiz profit.</li>
+          </ul>
+
+          <h2 id="join-partnership">Join the network</h2>
+          <p>We work with schools, school groups, education organisations and community partners to bring academic staking and micro-savings to more Ugandan learners.</p>
+          <p>Partner schools gain access to:</p>
+          <ul>
+            <li>Teacher analytics: see how teachers are teaching and student quiz performance in real-time</li>
+            <li>Student quiz results: view attempt counts, scores, and tier boundaries</li>
+            <li>Wallet insights: monitor savings and play balances linked to your school</li>
+            <li>NardoPay deposit tracking: view deposit history and fee breakdowns</li>
+          </ul>
+          <ul>
+            <li><a href="https://schoolarhubug.com/partnership.html">Apply for a school, network, funding or community partnership</a>.</li>
+            <li><a href="https://schoolarhubug.com/careers.html">See open Marketing Officer and Finance Administrator roles</a> — no applicant fees, ever.</li>
+            <li><a href="https://schoolarhubug.com/support.html">Visit Support &amp; error help</a> for common sign-in, payment and portal fixes.</li>
+          </ul>
+
+          <h2 id="contact-schools">Contact us</h2>
+          <div class="legal-callout info">
+            <strong>Email: <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a></strong>
+            <p>Include your school name or school code and the exact message you see. Do not send passwords, SMS verification codes, mobile-money PINs or student records.</p>
+          </div>
+          <p>This directory is provided to help learners, families and schools find approved school codes. It does not replace the <a href="https://schoolarhubug.com/terms.html">Terms and Conditions</a>, <a href="https://schoolarhubug.com/privacy.html">Privacy Policy</a> or <a href="https://schoolarhubug.com/data-protection.html">Data &amp; Idea Protection Agreement</a>, and it is not legal advice.</p>
+        </article>
+      </div>
+    </main>
+
+    <footer class="legal-footer">
+      <span>&copy; <span id="schoolsYear">2026</span> Schoolar Hub UG</span>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/index.html">Home</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schools.schoolarhubug.com/">Registered schools</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/partnership.html">Partnership</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/careers.html">Careers</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/support.html">Support</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/login.html">Sign in</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/terms.html">Terms &amp; Conditions</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/privacy.html">Privacy Policy</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/data-protection.html">Data &amp; Idea Protection</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a>
+    </footer>
+  </div>
+
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

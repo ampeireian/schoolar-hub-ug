@@ -1230,6 +1230,142 @@
     setText('#supportYear', String(new Date().getFullYear()));
   }
 
+  function initSchoolsPage() {
+    applyTheme(currentTheme());
+    bindThemeButtons();
+    setText('#schoolsYear', String(new Date().getFullYear()));
+
+    var form = $('#schoolSearchForm');
+    var input = $('#schoolSearch');
+    var clearBtn = $('#schoolSearchClear');
+    var statusEl = $('#schoolDirectoryStatus');
+    var listEl = $('#schoolDirectoryList');
+    var allSchools = [];
+    var loaded = false;
+    var failed = false;
+
+    function setDirectoryStatus(message, isError) {
+      if (!statusEl) return;
+      statusEl.textContent = message || '';
+      statusEl.classList.toggle('is-error', Boolean(isError));
+    }
+
+    function copyText(text, btn) {
+      function done() {
+        if (btn) {
+          var original = btn.getAttribute('data-copy-label') || 'Copy code';
+          btn.textContent = 'Copied';
+          window.setTimeout(function () { btn.textContent = original; }, 1600);
+        }
+        toast('School code copied: ' + text, 'success');
+      }
+      function fallback() {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', 'readonly');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        var copied = false;
+        try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+        if (area.parentNode) area.parentNode.removeChild(area);
+        if (copied) done();
+        else toast('Could not copy automatically. Select the code and copy it manually.', 'error');
+      }
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(done).catch(fallback);
+      } else {
+        fallback();
+      }
+    }
+
+    function renderDirectory() {
+      if (!listEl || failed) return;
+      var query = input ? String(input.value || '').trim().toLowerCase() : '';
+      var filtered = allSchools.filter(function (school) {
+        if (!query) return true;
+        return String(school.name || '').toLowerCase().indexOf(query) !== -1 ||
+          String(school.code || '').toLowerCase().indexOf(query) !== -1;
+      });
+      if (!allSchools.length) {
+        listEl.innerHTML = '<div class="school-empty"><strong>No approved schools are listed yet.</strong><p>When a school registers and is approved by the platform administrator, it will appear here with its school code. If your school has already registered, wait for approval or email <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a>.</p></div>';
+        setDirectoryStatus('No approved schools are listed yet.');
+        return;
+      }
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="school-empty"><strong>No approved school matches that search.</strong><p>Check the spelling of the school name or code. Only approved schools are listed. Clear the search to see all ' + allSchools.length + ' approved school' + (allSchools.length === 1 ? '' : 's') + '.</p></div>';
+        setDirectoryStatus('No approved school matches "' + String(input ? input.value : '').trim() + '".');
+        return;
+      }
+      var html = '';
+      filtered.forEach(function (school) {
+        var code = String(school.code || '').toUpperCase();
+        var name = String(school.name || 'Unnamed school');
+        html += '<article class="school-card" data-school-code="' + esc(code) + '">' +
+          '<div class="school-card-head"><span class="badge green">Approved school</span></div>' +
+          '<h3 class="school-card-name">' + esc(name) + '</h3>' +
+          '<p class="school-card-meta">School code: <code class="school-code">' + esc(code) + '</code></p>' +
+          '<p class="school-card-meta">Registered ' + esc(shortDate(school.created_at)) + '</p>' +
+          '<div class="school-card-actions">' +
+            '<button type="button" class="btn school-copy-btn" data-copy-code="' + esc(code) + '" data-copy-label="Copy code">Copy code</button>' +
+            '<a class="landing-text-link" href="https://schoolarhubug.com/login.html?school=' + encodeURIComponent(code) + '">Sign in with this code</a>' +
+          '</div>' +
+        '</article>';
+      });
+      listEl.innerHTML = html;
+      if (query) setDirectoryStatus('Showing ' + filtered.length + ' of ' + allSchools.length + ' approved school' + (allSchools.length === 1 ? '' : 's') + '.');
+      else setDirectoryStatus('Showing ' + filtered.length + ' approved school' + (filtered.length === 1 ? '' : 's') + '.');
+    }
+
+    function loadDirectory() {
+      if (!listEl) return;
+      api('/api/public/schools', { auth: false }).then(function (data) {
+        loaded = true;
+        failed = false;
+        allSchools = Array.isArray(data) ? data : [];
+        renderDirectory();
+      }).catch(function (err) {
+        loaded = true;
+        failed = true;
+        allSchools = [];
+        listEl.innerHTML = '<div class="school-empty school-error"><strong>We could not load the school directory right now.</strong><p>' + esc(errorMessage(err)) + ' Refresh the page and try again, or email <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a>.</p></div>';
+        setDirectoryStatus('The school directory could not be loaded.', true);
+      });
+    }
+
+    if (input) {
+      input.addEventListener('input', function () { if (loaded) renderDirectory(); });
+    }
+    if (form) {
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (loaded) renderDirectory();
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        if (input) {
+          input.value = '';
+          if (loaded) renderDirectory();
+          input.focus();
+        }
+      });
+    }
+    if (listEl) {
+      listEl.addEventListener('click', function (event) {
+        var target = event.target;
+        while (target && target !== listEl && (typeof target.getAttribute !== 'function' || !target.getAttribute('data-copy-code'))) {
+          target = target.parentNode;
+        }
+        if (target && target !== listEl && typeof target.getAttribute === 'function') {
+          copyText(target.getAttribute('data-copy-code') || '', target);
+        }
+      });
+    }
+    loadDirectory();
+  }
+
   function initLegalPages() {
     applyTheme(currentTheme());
     bindThemeButtons();
@@ -1683,6 +1819,18 @@
       btn.addEventListener('click', function () { setRole(btn.getAttribute('data-role')); });
     });
     setRole(selectedRole);
+
+    var schoolCodeInput = $('#loginSchoolCode');
+    if (schoolCodeInput) {
+      var schoolMatch = /[?&]school=([^&#]+)/.exec(window.location.search || '');
+      if (schoolMatch) {
+        var requestedCode = '';
+        try { requestedCode = decodeURIComponent(schoolMatch[1].replace(/\+/g, ' ')); }
+        catch (e) { requestedCode = schoolMatch[1]; }
+        requestedCode = String(requestedCode || '').trim().toUpperCase();
+        if (/^SCH-\d{3,}$/.test(requestedCode)) schoolCodeInput.value = requestedCode;
+      }
+    }
 
     var form = $('#loginForm');
     if (form) {
@@ -4925,6 +5073,7 @@
     else if (page === 'landing') initLandingPage();
     else if (page === 'careers') initCareersPage();
     else if (page === 'partnership') initPartnershipPage();
+    else if (page === 'schools') initSchoolsPage();
     else if (page === 'support') initSupportPage();
     else if (page === 'legal') initLegalPages();
     else if (page === 'student') initStudent();

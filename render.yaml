@@ -14,6 +14,12 @@ services:
         value: Schoolar Hub UG
       - key: SUPPORT_EMAIL
         value: schoolarhubug@gmail.com
+      - key: APP_BASE_URL
+        value: https://schoolarhubug.com
+      - key: SCHOOLS_HOST
+        value: schools.schoolarhubug.com
+      - key: PARTNERSHIP_HOST
+        value: partnership.schoolarhubug.com
       - key: TOKEN_SECRET
         sync: false
       - key: TOKEN_TTL_SECONDS

@@ -29,6 +29,7 @@ const walletRoutes = require('./routes/wallets');
 const publicFormsRoutes = require('./routes/publicForms');
 
 const app = express();
+const publicDir = path.join(__dirname, 'public');
 app.disable('x-powered-by');
 
 function nardoPayConfigured() {
@@ -168,10 +169,62 @@ app.use('/api/wallet', subscriptionGate, walletRoutes);
 app.use('/api/public', publicFormsRoutes);
 
 /* ------------------------------------------------------------------ */
+/* Host-based public subdomains                                        */
+/* ------------------------------------------------------------------ */
+
+function normalizeHostHeader(req) {
+  return String(req.headers.host || '').trim().toLowerCase().replace(/:\d+$/, '');
+}
+
+function isSubdomainPassThroughPath(pathname) {
+  if (pathname === '/api' || pathname.indexOf('/api/') === 0) return true;
+  if (pathname === '/favicon.ico' || pathname.indexOf('/images/') === 0) return true;
+  const lastSegment = pathname.slice(pathname.lastIndexOf('/') + 1);
+  return lastSegment.indexOf('.') !== -1 && !/\.html?$/i.test(lastSegment);
+}
+
+const SUBDOMAIN_ROUTES = {};
+SUBDOMAIN_ROUTES[env.SCHOOLS_HOST] = {
+  file: 'schools.html',
+  paths: ['/', '/index.html', '/schools.html', '/schools']
+};
+SUBDOMAIN_ROUTES[env.PARTNERSHIP_HOST] = {
+  file: 'partnership.html',
+  paths: ['/', '/index.html', '/partnership.html', '/partnership']
+};
+
+SUBDOMAIN_ROUTES[env.PAYMENTS_HOST] = {
+  file: 'payments.html',
+  paths: ['/', '/index.html', '/payments.html', '/payments']
+};
+
+function subdomainPageMiddleware(req, res, next) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const route = SUBDOMAIN_ROUTES[normalizeHostHeader(req)];
+  if (!route) return next();
+
+  const pathname = req.path || '/';
+  if (isSubdomainPassThroughPath(pathname)) return next();
+
+  const normalizedPath = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  if (route.paths.indexOf(normalizedPath) !== -1) {
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.sendFile(path.join(publicDir, route.file));
+  }
+
+  /* Keep login, portals, legal pages and other pages on the canonical apex
+   * origin so auth tokens and theme preferences stay on one origin. */
+  const queryIndex = req.originalUrl.indexOf('?');
+  const search = queryIndex !== -1 ? req.originalUrl.slice(queryIndex) : '';
+  return res.redirect(302, env.APP_BASE_URL + pathname + search);
+}
+
+app.use(subdomainPageMiddleware);
+
+/* ------------------------------------------------------------------ */
 /* Static SPA                                                          */
 /* ------------------------------------------------------------------ */
 
-const publicDir = path.join(__dirname, 'public');
 app.use(express.static(publicDir, {
   extensions: ['html'],
   maxAge: env.NODE_ENV === 'production' ? '1h' : 0,

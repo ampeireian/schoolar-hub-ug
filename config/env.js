@@ -52,6 +52,14 @@ const env = {
   APP_NAME: clean(process.env.APP_NAME) || 'Schoolar Hub UG',
   SUPPORT_EMAIL: clean(process.env.SUPPORT_EMAIL) || 'schoolarhubug@gmail.com',
 
+  /* Public site origin and host-based subdomain routing.
+   * Subdomain pages are served at the subdomain root; links back to login,
+   * dashboards, assets and legal pages use the canonical apex origin. */
+  APP_BASE_URL: (clean(process.env.APP_BASE_URL) || 'https://schoolarhubug.com').replace(/\/+$/, ''),
+  SCHOOLS_HOST: (clean(process.env.SCHOOLS_HOST) || 'schools.schoolarhubug.com').toLowerCase(),
+  PARTNERSHIP_HOST: (clean(process.env.PARTNERSHIP_HOST) || 'partnership.schoolarhubug.com').toLowerCase(),
+  PAYMENTS_HOST: (clean(process.env.PAYMENTS_HOST) || 'payments.schoolarhubug.com').toLowerCase(),
+
   /* Public forms relay to FormSubmit.co. Override only for local mock testing. */
   FORM_SUBMIT_URL: clean(process.env.FORM_SUBMIT_URL) || 'https://formsubmit.co/ajax/schoolarhubug@gmail.com',
 

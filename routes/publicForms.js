@@ -14,6 +14,7 @@ const express = require('express');
 const crypto = require('crypto');
 const env = require('../config/env');
 const { logger } = require('../middleware/logger');
+const { listSchools } = require('../supabase');
 const { publicFormLimiter } = require('../middleware/security');
 
 const router = express.Router();
@@ -475,6 +476,34 @@ function relayError(res, next, err) {
 /* GET /api/public/forms/status - safe diagnostics (no secrets or URLs). */
 router.get('/forms/status', function (req, res) {
   res.json(publicFormStatus());
+});
+
+/* GET /api/public/schools - public directory of approved registered schools.
+ * Returns only safe fields; owner names, emails, phones, passwords and member
+ * records are never exposed, and pending or unapproved schools stay hidden. */
+router.get('/schools', async function (req, res, next) {
+  try {
+    const schools = await listSchools();
+    const directory = (Array.isArray(schools) ? schools : [])
+      .filter(function (school) {
+        return school && school.approved === true && school.name && school.code;
+      })
+      .map(function (school) {
+        return {
+          name: String(school.name),
+          code: String(school.code).toUpperCase(),
+          approved: true,
+          created_at: school.created_at || null
+        };
+      })
+      .sort(function (a, b) {
+        return a.name.localeCompare(b.name) || a.code.localeCompare(b.code);
+      });
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    return res.json(directory);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 router.use(publicFormLimiter);

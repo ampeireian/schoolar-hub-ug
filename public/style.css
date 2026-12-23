@@ -3832,3 +3832,166 @@ body[data-page="support"] {
   .landing-slide-pause { transition: none; }
   .landing-btn:hover { transform: none; }
 }
+
+/* --------------------------------------------------------------------------
+   Registered schools directory (schools.schoolarhubug.com)
+   -------------------------------------------------------------------------- */
+
+body[data-page="schools"] {
+  background: var(--color-bg-secondary);
+  color: var(--color-fg-primary);
+}
+.schools-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  margin: 14px 0 8px;
+}
+.schools-search-field {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.schools-search-field > label {
+  color: var(--color-fg-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.schools-search-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 13px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: #fff;
+  color: var(--color-fg-primary);
+  font-size: 0.92rem;
+}
+.schools-search-input:focus {
+  outline: none;
+  border-color: var(--color-accent-primary);
+  box-shadow: 0 0 0 3px var(--color-accent-ring);
+}
+.schools-search-clear {
+  flex: none;
+  min-height: 46px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-accent-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.schools-search-clear:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-hover);
+}
+.schools-status {
+  margin: 4px 0 14px !important;
+  color: var(--color-fg-secondary) !important;
+  font-size: 0.8rem !important;
+  font-weight: 600;
+}
+.schools-status.is-error { color: var(--color-danger) !important; }
+.school-directory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 12px 0 24px;
+}
+.school-directory-loading {
+  grid-column: 1 / -1;
+  margin: 0 !important;
+  padding: 18px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-surface-warm);
+  color: var(--color-fg-secondary) !important;
+  font-size: 0.86rem !important;
+  text-align: center;
+}
+.school-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 16px;
+  background: var(--color-surface-warm);
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
+}
+.school-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.school-card-name {
+  margin: 0;
+  color: var(--color-fg-primary);
+  font-family: var(--font-display);
+  font-size: 1.16rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.school-card-meta {
+  margin: 0 !important;
+  color: var(--color-fg-secondary) !important;
+  font-size: 0.82rem !important;
+  line-height: 1.55 !important;
+}
+.school-code {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.school-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 4px;
+}
+.school-copy-btn {
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+}
+.school-card-actions .landing-text-link {
+  font-size: 0.76rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.school-empty {
+  grid-column: 1 / -1;
+  padding: 20px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-surface-warm);
+  color: var(--color-fg-secondary);
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+.school-empty strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-fg-primary);
+  font-size: 0.94rem;
+}
+.school-empty p { margin: 0 !important; font-size: 0.86rem !important; line-height: 1.6 !important; }
+.school-error { border-color: var(--color-danger-border); background: var(--color-danger-soft); color: var(--color-danger); }
+
+@media (max-width: 700px) {
+  .school-directory-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .schools-search-clear { width: 100%; }
+  .school-card { padding: 15px; }
+}

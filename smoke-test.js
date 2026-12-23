@@ -184,6 +184,48 @@ async function req(method, urlPath, body, token) {
   }
 }
 
+function hostReq(method, host, urlPath, body, token) {
+  return new Promise(function (resolve) {
+    const baseUrl = new URL(BASE);
+    const headers = { Accept: 'application/json', Host: host };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    let payload = null;
+    if (body !== undefined && body !== null) {
+      payload = JSON.stringify(body);
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(payload);
+    }
+    const client = baseUrl.protocol === 'https:' ? require('https') : http;
+    const r = client.request({
+      hostname: baseUrl.hostname,
+      port: baseUrl.port || (baseUrl.protocol === 'https:' ? 443 : 80),
+      path: urlPath,
+      method: method,
+      headers: headers
+    }, function (res) {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', function (c) { text += c; });
+      res.on('end', function () {
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+        const responseHeaders = new Headers();
+        Object.keys(res.headers).forEach(function (k) {
+          const v = res.headers[k];
+          if (Array.isArray(v)) v.forEach(function (x) { responseHeaders.append(k, x); });
+          else if (v !== undefined) responseHeaders.set(k, String(v));
+        });
+        resolve({ status: res.statusCode, data: data, text: text, headers: responseHeaders });
+      });
+    });
+    r.on('error', function (err) {
+      resolve({ status: 0, data: null, text: '', headers: new Headers(), error: err.message });
+    });
+    if (payload) r.write(payload);
+    r.end();
+  });
+}
+
 function ok(res) {
   return res.status >= 200 && res.status < 300;
 }
@@ -267,6 +309,7 @@ async function main() {
     { path: '/login.html', page: 'login' },
     { path: '/careers.html', page: 'careers' },
     { path: '/partnership.html', page: 'partnership' },
+    { path: '/schools.html', page: 'schools' },
     { path: '/support.html', page: 'support' },
     { path: '/student.html', page: 'student' },
     { path: '/parent.html', page: 'parent' },
@@ -346,10 +389,21 @@ async function main() {
   check('Support page table of contents links to matching section anchors', ['before-you-start', 'error-lookup', 'sign-in', 'passwords', 'subscription', 'withdrawals', 'quizzes', 'roles', 'limits-browser', 'contact-support'].every(function (id) { return supportText.indexOf('href="#' + id + '"') !== -1 && supportText.indexOf('id="' + id + '"') !== -1; }));
   check('Support page links to sign in, legal pages and the support email', ['href="login.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'href="mailto:schoolarhubug@gmail.com"', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return supportText.indexOf(s) !== -1; }));
 
+  const schoolsPageRes = pageResponses['/schools.html'];
+  const schoolsText = pageTexts['/schools.html'];
+  const schoolsCsp = String(schoolsPageRes.headers.get('content-security-policy') || '');
+  check('Schools page has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(schoolsText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(schoolsText));
+  check('Schools page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(schoolsCsp) && /script-src-attr\s+'none'/.test(schoolsCsp) && /frame-ancestors\s+'none'/.test(schoolsCsp) && String(schoolsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
+  check('Schools page has search controls and directory containers', ['id="schoolSearchForm"', 'id="schoolSearch"', 'id="schoolSearchClear"', 'id="schoolDirectoryStatus"', 'id="schoolDirectoryList"', 'role="search"', 'aria-live="polite"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
+  check('Schools page table of contents links to matching section anchors', ['before-you-search', 'school-directory', 'find-code', 'register-school', 'join-partnership', 'contact-schools'].every(function (id) { return schoolsText.indexOf('href="#' + id + '"') !== -1 && schoolsText.indexOf('id="' + id + '"') !== -1; }));
+  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css"', 'src="/app.js"', 'src="/logo.png"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
+  check('Schools page explains approved-only listings, sign-in codes and terms', ['Approved schools only', '8% developer fee', 'UGX 5,000 per term', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   const landingText = pageTexts['/index.html'];
   const loginText = pageTexts['/login.html'];
   const careersText = pageTexts['/careers.html'];
   const partnershipText = pageTexts['/partnership.html'];
+
+  check('Partnership page uses partnership subdomain canonical and absolute apex links', ['rel="canonical" href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
 
   check('Landing page hero has a seven-image slideshow with controls and live status', ['id="heroSlideshow"', 'data-hero-prev', 'data-hero-next', 'id="heroSlideStatus"', 'id="heroSlideshowToggle"', 'data-hero-dot="6"'].every(function (s) { return landingText.indexOf(s) !== -1; }) && (landingText.match(/data-hero-slide="/g) || []).length === 7 && (landingText.match(/images\/schools\/school-\d\.jpg/g) || []).length >= 14);
   check('Landing page has the "Schools we want to work with" gallery with all seven images', landingText.indexOf('id="schools"') !== -1 && landingText.indexOf('Schools we want to work with') !== -1 && ['school-1.jpg', 'school-2.jpg', 'school-3.jpg', 'school-4.jpg', 'school-5.jpg', 'school-6.jpg', 'school-7.jpg'].every(function (f) { return landingText.indexOf('images/schools/' + f) !== -1; }) && (landingText.match(/class="landing-school-card/g) || []).length >= 7);
@@ -363,9 +417,13 @@ async function main() {
   check('Finance Administrator interview form has applicant, scope, term, pay and consent fields', ['id="careerFormFinance"', 'data-career-form="FINANCE_ADMINISTRATOR"', 'id="finFullName"', 'name="services"', 'value="Bookkeeping and financial records"', 'id="finStartDate"', 'id="finEngagement"', 'id="finInterviewMode"', 'id="finExpectedPay"', 'id="finConsentAccurate"', 'id="finConsentLegal"', 'name="_honey"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
   check('Careers page states no applicant fees and that sign-up is not an employment offer', careersText.indexOf('No applicant fees') !== -1 && careersText.indexOf('not an offer of employment') !== -1);
   check('Partnership page includes the application form with organisation, contact, interests, message and consent fields', ['data-page="partnership"', 'id="partnershipForm"', 'name="organisationName"', 'name="organisationType"', 'value="Secondary school"', 'name="district"', 'name="website"', 'name="learnerCount"', 'name="contactName"', 'name="roleTitle"', 'name="email"', 'name="phone"', 'name="partnershipTypes"', 'value="School launch partnership"', 'name="message"', 'name="consentContact"', 'name="consentLegal"', 'name="agreementVersion"', 'name="_honey"', 'schoolarhubug@gmail.com'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
-  check('Partnership page links to legal pages and explains a submission is an enquiry only', ['href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'does not create a partnership', 'separate written agreement'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
+  check('Partnership page links to legal pages and explains a submission is an enquiry only', ['href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"', 'does not create a partnership', 'separate written agreement'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
   check('Legal pages link to home, partnership, careers, support and sign-in pages', legalPages.every(function (p) { return ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="login.html"'].every(function (s) { return legalTexts[p].indexOf(s) !== -1; }); }));
-  check('Careers and partnership pages link to the support page', careersText.indexOf('href="support.html"') !== -1 && partnershipText.indexOf('href="support.html"') !== -1);
+  check('Careers and partnership pages link to the support page', careersText.indexOf('href="support.html"') !== -1 && partnershipText.indexOf('href="https://schoolarhubug.com/support.html"') !== -1);
+  check('Public pages link to the registered schools directory', ['/index.html', '/login.html', '/careers.html', '/partnership.html', '/support.html', '/schools.html', '/terms.html', '/privacy.html', '/data-protection.html'].every(function (p) {
+    const text = p === '/schools.html' ? schoolsText : (pageTexts[p] !== undefined ? pageTexts[p] : legalTexts[p]);
+    return text.indexOf('https://schools.schoolarhubug.com/') !== -1;
+  }));
   let schoolImagesOk = true;
   for (let imgIndex = 1; imgIndex <= 7; imgIndex++) {
     const imgRes = await req('GET', '/images/schools/school-' + imgIndex + '.jpg');
@@ -375,10 +433,48 @@ async function main() {
   }
   check('All seven school slideshow images are served locally as JPEG files', schoolImagesOk);
   check('Legal pages mention partnership applications alongside jobs and public forms', ['partnership application', 'FormSubmit.co'].every(function (s) { return legalTexts['/privacy.html'].indexOf(s) !== -1 && legalTexts['/terms.html'].indexOf(s) !== -1; }));
-  check('app.js wires public legal, careers, partnership, support and landing pages', ['function initCareerSignup', 'function initLegalPages', 'function initSupportPage', 'function bindDataProtectionForm', 'function initHeroSlideshow', 'function initLandingPage', 'function initPartnershipPage', 'function bindPartnershipForm', '/api/public/careers/application', '/api/public/data-protection/accept', '/api/public/partnerships/application', 'data-career-form', 'dataProtectionForm', '#supportYear', "page === 'landing'", "page === 'careers'", "page === 'partnership'", "page === 'support'"].every(function (s) { return appJs.indexOf(s) !== -1; }));
+  check('app.js wires public legal, careers, partnership, schools, support and landing pages', ['function initCareerSignup', 'function initLegalPages', 'function initSchoolsPage', 'function initSupportPage', 'function bindDataProtectionForm', 'function initHeroSlideshow', 'function initLandingPage', 'function initPartnershipPage', 'function bindPartnershipForm', '/api/public/careers/application', '/api/public/data-protection/accept', '/api/public/partnerships/application', '/api/public/schools', 'data-career-form', 'dataProtectionForm', '#supportYear', "page === 'landing'", "page === 'careers'", "page === 'partnership'", "page === 'schools'", "page === 'support'"].every(function (s) { return appJs.indexOf(s) !== -1; }));
   check('app.js sends signed-out and unauthorised users to login.html, not the landing page', appJs.indexOf("replace('login.html')") !== -1 && appJs.indexOf("replace('index.html')") === -1 && appJs.indexOf("|| 'login.html'") !== -1);
   check('app.js remains ES5-style (no arrow functions, let/const or template literals)', !/=>/.test(appJs) && !/\b(?:let|const)\s+[A-Za-z_$]/.test(appJs) && appJs.indexOf(String.fromCharCode(96)) === -1);
-  check('CSS styles public legal pages, support table, landing audience cards, careers forms, landing slideshow, school gallery and print output', ['.public-careers', '.career-form', '.legal-doc', '.legal-doc code', '.support-table', '.support-table-wrap', '.landing-audience-card', '.landing-audience-grid', '.dpa-form', '.legal-toc', '.landing-hero', '.landing-slide', '.landing-school-grid', '.landing-cta', '.careers-page-main', '.partnership-form', '@media print'].every(function (s) { return css.indexOf(s) !== -1; }));
+  check('CSS styles public legal pages, support table, landing audience cards, careers forms, landing slideshow, school gallery, schools directory and print output', ['.public-careers', '.career-form', '.legal-doc', '.legal-doc code', '.support-table', '.support-table-wrap', '.landing-audience-card', '.landing-audience-grid', '.dpa-form', '.legal-toc', '.landing-hero', '.landing-slide', '.landing-school-grid', '.landing-cta', '.careers-page-main', '.partnership-form', '.schools-search', '.school-directory-grid', '.school-card', '.school-code', '.school-empty', '@media print'].every(function (s) { return css.indexOf(s) !== -1; }));
+
+  /* Host-based public subdomain routing (uses the Host header against this server). */
+  const schoolsRoot = await hostReq('GET', 'schools.schoolarhubug.com', '/');
+  const schoolsRootText = String(schoolsRoot.text || '');
+  check('GET / on schools.schoolarhubug.com serves the registered schools page', schoolsRoot.status === 200 && schoolsRootText.indexOf('data-page="schools"') !== -1 && schoolsRootText.indexOf('<!DOCTYPE html>') !== -1, 'status ' + schoolsRoot.status);
+  const schoolsRootCsp = String(schoolsRoot.headers.get('content-security-policy') || '');
+  check('Subdomain page keeps strict CSP, nosniff and no X-Powered-By', /script-src\s+'self'/.test(schoolsRootCsp) && /script-src-attr\s+'none'/.test(schoolsRootCsp) && /frame-ancestors\s+'none'/.test(schoolsRootCsp) && String(schoolsRoot.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff' && !schoolsRoot.headers.get('x-powered-by'));
+  check('Schools page served on the subdomain has no inline handlers or scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(schoolsRootText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(schoolsRootText));
+  const schoolsIndex = await hostReq('GET', 'schools.schoolarhubug.com', '/index.html');
+  const schoolsAlias = await hostReq('GET', 'schools.schoolarhubug.com:443', '/schools.html');
+  check('Schools subdomain serves schools.html at /index.html and /schools.html (port stripped from Host)', schoolsIndex.status === 200 && schoolsAlias.status === 200 && String(schoolsIndex.text).indexOf('data-page="schools"') !== -1 && String(schoolsAlias.text).indexOf('data-page="schools"') !== -1);
+  const schoolsCss = await hostReq('GET', 'schools.schoolarhubug.com', '/style.css');
+  const schoolsJs = await hostReq('GET', 'schools.schoolarhubug.com', '/app.js');
+  check('Schools subdomain serves shared CSS and JS assets', schoolsCss.status === 200 && String(schoolsCss.text).indexOf('--color-accent-primary') !== -1 && schoolsJs.status === 200 && String(schoolsJs.text).indexOf('function initSchoolsPage') !== -1);
+  const schoolsApiOnSub = await hostReq('GET', 'schools.schoolarhubug.com', '/api/public/schools');
+  check('Schools subdomain serves /api/public/schools as JSON', schoolsApiOnSub.status === 200 && Array.isArray(schoolsApiOnSub.data), 'status ' + schoolsApiOnSub.status);
+  const schoolsLoginRedirect = await hostReq('GET', 'schools.schoolarhubug.com', '/login.html?school=SCH-001');
+  check('Schools subdomain redirects other pages to the canonical apex with query preserved', schoolsLoginRedirect.status === 302 && String(schoolsLoginRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/login.html?school=SCH-001', 'status ' + schoolsLoginRedirect.status + ' location ' + schoolsLoginRedirect.headers.get('location'));
+  const schoolsStudentRedirect = await hostReq('GET', 'schools.schoolarhubug.com', '/student.html');
+  check('Schools subdomain redirects portal pages to apex', schoolsStudentRedirect.status === 302 && String(schoolsStudentRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/student.html', 'status ' + schoolsStudentRedirect.status + ' location ' + schoolsStudentRedirect.headers.get('location'));
+
+  const partnershipRoot = await hostReq('GET', 'partnership.schoolarhubug.com', '/');
+  const partnershipRootText = String(partnershipRoot.text || '');
+  check('GET / on partnership.schoolarhubug.com serves the partnership page', partnershipRoot.status === 200 && partnershipRootText.indexOf('data-page="partnership"') !== -1 && partnershipRootText.indexOf('id="partnershipForm"') !== -1, 'status ' + partnershipRoot.status);
+  check('Partnership page served on the subdomain has no inline handlers or scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(partnershipRootText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(partnershipRootText));
+  const partnershipIndex = await hostReq('GET', 'partnership.schoolarhubug.com', '/index.html');
+  const partnershipAlias = await hostReq('GET', 'partnership.schoolarhubug.com', '/partnership.html');
+  check('Partnership subdomain serves partnership.html at /index.html and /partnership.html', partnershipIndex.status === 200 && partnershipAlias.status === 200 && String(partnershipIndex.text).indexOf('data-page="partnership"') !== -1 && String(partnershipAlias.text).indexOf('data-page="partnership"') !== -1);
+  const partnershipCss = await hostReq('GET', 'partnership.schoolarhubug.com', '/style.css');
+  const partnershipApi = await hostReq('GET', 'partnership.schoolarhubug.com', '/api/public/forms/status');
+  check('Partnership subdomain serves shared assets and public API routes', partnershipCss.status === 200 && String(partnershipCss.text).indexOf('--color-accent-primary') !== -1 && partnershipApi.status === 200 && partnershipApi.data && partnershipApi.data.provider === 'FormSubmit.co');
+  const partnershipLoginRedirect = await hostReq('GET', 'partnership.schoolarhubug.com', '/login.html');
+  const partnershipTermsRedirect = await hostReq('GET', 'partnership.schoolarhubug.com', '/terms.html');
+  check('Partnership subdomain redirects non-partnership pages to apex', partnershipLoginRedirect.status === 302 && String(partnershipLoginRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/login.html' && partnershipTermsRedirect.status === 302 && String(partnershipTermsRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/terms.html');
+  const apexHome = await hostReq('GET', 'schoolarhubug.com', '/');
+  check('Apex host still serves the landing page', apexHome.status === 200 && String(apexHome.text).indexOf('data-page="landing"') !== -1);
+  const otherHost = await hostReq('GET', 'not-a-configured-host.example', '/');
+  check('Unconfigured host headers are not routed to subdomain pages', otherHost.status === 200 && String(otherHost.text).indexOf('data-page="landing"') !== -1);
 
   let staticLeak = false;
   Object.keys(pageTexts).forEach(function (k) {
@@ -394,6 +490,9 @@ async function main() {
 
   const publicSchools = await req('GET', '/api/auth/schools');
   check('Blank platform starts with no approved schools', ok(publicSchools) && arr(publicSchools.data).length === 0, 'count ' + arr(publicSchools.data).length);
+
+  const blankDirectory = await req('GET', '/api/public/schools');
+  check('Blank public registered-schools directory is an empty JSON array', ok(blankDirectory) && Array.isArray(blankDirectory.data) && blankDirectory.data.length === 0, 'status ' + blankDirectory.status);
 
   const anonMe = await req('GET', '/api/auth/me');
   check('Anonymous /api/auth/me is rejected (401)', anonMe.status === 401, 'status ' + anonMe.status);
@@ -479,6 +578,9 @@ async function main() {
   check('Admin sees the school as pending approval', ok(pendingSchoolsAdmin) && arr(pendingSchoolsAdmin.data).length === 1 && arr(pendingSchoolsAdmin.data)[0].approved === false);
   check('Pending school is hidden from the public school list', ok(await req('GET', '/api/auth/schools')) && arr((await req('GET', '/api/auth/schools')).data).length === 0);
 
+  const pendingDirectory = await req('GET', '/api/public/schools');
+  check('Pending school is hidden from the public registered-schools directory', ok(pendingDirectory) && Array.isArray(pendingDirectory.data) && pendingDirectory.data.length === 0, 'status ' + pendingDirectory.status);
+
   const studentViewSchools = await req('GET', '/api/schools', null, tokens.ADMIN);
   check('Admin school list does not leak owner password fields', ok(studentViewSchools) && !hasPasswordField(studentViewSchools.data));
 
@@ -488,6 +590,11 @@ async function main() {
 
   const publicSchools2 = await req('GET', '/api/auth/schools');
   check('Approved School A appears in the public school list', ok(publicSchools2) && arr(publicSchools2.data).some(function (s) { return s.code === U.codeA; }));
+
+  const directoryA = await req('GET', '/api/public/schools');
+  const directoryEntryA = arr(directoryA.data)[0] || null;
+  check('Approved School A appears in the public registered-schools directory', ok(directoryA) && Array.isArray(directoryA.data) && directoryA.data.length === 1 && directoryEntryA && directoryEntryA.code === U.codeA && directoryEntryA.approved === true && directoryEntryA.name === schoolPayloadA.name, 'status ' + directoryA.status);
+  check('Public directory exposes only safe school fields (no owner email, name, password or member data)', directoryEntryA && Object.keys(directoryEntryA).sort().join(',') === 'approved,code,created_at,name' && ['ownerEmail', 'ownerName', 'owner_name', 'owner_email', 'owner_user_id', 'password', 'password_hash', 'auth_id'].every(function (k) { return !(k in directoryEntryA); }) && JSON.stringify(directoryA.data).indexOf(ownerAEmail) === -1 && JSON.stringify(directoryA.data).indexOf(schoolPayloadA.ownerName) === -1);
 
   const ownerALogin = await login(ownerAEmail, schoolPayloadA.ownerPassword, 'SCHOOL_ADMIN', U.codeA);
   check('Approved owner signs in with the chosen password', ok(ownerALogin) && ownerALogin.data && ownerALogin.data.user && ownerALogin.data.user.role === 'SCHOOL_ADMIN', 'status ' + ownerALogin.status);
@@ -518,6 +625,9 @@ async function main() {
   const ownerBLogin = await login(ownerBEmail, schoolPayloadB.ownerPassword, 'SCHOOL_ADMIN', U.codeB);
   check('School B owner signs in', ok(ownerBLogin) && ownerBLogin.data && ownerBLogin.data.user.school_code === U.codeB, 'status ' + ownerBLogin.status);
   tokens.OWNER_B = ownerBLogin.data && ownerBLogin.data.token;
+
+  const directoryAB = await req('GET', '/api/public/schools');
+  check('Public directory lists both approved schools sorted by name', ok(directoryAB) && Array.isArray(directoryAB.data) && directoryAB.data.length === 2 && directoryAB.data[0].name === schoolPayloadA.name && directoryAB.data[1].name === schoolPayloadB.name, 'status ' + directoryAB.status);
 
   /* ------------------------------------------------------------------ */
   group('3. User creation, roles and approval workflow');

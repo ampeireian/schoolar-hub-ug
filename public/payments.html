@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blue">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Schoolar Hub UG payment portal — process deposits, term subscriptions, and withdrawals with the 8% developer fee applied.">
+  <meta name="theme-color" content="#14231b">
+  <link rel="canonical" href="https://payments.schoolarhubug.com/">
+  <meta property="og:title" content="Payments — Schoolar Hub UG">
+  <meta property="og:description" content="Process deposits, term subscriptions, and withdrawals on Schoolar Hub UG.">
+  <title>Payments — Schoolar Hub UG</title>
+  <link rel="icon" type="image/png" href="/logo.png">
+  <link rel="apple-touch-icon" href="/logo.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-page="payments">
+  <a class="skip-link" href="#paymentSection">Skip to payment section</a>
+
+  <div class="legal-shell">
+    <header class="legal-topbar">
+      <div class="legal-topbar-inner">
+        <a class="brand legal-brand" href="https://schoolarhubug.com/index.html">
+          <span class="brand-mark brand-mark-logo legal-brand-mark" aria-hidden="true"><img src="/logo.png" alt=""></span>
+          <span class="brand-text">
+            <span class="brand-name">Schoolar Hub UG</span>
+            <span class="brand-sub">Learn · Stake · Save</span>
+          </span>
+        </a>
+        <nav class="legal-nav" aria-label="Public page links">
+          <a href="https://schoolarhubug.com/index.html">Home</a>
+          <a href="https://schools.schoolarhubug.com/">Registered schools</a>
+          <a href="https://partnership.schoolarhubug.com/">Partnership</a>
+          <a class="is-active" href="https://payments.schoolarhubug.com/" aria-current="page">Payments</a>
+          <a href="https://schoolarhubug.com/support.html">Support</a>
+          <a href="https://schoolarhubug.com/login.html">Sign in</a>
+          <button type="button" class="theme-btn legal-theme-btn js-theme-toggle" aria-label="Switch colour theme">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-label js-theme-label">Theme: Day</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <section class="legal-hero">
+      <div class="legal-hero-inner">
+        <p class="eyebrow">Payments</p>
+        <h1>Process deposits and term subscriptions</h1>
+        <p class="legal-lead">All payments on Schoolar Hub UG include a transparent <strong>8% developer fee</strong>. Deposits credit the student's savings wallet, and term subscriptions (UGX 5,000 per parent per term) unlock the linked student while the platform is locked.</p>
+        <div class="legal-meta">
+          <span class="legal-chip">8% developer fee</span>
+          <span class="legal-chip">Ugandan shillings (UGX)</span>
+          <span class="legal-chip">NardoPay provider</span>
+        </div>
+        <div class="legal-hero-actions">
+          <a class="legal-hero-link" href="#paymentSection">View payment options</a>
+          <a class="legal-hero-link" href="https://schoolarhubug.com/login.html">Sign in to your portal</a>
+          <a class="legal-hero-link" href="https://schoolarhubug.com/index.html">Back to home</a>
+        </div>
+      </div>
+    </section>
+
+    <main class="legal-main" id="paymentSection">
+      <div class="legal-layout">
+        <aside class="legal-toc" aria-label="On this page">
+          <p class="legal-toc-title">On this page</p>
+          <nav aria-label="Payment sections">
+            <a href="#deposits">Deposits</a>
+            <a href="#subscription">Term subscription (UGX 5,000)</a>
+            <a href="#withdrawals">Withdrawals</a>
+            <a href="#fees">Fee breakdown</a>
+          </nav>
+        </aside>
+
+        <article class="legal-doc">
+          <div class="legal-callout info">
+            <strong>Deposits</strong>
+            <p>Parents and teachers can top up a student's savings wallet via NardoPay. Minimum deposit amounts apply. A transparent <strong>8% developer fee</strong> is deducted from the deposit, and the net amount is credited to the student's savings balance.</p>
+          </div>
+
+          <h2 id="deposits">Student deposits</h2>
+          <p>To deposit funds, sign in to the school administrator portal or parent portal. Deposits are processed through NardoPay and credited immediately upon successful payment.</p>
+          <ul>
+            <li>Minimum deposit: UGX 100</li>
+            <li>Maximum per transaction: UGX 10,000,000</li>
+            <li>Fee: 8% of deposit amount (e.g., UGX 2,000 deposit → UGX 160 fee, UGX 1,840 net)</li>
+            <li>Currency: Ugandan Shillings (UGX) only</li>
+          </ul>
+
+          <div class="legal-callout warning">
+            <strong>Term subscription (UGX 5,000 per parent per term)</strong>
+            <p>When the platform is locked, a parent's linked student cannot access certain features until the term subscription of UGX 5,000 is paid. The 8% developer fee (UGX 40) applies, and the net UGX 4,960 is credited to the platform's developer ledger. Once paid, the student is unlocked for the term.</p>
+          </div>
+
+          <h2 id="withdrawals"> withdrawal requests</h2>
+          <p>Finance administrators can record manual payouts for approved withdrawal requests. Each manual payout records the gross amount, the 8% developer fee, and the net amount credited to the teacher's wallet. All withdrawals are recorded with audit metadata including reference ID, date, and approving administrator.</p>
+          <ul>
+            <li>Minimum withdrawal: UGX 1,000</li>
+            <li>Maximum per transaction: UGX 5,000,000</li>
+            <li>Fee: 8% of withdrawal amount</li>
+            <li>Status: pending approval by super administrator</li>
+          </ul>
+
+          <h2 id="fees">8% developer fee breakdown</h2>
+          <p>Every deposit, withdrawal, and quiz profit distribution on Schoolar Hub UG includes an 8% developer fee. The fee supports platform maintenance, security, and continuous feature development. Fee amounts are always displayed transparently alongside the net amount.</p>
+          <table>
+            <thead>
+              <tr><th>Transaction</th><th>Gross</th><th>8% Fee</th><th>Net</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Deposit UGX 2,000</td><td>UGX 2,000</td><td>UGX 160</td><td>UGX 1,840</td></tr>
+              <tr><td>Term subscription UGX 5,000</td><td>UGX 5,000</td><td>UGX 400</td><td>UGX 4,600</td></tr>
+              <tr><td>Withdrawal UGX 10,000</td><td>UGX 10,000</td><td>UGX 800</td><td>UGX 9,200</td></tr>
+            </tbody>
+          </table>
+        </article>
+      </div>
+    </main>
+
+    <footer class="legal-footer">
+      <span>&copy; <span id="paymentsYear">2026</span> Schoolar Hub UG</span>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/index.html">Home</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schools.schoolarhubug.com/">Registered schools</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://partnership.schoolarhubug.com/">Partnership</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://payments.schoolarhubug.com/">Payments</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/support.html">Support</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/login.html">Sign in</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/terms.html">Terms &amp; Conditions</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="https://schoolarhubug.com/privacy.html">Privacy Policy</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="mailto:schoolarhubug@gmail.com">schoolarhubug@gmail.com</a>
+    </footer>
+  </div>
+
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
