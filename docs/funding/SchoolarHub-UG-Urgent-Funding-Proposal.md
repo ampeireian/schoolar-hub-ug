@@ -132,7 +132,7 @@ No new software development is required for this launch. The deployment work is 
 Schoolar Hub UG is designed to generate recurring revenue:
 
 - **Parent term subscription:** **UGX 5,000 per parent per term** for platform access while the platform is locked.
-- **Transaction fee:** a **10% developer fee** applies on platform transactions, contributing to ongoing operations.
+- **Transaction fee:** an **8% developer fee** applies on platform transactions, contributing to ongoing operations.
 
 At the recommended annual infrastructure cost of UGX 1,660,000, the platform needs approximately **332 parent-term subscription payments per year** to cover hosting, domain and database costs. That is equivalent to about:
 

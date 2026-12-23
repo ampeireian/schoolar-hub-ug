@@ -3,6 +3,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const {
+  FEE_CONFIG,
   sameValue,
   round2,
   withLock,
@@ -391,7 +392,7 @@ async function reviewWithdrawal(req, requestId, action, reason, options) {
       balance_after: newBalance,
       description: sourceLabel(source).charAt(0).toUpperCase() + sourceLabel(source).slice(1) + ' withdrawal approved by ' +
         caller.username + ' (gross ' + amount.toLocaleString('en-US') + ' UGX, net ' +
-        (amount - computeDeveloperFee(amount)).toLocaleString('en-US') + ' UGX after 10% developer fee)' +
+        (amount - computeDeveloperFee(amount)).toLocaleString('en-US') + ' UGX after ' + FEE_CONFIG.developerFeePercent + '% developer fee)' +
         (note ? ' (' + note + ')' : ''),
       reference_text: 'WR-' + request.id
     });
@@ -431,7 +432,7 @@ function cleanPayoutReference(value) {
 
 /**
  * Record an APPROVED withdrawal request as paid manually to a payout phone.
- * Gross was already deducted at approval; the 10% developer fee is retained
+ * Gross was already deducted at approval; the 8% developer fee is retained
  * and the net amount is paid outside the app (mobile money/cash). An optional
  * transaction reference from the external payment can be stored for audit.
  */
@@ -464,7 +465,7 @@ async function payoutWithdrawalRequest(req, requestId, payoutInput) {
     if (!(gross > 0)) throw httpError('Invalid withdrawal amount.', 400);
     const fee = computeDeveloperFee(gross);
     const net = round2(gross - fee);
-    if (!(net > 0)) throw httpError('Withdrawal amount is too small after the 10% developer fee.', 400);
+    if (!(net > 0)) throw httpError('Withdrawal amount is too small after the ' + FEE_CONFIG.developerFeePercent + '% developer fee.', 400);
 
     const rawPhone = options.phone !== undefined && options.phone !== null && String(options.phone).trim() !== ''
       ? options.phone
@@ -496,7 +497,7 @@ async function payoutWithdrawalRequest(req, requestId, payoutInput) {
 
     await creditDeveloperFee(
       fee,
-      'Developer fee (10%) on withdrawal request #' + request.id + ' paid manually to ' + phone,
+      'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on withdrawal request #' + request.id + ' paid manually to ' + phone,
       'WR-FEE-' + request.id
     );
     await notify.notifyWithdrawalPaid(phone, updated);

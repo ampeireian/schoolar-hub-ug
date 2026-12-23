@@ -27,7 +27,7 @@ Schoolar Hub UG is a Ugandan education platform connecting students, parents, te
 
 With funds received, I can register the domain, activate hosting and deploy the application within **24–48 hours**. A leaner option using Jupita Node.js Starter is **UGX 1,570,000**. If a `.co.ug` or `.ug` domain is preferred, the total is **UGX 1,740,000**.
 
-This is a launch request, not a permanent subsidy. Schoolar Hub UG earns **UGX 5,000 per parent per term** in subscription fees plus a **10% developer fee on transactions**. Approximately **332 parent-term subscriptions per year** cover the recommended annual infrastructure cost. I will share vendor receipts within 48 hours of purchase, a launch verification report, and progress updates at launch, 30 days, 6 months and 12 months. Funds will be used only for the three infrastructure items above.
+This is a launch request, not a permanent subsidy. Schoolar Hub UG earns **UGX 5,000 per parent per term** in subscription fees plus an **8% developer fee on transactions**. Approximately **332 parent-term subscriptions per year** cover the recommended annual infrastructure cost. I will share vendor receipts within 48 hours of purchase, a launch verification report, and progress updates at launch, 30 days, 6 months and 12 months. Funds will be used only for the three infrastructure items above.
 
 Vendor-direct payment to Jubilee Web Host, Jupita and Supabase is welcome and speeds up activation. Mobile money or bank transfer details are available directly from me.
 

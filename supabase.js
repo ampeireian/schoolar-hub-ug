@@ -26,7 +26,7 @@ let anonSupabase = null;
 
 const FEE_CONFIG = Object.freeze({
   parentTermFeeUgx: 5000,
-  developerFeePercent: 10
+  developerFeePercent: 8
 });
 
 const COLLECTIONS = [

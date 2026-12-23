@@ -267,6 +267,7 @@ async function main() {
     { path: '/login.html', page: 'login' },
     { path: '/careers.html', page: 'careers' },
     { path: '/partnership.html', page: 'partnership' },
+    { path: '/support.html', page: 'support' },
     { path: '/student.html', page: 'student' },
     { path: '/parent.html', page: 'parent' },
     { path: '/teacher.html', page: 'teacher' },
@@ -329,10 +330,22 @@ async function main() {
     const pageCsp = String(res.headers.get('content-security-policy') || '');
     check(legalPath + ' keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(pageCsp) && /script-src-attr\s+'none'/.test(pageCsp) && /frame-ancestors\s+'none'/.test(pageCsp) && String(res.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
   }
-  check('Terms page covers accounts, fees, subscriptions and Uganda governing law', ['Terms and Conditions', 'Eligibility and accounts', 'UGX 5,000 per parent per term', '10% developer fee', 'courts of Uganda', 'not a substitute for legal advice'].every(function (s) { return legalTexts['/terms.html'].indexOf(s) !== -1; }));
+  check('Terms page covers accounts, fees, subscriptions and Uganda governing law', ['Terms and Conditions', 'Eligibility and accounts', 'UGX 5,000 per parent per term', '8% developer fee', 'courts of Uganda', 'not a substitute for legal advice'].every(function (s) { return legalTexts['/terms.html'].indexOf(s) !== -1; }));
   check('Privacy page cites Ugandan data protection law, PDPO rights and FormSubmit', ['Data Protection and Privacy Act, 2019', 'Data Protection and Privacy Regulations, 2021', 'Personal Data Protection Office (PDPO)', 'FormSubmit.co', 'not legal advice'].every(function (s) { return legalTexts['/privacy.html'].indexOf(s) !== -1; }));
   check('Data & Idea Protection page carries legal notice, duties, breach notice and e-signature clauses', ['does not replace legal advice', 'does not guarantee', '24 hours', 'Data Protection and Privacy Act, 2019', 'Computer Misuse Act, 2011', 'Electronic Transactions Act, 2011', 'Electronic Signatures Act, 2011', 'typed full legal name', 'advocate'].every(function (s) { return legalTexts['/data-protection.html'].indexOf(s) !== -1; }));
   check('Data & Idea Protection page includes its acknowledgement form fields', ['id="dataProtectionForm"', 'name="signature"', 'name="acceptAgreement"', 'name="acceptConfidentiality"', 'name="acceptBreachNotice"', 'name="acceptEvidence"', 'name="infoTypes"', 'name="relationship"', 'name="_honey"'].every(function (s) { return legalTexts['/data-protection.html'].indexOf(s) !== -1; }));
+
+  const supportRes = await req('GET', '/support.html');
+  const supportText = String(supportRes.text || '');
+  check('GET /support.html returns the support and error help page', supportRes.status === 200 && supportText.indexOf('<!DOCTYPE html>') !== -1 && supportText.indexOf('data-page="support"') !== -1 && supportText.indexOf('Support and error help') !== -1, 'status ' + supportRes.status);
+  check('Support page has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(supportText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(supportText));
+  const supportCsp = String(supportRes.headers.get('content-security-policy') || '');
+  check('Support page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(supportCsp) && /script-src-attr\s+'none'/.test(supportCsp) && /frame-ancestors\s+'none'/.test(supportCsp) && String(supportRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
+  check('Support page lookup table covers common sign-in, approval, reset code, subscription, deposit, withdrawal, quiz and rate-limit errors', ['Invalid email, password, school code or role.', 'Your account is pending approval by a school administrator.', 'Invalid or expired reset code.', 'Unable to reach NardoPay. Please try again.', 'Only parents can pay the term subscription. Students do not pay.', 'Insufficient play balance.', 'Each student may attempt a quiz only once.', 'This quiz has expired and can no longer be attempted.', 'This withdrawal request has already been reviewed.', 'Too many sign-in attempts.', 'We could not send your form right now.'].every(function (s) { return supportText.indexOf(s) !== -1; }));
+  check('Support page explains the 8% developer fee, UGX 5,000 term subscription and UGX 100 minimum stake', ['8% developer fee', 'UGX 5,000 per parent per term', 'UGX 100'].every(function (s) { return supportText.indexOf(s) !== -1; }));
+  check('Support page table of contents links to matching section anchors', ['before-you-start', 'error-lookup', 'sign-in', 'passwords', 'subscription', 'withdrawals', 'quizzes', 'roles', 'limits-browser', 'contact-support'].every(function (id) { return supportText.indexOf('href="#' + id + '"') !== -1 && supportText.indexOf('id="' + id + '"') !== -1; }));
+  check('Support page links to sign in, legal pages and the support email', ['href="login.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'href="mailto:schoolarhubug@gmail.com"', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return supportText.indexOf(s) !== -1; }));
+
   const landingText = pageTexts['/index.html'];
   const loginText = pageTexts['/login.html'];
   const careersText = pageTexts['/careers.html'];
@@ -340,17 +353,19 @@ async function main() {
 
   check('Landing page hero has a seven-image slideshow with controls and live status', ['id="heroSlideshow"', 'data-hero-prev', 'data-hero-next', 'id="heroSlideStatus"', 'id="heroSlideshowToggle"', 'data-hero-dot="6"'].every(function (s) { return landingText.indexOf(s) !== -1; }) && (landingText.match(/data-hero-slide="/g) || []).length === 7 && (landingText.match(/images\/schools\/school-\d\.jpg/g) || []).length >= 14);
   check('Landing page has the "Schools we want to work with" gallery with all seven images', landingText.indexOf('id="schools"') !== -1 && landingText.indexOf('Schools we want to work with') !== -1 && ['school-1.jpg', 'school-2.jpg', 'school-3.jpg', 'school-4.jpg', 'school-5.jpg', 'school-6.jpg', 'school-7.jpg'].every(function (f) { return landingText.indexOf('images/schools/' + f) !== -1; }) && (landingText.match(/class="landing-school-card/g) || []).length >= 7);
-  check('Landing page links to sign in, partnership, careers and legal pages', ['href="login.html"', 'href="partnership.html"', 'href="careers.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"'].every(function (s) { return landingText.indexOf(s) !== -1; }));
+  check('Landing page explains why students, parents, teachers and schools should get involved', landingText.indexOf('id="involved"') !== -1 && landingText.indexOf('aria-labelledby="landingInvolvedTitle"') !== -1 && (landingText.match(/class="landing-audience-card/g) || []).length >= 4 && ['Why get involved', 'For students', 'For parents', 'For teachers', 'For schools', '8% developer fee', 'UGX 5,000 parent term subscription', '92% of the stake'].every(function (s) { return landingText.indexOf(s) !== -1; }) && landingText.indexOf('id="involved"') < landingText.indexOf('id="schools"'));
+  check('Landing page links to sign in, partnership, careers, support and legal pages', ['href="login.html"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"'].every(function (s) { return landingText.indexOf(s) !== -1; }));
   const loginHasNoMarketing = loginText.indexOf('id="careers"') === -1 && loginText.indexOf('data-career-form') === -1 && loginText.indexOf('data-hero-slide') === -1;
   check('Login page contains only the sign-in/registration UI, not landing or careers content', loginHasNoMarketing && loginText.indexOf('id="loginForm"') !== -1 && loginText.indexOf('data-page="login"') !== -1);
-  check('Login page links to home, partnership, careers and all legal pages', ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"'].every(function (s) { return loginText.indexOf(s) !== -1; }));
+  check('Login page links to home, partnership, careers, support and all legal pages', ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"'].every(function (s) { return loginText.indexOf(s) !== -1; }));
   check('Careers page includes both role tabs and interview forms', ['data-page="careers"', 'id="careers"', 'data-career-tab="MARKETING_OFFICER"', 'data-career-tab="FINANCE_ADMINISTRATOR"', 'id="careerPanelMarketing"', 'id="careerPanelFinance"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
   check('Marketing Officer interview form has applicant, scope, term, pay and consent fields', ['id="careerFormMarketing"', 'data-career-form="MARKETING_OFFICER"', 'id="mktFullName"', 'name="services"', 'value="Social media management"', 'id="mktStartDate"', 'id="mktEngagement"', 'id="mktInterviewMode"', 'id="mktExpectedPay"', 'id="mktConsentAccurate"', 'id="mktConsentLegal"', 'name="_honey"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
   check('Finance Administrator interview form has applicant, scope, term, pay and consent fields', ['id="careerFormFinance"', 'data-career-form="FINANCE_ADMINISTRATOR"', 'id="finFullName"', 'name="services"', 'value="Bookkeeping and financial records"', 'id="finStartDate"', 'id="finEngagement"', 'id="finInterviewMode"', 'id="finExpectedPay"', 'id="finConsentAccurate"', 'id="finConsentLegal"', 'name="_honey"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
   check('Careers page states no applicant fees and that sign-up is not an employment offer', careersText.indexOf('No applicant fees') !== -1 && careersText.indexOf('not an offer of employment') !== -1);
   check('Partnership page includes the application form with organisation, contact, interests, message and consent fields', ['data-page="partnership"', 'id="partnershipForm"', 'name="organisationName"', 'name="organisationType"', 'value="Secondary school"', 'name="district"', 'name="website"', 'name="learnerCount"', 'name="contactName"', 'name="roleTitle"', 'name="email"', 'name="phone"', 'name="partnershipTypes"', 'value="School launch partnership"', 'name="message"', 'name="consentContact"', 'name="consentLegal"', 'name="agreementVersion"', 'name="_honey"', 'schoolarhubug@gmail.com'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
   check('Partnership page links to legal pages and explains a submission is an enquiry only', ['href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'does not create a partnership', 'separate written agreement'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
-  check('Legal pages link to home, partnership, careers and sign-in pages', legalPages.every(function (p) { return ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="login.html"'].every(function (s) { return legalTexts[p].indexOf(s) !== -1; }); }));
+  check('Legal pages link to home, partnership, careers, support and sign-in pages', legalPages.every(function (p) { return ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="login.html"'].every(function (s) { return legalTexts[p].indexOf(s) !== -1; }); }));
+  check('Careers and partnership pages link to the support page', careersText.indexOf('href="support.html"') !== -1 && partnershipText.indexOf('href="support.html"') !== -1);
   let schoolImagesOk = true;
   for (let imgIndex = 1; imgIndex <= 7; imgIndex++) {
     const imgRes = await req('GET', '/images/schools/school-' + imgIndex + '.jpg');
@@ -360,10 +375,10 @@ async function main() {
   }
   check('All seven school slideshow images are served locally as JPEG files', schoolImagesOk);
   check('Legal pages mention partnership applications alongside jobs and public forms', ['partnership application', 'FormSubmit.co'].every(function (s) { return legalTexts['/privacy.html'].indexOf(s) !== -1 && legalTexts['/terms.html'].indexOf(s) !== -1; }));
-  check('app.js wires public legal, careers, partnership and landing pages', ['function initCareerSignup', 'function initLegalPages', 'function bindDataProtectionForm', 'function initHeroSlideshow', 'function initLandingPage', 'function initPartnershipPage', 'function bindPartnershipForm', '/api/public/careers/application', '/api/public/data-protection/accept', '/api/public/partnerships/application', 'data-career-form', 'dataProtectionForm', "page === 'landing'", "page === 'careers'", "page === 'partnership'"].every(function (s) { return appJs.indexOf(s) !== -1; }));
+  check('app.js wires public legal, careers, partnership, support and landing pages', ['function initCareerSignup', 'function initLegalPages', 'function initSupportPage', 'function bindDataProtectionForm', 'function initHeroSlideshow', 'function initLandingPage', 'function initPartnershipPage', 'function bindPartnershipForm', '/api/public/careers/application', '/api/public/data-protection/accept', '/api/public/partnerships/application', 'data-career-form', 'dataProtectionForm', '#supportYear', "page === 'landing'", "page === 'careers'", "page === 'partnership'", "page === 'support'"].every(function (s) { return appJs.indexOf(s) !== -1; }));
   check('app.js sends signed-out and unauthorised users to login.html, not the landing page', appJs.indexOf("replace('login.html')") !== -1 && appJs.indexOf("replace('index.html')") === -1 && appJs.indexOf("|| 'login.html'") !== -1);
   check('app.js remains ES5-style (no arrow functions, let/const or template literals)', !/=>/.test(appJs) && !/\b(?:let|const)\s+[A-Za-z_$]/.test(appJs) && appJs.indexOf(String.fromCharCode(96)) === -1);
-  check('CSS styles public legal pages, careers forms, landing slideshow, school gallery and print output', ['.public-careers', '.career-form', '.legal-doc', '.dpa-form', '.legal-toc', '.landing-hero', '.landing-slide', '.landing-school-grid', '.landing-cta', '.careers-page-main', '.partnership-form', '@media print'].every(function (s) { return css.indexOf(s) !== -1; }));
+  check('CSS styles public legal pages, support table, landing audience cards, careers forms, landing slideshow, school gallery and print output', ['.public-careers', '.career-form', '.legal-doc', '.legal-doc code', '.support-table', '.support-table-wrap', '.landing-audience-card', '.landing-audience-grid', '.dpa-form', '.legal-toc', '.landing-hero', '.landing-slide', '.landing-school-grid', '.landing-cta', '.careers-page-main', '.partnership-form', '@media print'].every(function (s) { return css.indexOf(s) !== -1; }));
 
   let staticLeak = false;
   Object.keys(pageTexts).forEach(function (k) {
@@ -420,7 +435,7 @@ async function main() {
   check('GET /api/schools starts empty', ok(blankSchools) && arr(blankSchools.data).length === 0);
 
   const feeInfo0 = await req('GET', '/api/admin/lock/fee-info');
-  check('Fee config is 5,000 parent term fee and 10% developer fee', ok(feeInfo0) && feeInfo0.data && feeInfo0.data.feeConfig && Number(feeInfo0.data.feeConfig.parentTermFeeUgx) === 5000 && Number(feeInfo0.data.feeConfig.developerFeePercent) === 10);
+  check('Fee config is 5,000 parent term fee and 8% developer fee', ok(feeInfo0) && feeInfo0.data && feeInfo0.data.feeConfig && Number(feeInfo0.data.feeConfig.parentTermFeeUgx) === 5000 && Number(feeInfo0.data.feeConfig.developerFeePercent) === 8);
   check('Platform starts unlocked', ok(feeInfo0) && feeInfo0.data.lockStatus && feeInfo0.data.lockStatus.isLocked === false);
 
   const anonSummary = await req('GET', '/api/dashboard/summary');
@@ -756,7 +771,7 @@ async function main() {
   check('School B admin cannot read School A quiz questions (403)', otherSchoolQuestions.status === 403, 'status ' + otherSchoolQuestions.status);
 
   /* ------------------------------------------------------------------ */
-  group('6. NardoPay deposits, signed webhooks, wallet credits and the 10% developer fee');
+  group('6. NardoPay deposits, signed webhooks, wallet credits and the 8% developer fee');
   /* ------------------------------------------------------------------ */
 
   const wallet0 = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
@@ -783,7 +798,7 @@ async function main() {
   const deposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 2000, currency: 'UGX' }, tokens.PARENT);
   check('Parent starts a UGX 2,000 NardoPay deposit for their child (200)', ok(deposit) && deposit.data && deposit.data.status === 'PENDING' && deposit.data.mode === 'live' && deposit.data.provider === 'NardoPay', 'status ' + deposit.status);
   check('Deposit returns a NardoPay checkout URL from the create-link endpoint', deposit.data && typeof deposit.data.checkoutUrl === 'string' && deposit.data.checkoutUrl.indexOf(NARDO_MOCK_ORIGIN + '/checkout/') === 0, deposit.data && deposit.data.checkoutUrl);
-  check('Deposit fee is 10% (UGX 200) and net is UGX 1,800', deposit.data && Number(deposit.data.fee) === 200 && Number(deposit.data.netAmount) === 1800);
+  check('Deposit fee is 8% (UGX 160) and net is UGX 1,840', deposit.data && Number(deposit.data.fee) === 160 && Number(deposit.data.netAmount) === 1840);
   U.depositRef = deposit.data && deposit.data.referenceId;
   check('Deposit returns a server reference id', typeof U.depositRef === 'string' && U.depositRef.length > 0);
 
@@ -816,21 +831,21 @@ async function main() {
   check('Signed webhook with a mismatched user is rejected (400)', wrongUser.status === 400, 'status ' + wrongUser.status);
 
   const goodWebhook = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET);
-  check('Signed payment.completed webhook credits the wallet (200)', ok(goodWebhook) && goodWebhook.data && goodWebhook.data.status === 'SUCCESSFUL' && goodWebhook.data.credited === true && Number(goodWebhook.data.newBalance) === 1800, 'status ' + goodWebhook.status + ' ' + JSON.stringify(goodWebhook.data));
+  check('Signed payment.completed webhook credits the wallet (200)', ok(goodWebhook) && goodWebhook.data && goodWebhook.data.status === 'SUCCESSFUL' && goodWebhook.data.credited === true && Number(goodWebhook.data.newBalance) === 1840, 'status ' + goodWebhook.status + ' ' + JSON.stringify(goodWebhook.data));
   const dupWebhook = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET);
-  check('Duplicate payment.completed webhook is idempotent', ok(dupWebhook) && dupWebhook.data && dupWebhook.data.credited === false && dupWebhook.data.duplicate === true && Number(dupWebhook.data.newBalance) === 1800, JSON.stringify(dupWebhook.data));
+  check('Duplicate payment.completed webhook is idempotent', ok(dupWebhook) && dupWebhook.data && dupWebhook.data.credited === false && dupWebhook.data.duplicate === true && Number(dupWebhook.data.newBalance) === 1840, JSON.stringify(dupWebhook.data));
 
   const studentWalletAfterDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-  check('Wallet play balance is UGX 1,800 after deposit', ok(studentWalletAfterDeposit) && Number(studentWalletAfterDeposit.data.play_balance) === 1800);
+  check('Wallet play balance is UGX 1,840 after deposit', ok(studentWalletAfterDeposit) && Number(studentWalletAfterDeposit.data.play_balance) === 1840);
   const adminWalletAfterDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer platform wallet receives the UGX 200 deposit fee', ok(adminWalletAfterDeposit) && Number(adminWalletAfterDeposit.data.play_balance) === 200);
+  check('Developer platform wallet receives the UGX 160 deposit fee', ok(adminWalletAfterDeposit) && Number(adminWalletAfterDeposit.data.play_balance) === 160);
   const studentDepositTx = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id) + '/transactions', null, tokens.STUDENT);
-  check('Deposit is recorded as a net DEPOSIT transaction', ok(studentDepositTx) && arr(studentDepositTx.data).some(function (t) { return String(t.trans_type).toUpperCase() === 'DEPOSIT' && Number(t.amount) === 1800 && t.reference_text === U.depositRef; }));
+  check('Deposit is recorded as a net DEPOSIT transaction', ok(studentDepositTx) && arr(studentDepositTx.data).some(function (t) { return String(t.trans_type).toUpperCase() === 'DEPOSIT' && Number(t.amount) === 1840 && t.reference_text === U.depositRef; }));
 
   const statusCheck = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.PARENT);
-  check('Initiating parent can check deposit status (200)', ok(statusCheck) && statusCheck.data && statusCheck.data.status === 'SUCCESSFUL' && Number(statusCheck.data.netAmount) === 1800 && Number(statusCheck.data.newBalance) === 1800, 'status ' + statusCheck.status);
+  check('Initiating parent can check deposit status (200)', ok(statusCheck) && statusCheck.data && statusCheck.data.status === 'SUCCESSFUL' && Number(statusCheck.data.netAmount) === 1840 && Number(statusCheck.data.newBalance) === 1840, 'status ' + statusCheck.status);
   const statusRepeat = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.PARENT);
-  check('Repeated status checks do not re-credit the wallet', ok(statusRepeat) && Number(statusRepeat.data.newBalance) === 1800);
+  check('Repeated status checks do not re-credit the wallet', ok(statusRepeat) && Number(statusRepeat.data.newBalance) === 1840);
   const statusAdmin = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.ADMIN);
   check('Super admin can check any deposit status (200)', ok(statusAdmin) && statusAdmin.data && statusAdmin.data.status === 'SUCCESSFUL', 'status ' + statusAdmin.status);
   const statusTeacher = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.TEACHER);
@@ -840,11 +855,11 @@ async function main() {
   const statusMissing = await req('POST', '/api/payments/status', { referenceId: 'NP-DOES-NOT-EXIST' }, tokens.ADMIN);
   check('Unknown payment reference returns 404', statusMissing.status === 404, 'status ' + statusMissing.status);
   const adminWalletAfterRepeat = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer fee is credited once (platform balance still UGX 200)', Number(adminWalletAfterRepeat.data.play_balance) === 200);
+  check('Developer fee is credited once (platform balance still UGX 160)', Number(adminWalletAfterRepeat.data.play_balance) === 160);
 
   const failDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX' }, tokens.PARENT);
   const failRef = failDeposit.data && failDeposit.data.referenceId;
-  check('A second deposit starts PENDING with fee 100 and net 900', ok(failDeposit) && failDeposit.data && Number(failDeposit.data.fee) === 100 && Number(failDeposit.data.netAmount) === 900 && typeof failRef === 'string');
+  check('A second deposit starts PENDING with fee 80 and net 920', ok(failDeposit) && failDeposit.data && Number(failDeposit.data.fee) === 80 && Number(failDeposit.data.netAmount) === 920 && typeof failRef === 'string');
   const failWebhook = await sendNardoWebhook(webhookUrl, {
     event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX',
     reference: 'nardo_' + failRef,
@@ -858,9 +873,9 @@ async function main() {
   }, NARDO_WEBHOOK_SECRET);
   check('Completion event after failure is ignored and does not credit', ok(lateCompletion) && lateCompletion.data && lateCompletion.data.status === 'FAILED' && lateCompletion.data.credited === false, JSON.stringify(lateCompletion.data));
   const walletAfterFailed = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-  check('Failed deposit leaves the student balance at UGX 1,800', Number(walletAfterFailed.data.play_balance) === 1800);
+  check('Failed deposit leaves the student balance at UGX 1,840', Number(walletAfterFailed.data.play_balance) === 1840);
   const adminWalletAfterFailed = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Failed deposit credits no developer fee (platform balance still UGX 200)', Number(adminWalletAfterFailed.data.play_balance) === 200);
+  check('Failed deposit credits no developer fee (platform balance still UGX 160)', Number(adminWalletAfterFailed.data.play_balance) === 160);
 
   /* ------------------------------------------------------------------ */
   group('7. Quiz attempts: teacher timing, 3x payout, weak redirect, 2x payout and tier boundaries');
@@ -883,7 +898,7 @@ async function main() {
 
   const start1 = await req('POST', '/api/quiz/start', { studentId: U.student.id, quizId: U.quiz1.id, stakeAmount: 500 }, tokens.STUDENT);
   check('Student starts quiz 1 with a UGX 500 stake (200)', ok(start1) && start1.data && start1.data.attemptId !== undefined, 'status ' + start1.status);
-  check('Starting quiz 1 deducts the stake (balance UGX 1,300)', start1.data && Number(start1.data.newBalance) === 1300, start1.data && start1.data.newBalance);
+  check('Starting quiz 1 deducts the stake (balance UGX 1,340)', start1.data && Number(start1.data.newBalance) === 1340, start1.data && start1.data.newBalance);
   check('Start response hides answer keys', start1.data && arr(start1.data.questions).length === 5 && arr(start1.data.questions).every(function (q) { return q.correct_option === undefined; }));
   const startTimes = start1.data ? arr(start1.data.questions).map(function (q) { return Number(q.effective_time_limit_seconds); }) : [];
   check('Start response includes the teacher-set effective times', JSON.stringify(startTimes) === JSON.stringify([90, 40, 40, 40, 40]), JSON.stringify(startTimes));
@@ -900,8 +915,8 @@ async function main() {
   const r1 = submit1.data && submit1.data.result;
   check('100% uses the 3x triple tier', r1 && Number(r1.multiplier) === 3 && r1.tier === 'triple');
   check('3x gross payout is UGX 1,500, profit UGX 1,000', r1 && Number(r1.grossPayout) === 1500 && Number(r1.profit) === 1000);
-  check('Winning payout fee is 10% of profit (UGX 100)', r1 && Number(r1.fee) === 100 && Number(r1.payout) === 1400);
-  check('New play balance is UGX 2,700 (1,300 + 1,400)', r1 && Number(r1.newPlayBalance) === 2700);
+  check('Winning payout fee is 8% of profit (UGX 80)', r1 && Number(r1.fee) === 80 && Number(r1.payout) === 1420);
+  check('New play balance is UGX 2,760 (1,340 + 1,420)', r1 && Number(r1.newPlayBalance) === 2760);
   check('No savings redirect on a winning attempt', r1 && Number(r1.savingsRedirected) === 0 && Number(r1.newSavingsBalance) === 0);
 
   const dupSubmit = await req('POST', '/api/quiz/submit', { attemptId: attempt1, answers: answers1 }, tokens.STUDENT);
@@ -910,9 +925,9 @@ async function main() {
   const history = await req('GET', '/api/quiz/attempts/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
   const historyAttempt1 = ok(history) ? byId(history.data, attempt1) : null;
   check('Attempt history shows quiz 1 as GRADED with saved timing data', historyAttempt1 && historyAttempt1.status === 'GRADED' && Number(historyAttempt1.score_percentage) === 100 && JSON.stringify(historyAttempt1.question_times) === JSON.stringify([12000, 30000, 20000, 15000, 25000]), historyAttempt1 && JSON.stringify(historyAttempt1.question_times));
-  check('Graded attempt stores payout and multiplier', historyAttempt1 && Number(historyAttempt1.payout) === 1400 && Number(historyAttempt1.multiplier) === 3 && Number(historyAttempt1.dev_fee) === 100);
+  check('Graded attempt stores payout and multiplier', historyAttempt1 && Number(historyAttempt1.payout) === 1420 && Number(historyAttempt1.multiplier) === 3 && Number(historyAttempt1.dev_fee) === 80);
   const adminWalletAfterQuiz1 = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer receives the UGX 100 quiz fee (platform balance UGX 300)', Number(adminWalletAfterQuiz1.data.play_balance) === 300);
+  check('Developer receives the UGX 80 quiz fee (platform balance UGX 240)', Number(adminWalletAfterQuiz1.data.play_balance) === 240);
 
   const parentReadsAttempts = await req('GET', '/api/quiz/attempts/' + encodeURIComponent(U.student.id), null, tokens.PARENT);
   check('Linked parent can view their child attempts (200)', ok(parentReadsAttempts) && arr(parentReadsAttempts.data).length === 1, 'status ' + parentReadsAttempts.status);
@@ -943,21 +958,21 @@ async function main() {
   check('Analytics lists Student Alpha with no failures on quiz 1', ok(analytics1) && arr(analytics1.data.attempts).length === 1 && analytics1.data.attempts[0].student_name === 'Student Alpha' && arr(analytics1.data.attempts[0].failures).length === 0 && Number(analytics1.data.summary.averageScore) === 100 && Number(analytics1.data.summary.studentsWithFailures) === 0, analytics1.data && JSON.stringify(analytics1.data.summary));
 
   const start2 = await req('POST', '/api/quiz/start', { studentId: U.student.id, quizId: U.quiz2.id, stakeAmount: 500 }, tokens.STUDENT);
-  check('Student starts quiz 2 (balance UGX 2,200)', ok(start2) && Number(start2.data.newBalance) === 2200, 'status ' + start2.status);
+  check('Student starts quiz 2 (balance UGX 2,260)', ok(start2) && Number(start2.data.newBalance) === 2260, 'status ' + start2.status);
   const submit2 = await req('POST', '/api/quiz/submit', {
     attemptId: start2.data && start2.data.attemptId, answers: ['A', 'D', 'D', 'D', 'D'], questionTimes: [1000, 1000, 1000, 1000, 1000]
   }, tokens.STUDENT);
   check('Weak quiz 2 submission is graded (200)', ok(submit2) && Number(submit2.data.score) === 20, 'status ' + submit2.status + ' score ' + (submit2.data && submit2.data.score));
   const r2 = submit2.data && submit2.data.result;
   check('20% (40% and below) uses the savings redirect tier with no payout', r2 && r2.tier === 'savings_redirect' && Number(r2.multiplier) === 0 && Number(r2.payout) === 0);
-  check('Weak attempt retains 10% fee (UGX 50) and redirects UGX 450', r2 && Number(r2.fee) === 50 && Number(r2.savingsRedirected) === 450);
-  check('Weak attempt adds UGX 450 to savings and leaves play at UGX 2,200', r2 && Number(r2.newSavingsBalance) === 450 && Number(r2.newPlayBalance) === 2200);
+  check('Weak attempt retains 8% fee (UGX 40) and redirects UGX 460', r2 && Number(r2.fee) === 40 && Number(r2.savingsRedirected) === 460);
+  check('Weak attempt adds UGX 460 to savings and leaves play at UGX 2,260', r2 && Number(r2.newSavingsBalance) === 460 && Number(r2.newPlayBalance) === 2260);
   const walletAfterWeak = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-  check('Wallet shows UGX 2,200 play and UGX 450 savings', Number(walletAfterWeak.data.play_balance) === 2200 && Number(walletAfterWeak.data.savings_balance) === 450);
+  check('Wallet shows UGX 2,260 play and UGX 460 savings', Number(walletAfterWeak.data.play_balance) === 2260 && Number(walletAfterWeak.data.savings_balance) === 460);
   const studentTxWeak = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id) + '/transactions', null, tokens.STUDENT);
-  check('Weak attempt records a SAVINGS_REDIRECT transaction', ok(studentTxWeak) && arr(studentTxWeak.data).some(function (t) { return String(t.trans_type).toUpperCase() === 'SAVINGS_REDIRECT' && Number(t.amount) === 450; }));
+  check('Weak attempt records a SAVINGS_REDIRECT transaction', ok(studentTxWeak) && arr(studentTxWeak.data).some(function (t) { return String(t.trans_type).toUpperCase() === 'SAVINGS_REDIRECT' && Number(t.amount) === 460; }));
   const adminWalletAfterWeak = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer receives the UGX 50 weak-attempt fee (platform balance UGX 350)', Number(adminWalletAfterWeak.data.play_balance) === 350);
+  check('Developer receives the UGX 40 weak-attempt fee (platform balance UGX 280)', Number(adminWalletAfterWeak.data.play_balance) === 280);
 
   /* Teacher failure analytics + class leaderboard after the weak quiz 2 attempt. */
   const analytics2 = await req('GET', '/api/quiz/quizzes/' + encodeURIComponent(U.quiz2.id) + '/analytics', null, tokens.TEACHER);
@@ -991,17 +1006,17 @@ async function main() {
   check('Class leaderboard updates with the weak attempt on quiz 2', ok(lb2Student) && lb2Entries.length === 1 && lb2Entries[0].rank === 1 && Number(lb2Entries[0].score) === 20 && Number(lb2Entries[0].correct_answers) === 1 && lb2Student.data.currentStudentRank === 1, 'status ' + lb2Student.status + ' ' + JSON.stringify(lb2Entries));
 
   const start3 = await req('POST', '/api/quiz/start', { studentId: U.student.id, quizId: U.quiz3.id, stakeAmount: 500 }, tokens.STUDENT);
-  check('Student starts quiz 3 (balance UGX 1,700)', ok(start3) && Number(start3.data.newBalance) === 1700, 'status ' + start3.status);
+  check('Student starts quiz 3 (balance UGX 1,760)', ok(start3) && Number(start3.data.newBalance) === 1760, 'status ' + start3.status);
   const submit3 = await req('POST', '/api/quiz/submit', {
     attemptId: start3.data && start3.data.attemptId, answers: ['A', 'A', 'A', 'D', 'D'], questionTimes: [5000, 5000, 5000, 5000, 5000]
   }, tokens.STUDENT);
   check('Quiz 3 submission is graded at 60%', ok(submit3) && Number(submit3.data.score) === 60 && Number(submit3.data.correctAnswers) === 3, 'status ' + submit3.status + ' score ' + (submit3.data && submit3.data.score));
   const r3 = submit3.data && submit3.data.result;
   check('60% uses the 2x double tier', r3 && r3.tier === 'double' && Number(r3.multiplier) === 2);
-  check('2x payout is UGX 1,000 gross, UGX 50 fee, UGX 950 net', r3 && Number(r3.grossPayout) === 1000 && Number(r3.fee) === 50 && Number(r3.payout) === 950);
-  check('Play balance returns to UGX 2,650 and savings stays UGX 450', r3 && Number(r3.newPlayBalance) === 2650 && Number(r3.newSavingsBalance) === 450);
+  check('2x payout is UGX 1,000 gross, UGX 40 fee, UGX 960 net', r3 && Number(r3.grossPayout) === 1000 && Number(r3.fee) === 40 && Number(r3.payout) === 960);
+  check('Play balance returns to UGX 2,720 and savings stays UGX 460', r3 && Number(r3.newPlayBalance) === 2720 && Number(r3.newSavingsBalance) === 460);
   const adminWalletAfterQuiz3 = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer platform balance is UGX 400 after quiz fees', Number(adminWalletAfterQuiz3.data.play_balance) === 400);
+  check('Developer platform balance is UGX 320 after quiz fees', Number(adminWalletAfterQuiz3.data.play_balance) === 320);
 
   const quiz4Reg = await req('POST', '/api/quiz/quizzes', {
     title: 'One Question Balance Check', subjectId: U.subject.id, defaultTimeLimitSeconds: 10, className: 'S.2 West',
@@ -1078,8 +1093,8 @@ async function main() {
 
   const approvePlay = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(playReqId) + '/approve', { reason: 'School shoes approved' }, tokens.PARENT);
   check('Parent approves the PLAY request (200)', ok(approvePlay) && approvePlay.data && approvePlay.data.status === 'APPROVED', 'status ' + approvePlay.status);
-  check('Approval computes 10% fee (UGX 10) and net UGX 90', approvePlay.data && Number(approvePlay.data.fee) === 10 && Number(approvePlay.data.netAmount) === 90);
-  check('Approval deducts the UGX 100 gross from PLAY (balance UGX 2,550)', approvePlay.data && Number(approvePlay.data.newBalance) === 2550);
+  check('Approval computes 8% fee (UGX 8) and net UGX 92', approvePlay.data && Number(approvePlay.data.fee) === 8 && Number(approvePlay.data.netAmount) === 92);
+  check('Approval deducts the UGX 100 gross from PLAY (balance UGX 2,620)', approvePlay.data && Number(approvePlay.data.newBalance) === 2620);
   const doubleApprove = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(playReqId) + '/approve', {}, tokens.PARENT);
   check('Approved request cannot be reviewed again (400)', doubleApprove.status === 400, 'status ' + doubleApprove.status);
 
@@ -1087,7 +1102,7 @@ async function main() {
   check('Parent rejects the SAVINGS request (200)', ok(rejectSave) && rejectSave.data && rejectSave.data.status === 'REJECTED', 'status ' + rejectSave.status);
   check('Rejection stores the reviewer note', rejectSave.data && rejectSave.data.reason === 'Save for next term');
   const walletAfterReject = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-  check('Rejected request leaves SAVINGS unchanged at UGX 450', Number(walletAfterReject.data.savings_balance) === 450);
+  check('Rejected request leaves SAVINGS unchanged at UGX 460', Number(walletAfterReject.data.savings_balance) === 460);
   const rejectAgain = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(saveReq1Id) + '/reject', { reason: 'Again' }, tokens.PARENT);
   check('Rejected request cannot be reviewed again (400)', rejectAgain.status === 400, 'status ' + rejectAgain.status);
 
@@ -1096,12 +1111,12 @@ async function main() {
   const saveReq2Id = saveReq2.data && saveReq2.data.requestId;
   const approveSave = await req('PUT', '/api/users/withdrawal-requests/' + encodeURIComponent(saveReq2Id) + '/approve', { action: 'approve', reason: 'Approved for books' }, tokens.PARENT);
   check('Parent approves the SAVINGS request via users surface (200)', ok(approveSave) && approveSave.data && approveSave.data.status === 'APPROVED', 'status ' + approveSave.status);
-  check('Savings approval deducts gross UGX 200 (new savings UGX 250)', approveSave.data && Number(approveSave.data.newBalance) === 250 && approveSave.data.source === 'SAVINGS');
-  check('Savings approval computes UGX 20 fee and UGX 180 net', approveSave.data && Number(approveSave.data.fee) === 20 && Number(approveSave.data.netAmount) === 180);
+  check('Savings approval deducts gross UGX 200 (new savings UGX 260)', approveSave.data && Number(approveSave.data.newBalance) === 260 && approveSave.data.source === 'SAVINGS');
+  check('Savings approval computes UGX 16 fee and UGX 184 net', approveSave.data && Number(approveSave.data.fee) === 16 && Number(approveSave.data.netAmount) === 184);
   const walletAfterApprovals = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-  check('Wallet after approvals is UGX 2,550 play and UGX 250 savings', Number(walletAfterApprovals.data.play_balance) === 2550 && Number(walletAfterApprovals.data.savings_balance) === 250);
+  check('Wallet after approvals is UGX 2,620 play and UGX 260 savings', Number(walletAfterApprovals.data.play_balance) === 2620 && Number(walletAfterApprovals.data.savings_balance) === 260);
   const adminWalletBeforePayouts = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer wallet still holds UGX 400 before payouts', Number(adminWalletBeforePayouts.data.play_balance) === 400);
+  check('Developer wallet still holds UGX 320 before payouts', Number(adminWalletBeforePayouts.data.play_balance) === 320);
 
   const studentPayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(playReqId) + '/payout', { phone: '0770123456' }, tokens.STUDENT);
   check('Student cannot pay out a withdrawal (403)', studentPayout.status === 403, 'status ' + studentPayout.status);
@@ -1112,29 +1127,29 @@ async function main() {
 
   const parentPayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(playReqId) + '/payout', { phone: '0770123456' }, tokens.PARENT);
   check('Linked parent records the approved PLAY payout manually (200)', ok(parentPayout), 'status ' + parentPayout.status);
-  check('Payout reports PAID with gross 100, fee 10 and net 90', parentPayout.data && parentPayout.data.status === 'PAID' && Number(parentPayout.data.grossAmount) === 100 && Number(parentPayout.data.fee) === 10 && Number(parentPayout.data.netAmount) === 90);
+  check('Payout reports PAID with gross 100, fee 8 and net 92', parentPayout.data && parentPayout.data.status === 'PAID' && Number(parentPayout.data.grossAmount) === 100 && Number(parentPayout.data.fee) === 8 && Number(parentPayout.data.netAmount) === 92);
   check('Payout sends to normalised parent phone 256770123456', parentPayout.data && parentPayout.data.phone === '256770123456');
   check('Manual payout is recorded immediately with a payout reference', parentPayout.data && parentPayout.data.mode === 'manual' && parentPayout.data.payoutMode === 'manual' && parentPayout.data.referenceId === 'WR-PAY-' + playReqId);
 
   const adminWalletAfterPayout1 = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer fee UGX 10 is credited when the payout happens (balance UGX 410)', Number(adminWalletAfterPayout1.data.play_balance) === 410);
+  check('Developer fee UGX 8 is credited when the payout happens (balance UGX 328)', Number(adminWalletAfterPayout1.data.play_balance) === 328);
   const payoutAgain = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(playReqId) + '/payout', { phone: '0770123456' }, tokens.PARENT);
   check('An already PAID request cannot be paid out twice (400)', payoutAgain.status === 400, 'status ' + payoutAgain.status);
   const adminWalletAfterPayoutAgain = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Duplicate payout attempt does not credit another fee', Number(adminWalletAfterPayoutAgain.data.play_balance) === 410);
+  check('Duplicate payout attempt does not credit another fee', Number(adminWalletAfterPayoutAgain.data.play_balance) === 328);
 
   const adminPayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(saveReq2Id) + '/payout', { phone: '0771000001' }, tokens.ADMIN);
   check('Super admin pays out the approved SAVINGS request (200)', ok(adminPayout) && adminPayout.data && adminPayout.data.status === 'PAID', 'status ' + adminPayout.status);
-  check('Savings payout reports gross 200, fee 20 and net 180', adminPayout.data && Number(adminPayout.data.grossAmount) === 200 && Number(adminPayout.data.fee) === 20 && Number(adminPayout.data.netAmount) === 180);
+  check('Savings payout reports gross 200, fee 16 and net 184', adminPayout.data && Number(adminPayout.data.grossAmount) === 200 && Number(adminPayout.data.fee) === 16 && Number(adminPayout.data.netAmount) === 184);
   check('Savings manual payout records phone 256771000001 and a payout reference', adminPayout.data && adminPayout.data.mode === 'manual' && adminPayout.data.phone === '256771000001' && adminPayout.data.payoutReference === 'WR-PAY-' + saveReq2Id);
   const adminWalletFinal = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer platform balance is UGX 430 after both payouts', Number(adminWalletFinal.data.play_balance) === 430);
+  check('Developer platform balance is UGX 344 after both payouts', Number(adminWalletFinal.data.play_balance) === 344);
 
   const parentPaidList = await req('GET', '/api/payments/withdraw-requests', null, tokens.PARENT);
   const paidPlay = ok(parentPaidList) ? byId(parentPaidList.data, playReqId) : null;
   const paidSave = ok(parentPaidList) ? byId(parentPaidList.data, saveReq2Id) : null;
-  check('Paid PLAY request is PAID with payout metadata', paidPlay && paidPlay.status === 'PAID' && paidPlay.payout_phone === '256770123456' && Number(paidPlay.net_amount) === 90 && Boolean(paidPlay.paid_at));
-  check('Paid SAVINGS request is PAID with fee and net stored', paidSave && paidSave.status === 'PAID' && Number(paidSave.fee) === 20 && Number(paidSave.net_amount) === 180 && paidSave.payout_phone === '256771000001');
+  check('Paid PLAY request is PAID with payout metadata', paidPlay && paidPlay.status === 'PAID' && paidPlay.payout_phone === '256770123456' && Number(paidPlay.net_amount) === 92 && Boolean(paidPlay.paid_at));
+  check('Paid SAVINGS request is PAID with fee and net stored', paidSave && paidSave.status === 'PAID' && Number(paidSave.fee) === 16 && Number(paidSave.net_amount) === 184 && paidSave.payout_phone === '256771000001');
 
   const directStudentWithdraw = await req('POST', '/api/payments/withdraw', { userId: U.student.id, amount: 100, source: 'PLAY', phone: '0770123456' }, tokens.STUDENT);
   check('Student cannot bypass the request flow with a direct withdrawal (403)', directStudentWithdraw.status === 403, 'status ' + directStudentWithdraw.status);
@@ -1211,7 +1226,7 @@ async function main() {
   const lockedStatus = await req('GET', '/api/admin/lock/status');
   check('Public lock status reports locked', ok(lockedStatus) && lockedStatus.data && lockedStatus.data.isLocked === true);
   check('Lock status records who locked it and the message', lockedStatus.data && lockedStatus.data.lockedBy === U.admin.username && lockedStatus.data.message === 'Smoke test maintenance window');
-  check('Lock status carries the fee config too', lockedStatus.data && Number(lockedStatus.data.feeConfig.parentTermFeeUgx) === 5000 && Number(lockedStatus.data.feeConfig.developerFeePercent) === 10);
+  check('Lock status carries the fee config too', lockedStatus.data && Number(lockedStatus.data.feeConfig.parentTermFeeUgx) === 5000 && Number(lockedStatus.data.feeConfig.developerFeePercent) === 8);
 
   const lockedFeeInfo = await req('GET', '/api/admin/lock/fee-info');
   check('Fee info reports the locked state', ok(lockedFeeInfo) && lockedFeeInfo.data && lockedFeeInfo.data.lockStatus && lockedFeeInfo.data.lockStatus.isLocked === true);
@@ -1422,37 +1437,37 @@ async function main() {
     Number(counts.parents) === 2 && Number(counts.schoolAdmins) === 2 && Number(counts.admins) === 1 &&
     Number(counts.pendingSchools) === 0 && Number(counts.pendingUsers) === 0,
     JSON.stringify(counts));
-  check('Summary totals match the ledger (staked 1500, savings 250, payouts 2350, dev fees 430)',
-    Number(summary.data.totalStaked) === 1500 && Number(summary.data.totalSavings) === 250 &&
-    Number(summary.data.totalPayouts) === 2350 && Number(summary.data.totalDevFees) === 430,
+  check('Summary totals match the ledger (staked 1500, savings 260, payouts 2380, dev fees 344)',
+    Number(summary.data.totalStaked) === 1500 && Number(summary.data.totalSavings) === 260 &&
+    Number(summary.data.totalPayouts) === 2380 && Number(summary.data.totalDevFees) === 344,
     summary.data && JSON.stringify({ staked: summary.data.totalStaked, savings: summary.data.totalSavings, payouts: summary.data.totalPayouts, dev: summary.data.totalDevFees }));
   check('Summary counts 3 attempts and 3 graded attempts', Number(counts.attempts) === 3 && Number(counts.gradedAttempts) === 3);
   check('Summary average score is 60%', Number(summary.data.avgScores) === 60, summary.data && summary.data.avgScores);
   const top = arr(summary.data && summary.data.topStudents);
   check('Top students list contains Student Alpha with 3 attempts', top.length === 1 && String(top[0].id) === String(U.student.id) && Number(top[0].attempts) === 3 && Number(top[0].bestScore) === 100, JSON.stringify(top.map(function (t) { return { id: t.id, attempts: t.attempts, avg: t.avgScore }; })));
-  check('Top student wallet reflects play 2550 and savings 250', top[0] && Number(top[0].play_balance) === 2550 && Number(top[0].savings_balance) === 250);
+  check('Top student wallet reflects play 2620 and savings 260', top[0] && Number(top[0].play_balance) === 2620 && Number(top[0].savings_balance) === 260);
 
   const developer = await req('GET', '/api/dashboard/developer', null, tokens.ADMIN);
-  check('Developer dashboard returns 10% fee stats (6 fees totalling UGX 430)', ok(developer) && developer.data && Number(developer.data.totalDevFees) === 430 && Number(developer.data.feeCount) === 6 && Number(developer.data.developerFeePercent) === 10, 'status ' + developer.status);
-  check('Developer platform wallet balance is UGX 430', developer.data && Number(developer.data.platformWalletBalance) === 430);
-  check('Developer fee config is reported correctly', developer.data && developer.data.feeConfig && Number(developer.data.feeConfig.parentTermFeeUgx) === 5000 && Number(developer.data.feeConfig.developerFeePercent) === 10);
+  check('Developer dashboard returns 8% fee stats (6 fees totalling UGX 344)', ok(developer) && developer.data && Number(developer.data.totalDevFees) === 344 && Number(developer.data.feeCount) === 6 && Number(developer.data.developerFeePercent) === 8, 'status ' + developer.status);
+  check('Developer platform wallet balance is UGX 344', developer.data && Number(developer.data.platformWalletBalance) === 344);
+  check('Developer fee config is reported correctly', developer.data && developer.data.feeConfig && Number(developer.data.feeConfig.parentTermFeeUgx) === 5000 && Number(developer.data.feeConfig.developerFeePercent) === 8);
 
   const devLogs = await req('GET', '/api/dashboard/developer/logs', null, tokens.ADMIN);
   const logRows = arr(devLogs.data);
   check('Developer log lists all 6 DEV_FEE transactions', ok(devLogs) && logRows.length === 6 && logRows.every(function (t) { return String(t.trans_type).toUpperCase() === 'DEV_FEE'; }));
   const feeAmounts = logRows.map(function (t) { return Number(t.amount); }).sort(function (a, b) { return a - b; });
-  check('Fee ledger amounts are 10, 20, 50, 50, 100 and 200', JSON.stringify(feeAmounts) === JSON.stringify([10, 20, 50, 50, 100, 200]), JSON.stringify(feeAmounts));
+  check('Fee ledger amounts are 8, 16, 40, 40, 80 and 160', JSON.stringify(feeAmounts) === JSON.stringify([8, 16, 40, 40, 80, 160]), JSON.stringify(feeAmounts));
   check('Developer logs are enriched with the platform wallet owner', logRows.every(function (t) { return t.user_name === U.admin.username && t.wallet_user_id === U.admin.id; }));
   check('Fee ledger references are unique', new Set(logRows.map(function (t) { return t.reference_text; })).size === 6);
 
   const adminTx = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id) + '/transactions', null, tokens.ADMIN);
   check('Platform wallet ledger contains only the 6 developer fees', ok(adminTx) && arr(adminTx.data).length === 6 && arr(adminTx.data).every(function (t) { return String(t.trans_type).toUpperCase() === 'DEV_FEE'; }));
-  check('Platform wallet transaction total equals UGX 430', ok(adminTx) && arr(adminTx.data).reduce(function (sum, t) { return sum + Number(t.amount); }, 0) === 430);
+  check('Platform wallet transaction total equals UGX 344', ok(adminTx) && arr(adminTx.data).reduce(function (sum, t) { return sum + Number(t.amount); }, 0) === 344);
 
   const studentTx = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id) + '/transactions', null, tokens.PARENT);
   const withdrawalTxs = arr(studentTx.data).filter(function (t) { return String(t.trans_type).toUpperCase() === 'WITHDRAWAL'; });
   check('Parent sees the two WITHDRAWAL ledger entries at gross amounts', ok(studentTx) && withdrawalTxs.length === 2 && withdrawalTxs.some(function (t) { return Number(t.amount) === 100; }) && withdrawalTxs.some(function (t) { return Number(t.amount) === 200; }));
-  check('Withdrawal ledger entries describe the 10% developer fee', withdrawalTxs.every(function (t) { return /10% developer fee/i.test(String(t.description || '')); }));
+  check('Withdrawal ledger entries describe the 8% developer fee', withdrawalTxs.every(function (t) { return /8% developer fee/i.test(String(t.description || '')); }));
 
   const adminSchools = await req('GET', '/api/schools', null, tokens.ADMIN);
   const schoolARow = ok(adminSchools) ? arr(adminSchools.data).find(function (s) { return s.code === U.codeA; }) : null;
@@ -1462,8 +1477,8 @@ async function main() {
   const report = await req('GET', '/api/reports/' + encodeURIComponent(U.codeA), null, tokens.ADMIN);
   check('School A report loads for the super admin (200)', ok(report) && report.data && report.data.school && report.data.school.code === U.codeA, 'status ' + report.status);
   const totals = (report.data && report.data.totals) || {};
-  check('Report totals reflect 3 students, 3 graded attempts, staked 1500, payouts 2350, savings 250', Number(totals.students) === 3 && Number(totals.gradedAttempts) === 3 && Number(totals.totalStaked) === 1500 && Number(totals.totalPayouts) === 2350 && Number(totals.totalSavings) === 250, JSON.stringify(totals));
-  check('Report attempts developer fees total UGX 200', Number(totals.totalDevFees) === 200);
+  check('Report totals reflect 3 students, 3 graded attempts, staked 1500, payouts 2380, savings 260', Number(totals.students) === 3 && Number(totals.gradedAttempts) === 3 && Number(totals.totalStaked) === 1500 && Number(totals.totalPayouts) === 2380 && Number(totals.totalSavings) === 260, JSON.stringify(totals));
+  check('Report attempts developer fees total UGX 160', Number(totals.totalDevFees) === 160);
   const rankings = arr(report.data && report.data.rankings);
   check('Rankings put Student Alpha first with 60% average', rankings.length === 3 && String(rankings[0].student_id) === String(U.student.id) && rankings[0].rank === 1 && Number(rankings[0].avgScore) === 60, JSON.stringify(rankings.map(function (r) { return { rank: r.rank, avg: r.avgScore }; })));
   check('Subject performance includes Mathematics with 3 attempts', arr(report.data && report.data.subjectPerformance).some(function (s) { return s.subject_name === 'Mathematics' && Number(s.attempts) === 3 && Number(s.avgScore) === 60; }));
@@ -1514,7 +1529,7 @@ async function main() {
   const financeOtherSchoolView = await req('GET', '/api/schools/' + encodeURIComponent(U.codeB), null, tokens.FINANCE);
   check('Finance admin cannot read another school (403)', financeOtherSchoolView.status === 403, 'status ' + financeOtherSchoolView.status);
   const financeReadsStudentWallet = await req('GET', '/api/users/' + encodeURIComponent(U.student.id) + '/wallet', null, tokens.FINANCE);
-  check('Finance admin can view a School A student wallet (200)', ok(financeReadsStudentWallet) && Number(financeReadsStudentWallet.data.play_balance) === 2550 && Number(financeReadsStudentWallet.data.savings_balance) === 250, 'status ' + financeReadsStudentWallet.status);
+  check('Finance admin can view a School A student wallet (200)', ok(financeReadsStudentWallet) && Number(financeReadsStudentWallet.data.play_balance) === 2620 && Number(financeReadsStudentWallet.data.savings_balance) === 260, 'status ' + financeReadsStudentWallet.status);
   const financeReadsOtherWallet = await req('GET', '/api/wallet/' + encodeURIComponent(U.parentB.id), null, tokens.FINANCE);
   check('Finance admin cannot view a School B wallet (403)', financeReadsOtherWallet.status === 403, 'status ' + financeReadsOtherWallet.status);
   const financeSummary = await req('GET', '/api/dashboard/summary', null, tokens.FINANCE);
@@ -1529,18 +1544,18 @@ async function main() {
   check('Finance admin cannot deposit into a School B wallet (403)', financeCrossDeposit.status === 403, 'status ' + financeCrossDeposit.status);
   const financeDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student2.id, amount: 1000, currency: 'UGX' }, tokens.FINANCE);
   check('Finance admin starts a UGX 1,000 NardoPay deposit for a School A student (200)', ok(financeDeposit) && financeDeposit.data && financeDeposit.data.status === 'PENDING' && financeDeposit.data.mode === 'live', 'status ' + financeDeposit.status);
-  check('Finance deposit quotes UGX 900 net after the UGX 100 developer fee', financeDeposit.data && Number(financeDeposit.data.fee) === 100 && Number(financeDeposit.data.netAmount) === 900);
+  check('Finance deposit quotes UGX 920 net after the UGX 80 developer fee', financeDeposit.data && Number(financeDeposit.data.fee) === 80 && Number(financeDeposit.data.netAmount) === 920);
   const financeDepositRef = financeDeposit.data && financeDeposit.data.referenceId;
   const financeWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
     event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
     reference: 'nardo_' + financeDepositRef,
     metadata: { deposit_reference: financeDepositRef, user_id: U.student2.id }
   }, NARDO_WEBHOOK_SECRET);
-  check('Signed NardoPay webhook credits the finance deposit', ok(financeWebhook) && financeWebhook.data && financeWebhook.data.credited === true && Number(financeWebhook.data.newBalance) === 900, JSON.stringify(financeWebhook.data));
+  check('Signed NardoPay webhook credits the finance deposit', ok(financeWebhook) && financeWebhook.data && financeWebhook.data.credited === true && Number(financeWebhook.data.newBalance) === 920, JSON.stringify(financeWebhook.data));
   const financeStatus = await req('POST', '/api/payments/status', { referenceId: financeDepositRef }, tokens.FINANCE);
-  check('Finance admin can check their own deposit status (200)', ok(financeStatus) && financeStatus.data && financeStatus.data.status === 'SUCCESSFUL' && Number(financeStatus.data.newBalance) === 900 && financeStatus.data.credited === true, 'status ' + financeStatus.status);
+  check('Finance admin can check their own deposit status (200)', ok(financeStatus) && financeStatus.data && financeStatus.data.status === 'SUCCESSFUL' && Number(financeStatus.data.newBalance) === 920 && financeStatus.data.credited === true, 'status ' + financeStatus.status);
   const devWalletAfterFinanceDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Developer fee wallet rises to UGX 530 after the finance deposit', Number(devWalletAfterFinanceDeposit.data.play_balance) === 530);
+  check('Developer fee wallet rises to UGX 424 after the finance deposit', Number(devWalletAfterFinanceDeposit.data.play_balance) === 424);
 
   const gammaReg = await req('POST', '/api/users/register', { username: 'Student Gamma', email: gammaEmail, role: 'STUDENT', schoolCode: U.codeB, className: 'S.1 East' }, tokens.ADMIN);
   check('Super admin creates a School B student for scoping checks (201)', gammaReg.status === 201 && gammaReg.data && gammaReg.data.user && gammaReg.data.user.school_code === U.codeB, 'status ' + gammaReg.status);
@@ -1555,7 +1570,7 @@ async function main() {
     reference: 'nardo_' + (gammaDeposit.data && gammaDeposit.data.referenceId),
     metadata: { deposit_reference: gammaDeposit.data && gammaDeposit.data.referenceId, user_id: gammaUserId }
   }, NARDO_WEBHOOK_SECRET);
-  check('Signed webhook credits the School B student UGX 90 net', ok(gammaWebhook) && gammaWebhook.data && gammaWebhook.data.credited === true && Number(gammaWebhook.data.newBalance) === 90, JSON.stringify(gammaWebhook.data));
+  check('Signed webhook credits the School B student UGX 92 net', ok(gammaWebhook) && gammaWebhook.data && gammaWebhook.data.credited === true && Number(gammaWebhook.data.newBalance) === 92, JSON.stringify(gammaWebhook.data));
   const financeCrossStatus = await req('POST', '/api/payments/status', { referenceId: gammaDeposit.data && gammaDeposit.data.referenceId }, tokens.FINANCE);
   check('Finance admin cannot check a School B deposit status (403)', financeCrossStatus.status === 403, 'status ' + financeCrossStatus.status);
   const gammaRequest = await req('POST', '/api/users/' + encodeURIComponent(gammaReg.data && gammaReg.data.user.id) + '/withdrawal-request', { amount: 50, source: 'PLAY', teacherPhone: '0771000052', studentName: 'Student Gamma', reason: 'School B request' }, gammaToken);
@@ -1578,15 +1593,15 @@ async function main() {
 
   const financeApprove = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/approve', { reason: 'Approved by finance' }, tokens.FINANCE);
   check('Finance admin approves a same-school withdrawal request (200)', ok(financeApprove) && financeApprove.data && financeApprove.data.status === 'APPROVED', 'status ' + financeApprove.status);
-  check('Finance approval deducts UGX 300 gross (balance UGX 600), fee UGX 30 and net UGX 270', financeApprove.data && Number(financeApprove.data.newBalance) === 600 && Number(financeApprove.data.fee) === 30 && Number(financeApprove.data.netAmount) === 270);
+  check('Finance approval deducts UGX 300 gross (balance UGX 620), fee UGX 24 and net UGX 276', financeApprove.data && Number(financeApprove.data.newBalance) === 620 && Number(financeApprove.data.fee) === 24 && Number(financeApprove.data.netAmount) === 276);
   const financeApproveAgain = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/approve', {}, tokens.FINANCE);
   check('Finance admin cannot review an already approved request (400)', financeApproveAgain.status === 400, 'status ' + financeApproveAgain.status);
   const financePayout = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRequestId) + '/payout', { phone: '0771000055' }, tokens.FINANCE);
   check('Finance admin records the approved withdrawal payout manually (200)', ok(financePayout) && financePayout.data && financePayout.data.status === 'PAID' && financePayout.data.mode === 'manual', 'status ' + financePayout.status);
-  check('Finance payout reports gross 300, fee 30, net 270 and teacher phone 256771000055', financePayout.data && Number(financePayout.data.grossAmount) === 300 && Number(financePayout.data.fee) === 30 && Number(financePayout.data.netAmount) === 270 && financePayout.data.phone === '256771000055' && financePayout.data.payoutMode === 'manual');
+  check('Finance payout reports gross 300, fee 24, net 276 and teacher phone 256771000055', financePayout.data && Number(financePayout.data.grossAmount) === 300 && Number(financePayout.data.fee) === 24 && Number(financePayout.data.netAmount) === 276 && financePayout.data.phone === '256771000055' && financePayout.data.payoutMode === 'manual');
   const financePaidRowList = await req('GET', '/api/payments/withdraw-requests', null, tokens.FINANCE);
   const financePaidRow = ok(financePaidRowList) ? byId(financePaidRowList.data, financeRequestId) : null;
-  check('Finance-admin paid request stores PAID, net and payout phone', financePaidRow && financePaidRow.status === 'PAID' && Number(financePaidRow.fee) === 30 && Number(financePaidRow.net_amount) === 270 && financePaidRow.payout_phone === '256771000055' && financePaidRow.teacher_phone === '256771000055' && financePaidRow.reviewer_name === 'Finance Alpha');
+  check('Finance-admin paid request stores PAID, net and payout phone', financePaidRow && financePaidRow.status === 'PAID' && Number(financePaidRow.fee) === 24 && Number(financePaidRow.net_amount) === 276 && financePaidRow.payout_phone === '256771000055' && financePaidRow.teacher_phone === '256771000055' && financePaidRow.reviewer_name === 'Finance Alpha');
 
   const financeRejectRequest = await req('POST', '/api/users/' + encodeURIComponent(U.student2.id) + '/withdrawal-request', { amount: 100, source: 'PLAY', teacherPhone: '0771000056', studentName: 'Student Beta', reason: 'Reject test' }, tokens.STUDENT2);
   check('School A student submits a second request for finance rejection (201)', financeRejectRequest.status === 201 && financeRejectRequest.data && financeRejectRequest.data.requestId !== undefined, 'status ' + financeRejectRequest.status);
@@ -1594,10 +1609,10 @@ async function main() {
   const financeReject = await req('POST', '/api/payments/withdraw-requests/' + encodeURIComponent(financeRejectId) + '/reject', { reason: 'Missing receipt' }, tokens.FINANCE);
   check('Finance admin rejects a same-school withdrawal request with a reason (200)', ok(financeReject) && financeReject.data && financeReject.data.status === 'REJECTED' && financeReject.data.reason === 'Missing receipt', 'status ' + financeReject.status);
   const financeWalletAfter = await req('GET', '/api/users/' + encodeURIComponent(U.student2.id) + '/wallet', null, tokens.FINANCE);
-  check('Rejected request leaves student2 balance at UGX 600 after the paid withdrawal', ok(financeWalletAfter) && Number(financeWalletAfter.data.play_balance) === 600 && Number(financeWalletAfter.data.savings_balance) === 0, 'status ' + financeWalletAfter.status);
+  check('Rejected request leaves student2 balance at UGX 620 after the paid withdrawal', ok(financeWalletAfter) && Number(financeWalletAfter.data.play_balance) === 620 && Number(financeWalletAfter.data.savings_balance) === 0, 'status ' + financeWalletAfter.status);
 
   const financeDevSummary = await req('GET', '/api/dashboard/developer', null, tokens.ADMIN);
-  check('Developer ledger records 9 fee events totalling UGX 570 after finance flows', ok(financeDevSummary) && Number(financeDevSummary.data.feeCount) === 9 && Number(financeDevSummary.data.totalDevFees) === 570 && Number(financeDevSummary.data.platformWalletBalance) === 570, financeDevSummary.data && JSON.stringify({ feeCount: financeDevSummary.data.feeCount, totalDevFees: financeDevSummary.data.totalDevFees, balance: financeDevSummary.data.platformWalletBalance }));
+  check('Developer ledger records 9 fee events totalling UGX 456 after finance flows', ok(financeDevSummary) && Number(financeDevSummary.data.feeCount) === 9 && Number(financeDevSummary.data.totalDevFees) === 456 && Number(financeDevSummary.data.platformWalletBalance) === 456, financeDevSummary.data && JSON.stringify({ feeCount: financeDevSummary.data.feeCount, totalDevFees: financeDevSummary.data.totalDevFees, balance: financeDevSummary.data.platformWalletBalance }));
   const financeAdminSummaryCheck = await req('GET', '/api/users', null, tokens.FINANCE);
   check('Finance admin remains scoped after processing flows', ok(financeAdminSummaryCheck) && arr(financeAdminSummaryCheck.data).every(function (u) { return u.school_code === U.codeA; }));
 

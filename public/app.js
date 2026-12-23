@@ -7,6 +7,9 @@
   var ROLE_TONE = { STUDENT: '', PARENT: 'green', TEACHER: 'blue', SCHOOL_ADMIN: 'gold', FINANCE_ADMIN: 'blue', ADMIN: 'gold' };
   var THEMES = ['blue', 'black', 'white'];
   var THEME_LABELS = { blue: 'Day', black: 'Ink', white: 'Paper' };
+  /* Shared developer fee rate (matches FEE_CONFIG.developerFeePercent server-side). */
+  var DEVELOPER_FEE_PERCENT = 8;
+  var DEVELOPER_FEE_RATE = DEVELOPER_FEE_PERCENT / 100;
   /* Module-level modal / quiz timer state */
   var modalTimer = null;
   var modalReturnFocus = null;
@@ -943,10 +946,10 @@
       var isAdmin = role === 'ADMIN';
       var isParent = role === 'PARENT';
       var isStudent = role === 'STUDENT';
-      var fee = { parentTermFeeUgx: 5000, developerFeePercent: 10 };
+      var fee = { parentTermFeeUgx: 5000, developerFeePercent: DEVELOPER_FEE_PERCENT };
       var amount = Number(data.amount || fee.parentTermFeeUgx || 5000);
       var feeLine = amount.toLocaleString('en-US') + ' Ugx per parent per term; ' +
-        Number(fee.developerFeePercent || 10) + '% developer fee on transactions.';
+        Number(fee.developerFeePercent || DEVELOPER_FEE_PERCENT) + '% developer fee on transactions.';
 
       /* A subscribed parent (or the student of a subscribed parent) can use the
        * app even while the platform stays locked, so no modal is shown. */
@@ -1220,6 +1223,12 @@
   /* ------------------------------------------------------------------ */
   /* Public legal pages + careers sign-up forms                         */
   /* ------------------------------------------------------------------ */
+
+  function initSupportPage() {
+    applyTheme(currentTheme());
+    bindThemeButtons();
+    setText('#supportYear', String(new Date().getFullYear()));
+  }
 
   function initLegalPages() {
     applyTheme(currentTheme());
@@ -2003,7 +2012,7 @@
               '<div class="wallet-balance play"><span>Play balance</span><strong>' + esc(money(balance)) + '</strong></div>' +
               '<div class="wallet-balance savings"><span>Savings balance</span><strong>' + esc(money((state.wallet && state.wallet.savings_balance) || 0)) + '</strong></div>' +
             '</div>' +
-            '<div class="alert info">Your stake is deducted when you start. Score 41% or more to earn a payout. A score of 40% or below moves 90% of the stake into your savings wallet and 10% goes to the developer as a platform fee (10% developer fee on transactions).</div>' +
+            '<div class="alert info">Your stake is deducted when you start. Score 41% or more to earn a payout. A score of 40% or below moves ' + (100 - DEVELOPER_FEE_PERCENT) + '% of the stake into your savings wallet and ' + DEVELOPER_FEE_PERCENT + '% goes to the developer as a platform fee (' + DEVELOPER_FEE_PERCENT + '% developer fee on transactions).</div>' +
             '<div class="field">' +
               '<label for="stakeAmount">Stake amount</label>' +
               '<div class="input-prefix-wrap"><span class="input-prefix">UGX</span><input id="stakeAmount" class="input" type="number" inputmode="numeric" min="100" step="50" value="500" data-autofocus></div>' +
@@ -2309,7 +2318,7 @@
         ' platform fee. Protected savings now holds ' + esc(money(r.newSavingsBalance)) + '.</div></div>';
     } else if (Number(r.fee || 0) > 0) {
       noteHtml = '<div class="alert success"><div><strong>Payout complete.</strong> ' + esc(money(r.payout)) +
-        ' was credited to your play balance after a ' + esc(money(r.fee)) + ' developer fee (10% of profit).</div></div>';
+        ' was credited to your play balance after a ' + esc(money(r.fee)) + ' developer fee (' + DEVELOPER_FEE_PERCENT + '% of profit).</div></div>';
     } else {
       noteHtml = '<div class="alert success"><div><strong>Stake returned.</strong> Your ' + esc(money(r.stake)) + ' stake is back in your play balance.</div></div>';
     }
@@ -2545,7 +2554,7 @@
         var approved = r.status === 'APPROVED';
         var source = String(r.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'Savings' : 'Play';
         var gross = Number(r.amount || 0);
-        var fee = Number(r.fee || 0) || Math.round(gross * 0.1 * 100) / 100;
+        var fee = Number(r.fee || 0) || Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
         var net = r.net_amount !== undefined && r.net_amount !== null ? Number(r.net_amount) : Math.round((gross - fee) * 100) / 100;
         var actions = '';
         if (pending) {
@@ -2556,7 +2565,7 @@
         } else if (approved) {
           actions = '<div class="request-actions">' +
             '<button type="button" class="btn sm js-payout-action" data-request-id="' + esc(r.id) + '">Record manual payout</button>' +
-            '<span class="help">Gross was deducted at approval. Pay the net ' + esc(money(net)) + ' outside the app (mobile money or cash), then record it here as paid; the 10% developer fee ' + esc(money(fee)) + ' is retained.</span>' +
+            '<span class="help">Gross was deducted at approval. Pay the net ' + esc(money(net)) + ' outside the app (mobile money or cash), then record it here as paid; the ' + DEVELOPER_FEE_PERCENT + '% developer fee ' + esc(money(fee)) + ' is retained.</span>' +
           '</div>';
         }
         return '<div class="request-card">' +
@@ -2672,7 +2681,7 @@
           '<div class="field">' +
             '<label for="depositAmount">Amount</label>' +
             '<div class="input-prefix-wrap"><span class="input-prefix">UGX</span><input id="depositAmount" class="input" type="number" inputmode="numeric" min="100" step="100" value="1000" data-autofocus></div>' +
-            '<span class="help">Deposits credit the play balance with the net amount after a 10% developer fee. You will be redirected to NardoPay secure checkout to complete payment; the wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
+            '<span class="help">Deposits credit the play balance with the net amount after an ' + DEVELOPER_FEE_PERCENT + '% developer fee. You will be redirected to NardoPay secure checkout to complete payment; the wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
           '</div>' +
           '<div class="row" aria-label="Quick deposit amounts">' +
             '<button type="button" class="chip js-deposit-quick" data-amount="1000">UGX 1,000</button>' +
@@ -2711,7 +2720,7 @@
 
     function openPayoutModal(reqItem) {
       var gross = Number(reqItem.amount || 0);
-      var fee = Math.round(gross * 0.1 * 100) / 100;
+      var fee = Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
       var net = Math.round((gross - fee) * 100) / 100;
       var source = String(reqItem.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'protected savings' : 'play balance';
       var defaultPhone = reqItem.teacher_phone || user.phone_number || '';
@@ -2724,10 +2733,10 @@
           '</div>' +
           '<div class="fee-box">' +
             '<div><strong>Gross approved:</strong> ' + esc(money(gross)) + ' (deducted from ' + esc(source) + ' at approval)</div>' +
-            '<div><strong>Developer fee (10%):</strong> ' + esc(money(fee)) + ' retained by the platform</div>' +
+            '<div><strong>Developer fee (' + DEVELOPER_FEE_PERCENT + '%):</strong> ' + esc(money(fee)) + ' retained by the platform</div>' +
             '<div><strong>Net payout to phone:</strong> ' + esc(money(net)) + '</div>' +
           '</div>' +
-          '<p class="small muted">Pay the net amount outside the app (mobile money or cash) to this phone number, then record it here as paid. The 10% developer fee is retained by the platform. An optional transaction reference is saved for audit.</p>' +
+          '<p class="small muted">Pay the net amount outside the app (mobile money or cash) to this phone number, then record it here as paid. The ' + DEVELOPER_FEE_PERCENT + '% developer fee is retained by the platform. An optional transaction reference is saved for audit.</p>' +
           '<div id="payoutAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
             '<label for="payoutPhone">Teacher / payout phone number</label>' +
@@ -2773,7 +2782,7 @@
       var isApprove = action === 'approve';
       var source = String(reqItem.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'protected savings' : 'play balance';
       var gross = Number(reqItem.amount || 0);
-      var fee = Math.round(gross * 0.1 * 100) / 100;
+      var fee = Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
       var net = Math.round((gross - fee) * 100) / 100;
       var bodyHtml =
         '<div class="stack-sm">' +
@@ -2784,7 +2793,7 @@
           '</div>' +
           '<div class="fee-box"><strong>Reason given:</strong> ' + esc(reqItem.reason || 'No reason given') + '</div>' +
           '<p class="small muted">' + (isApprove
-            ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source) + ' immediately and holds the request as APPROVED. The 10% developer fee (' + esc(money(fee)) + ') is retained and the net ' + esc(money(net)) + ' is ready to pay out manually to the teacher\'s phone' + (reqItem.teacher_phone ? ' (' + esc(reqItem.teacher_phone) + ')' : '') + ' or a number you choose.'
+            ? 'Approving deducts ' + esc(money(gross)) + ' from ' + esc(reqItem.student_name || 'the student') + '\'s ' + esc(source) + ' immediately and holds the request as APPROVED. The ' + DEVELOPER_FEE_PERCENT + '% developer fee (' + esc(money(fee)) + ') is retained and the net ' + esc(money(net)) + ' is ready to pay out manually to the teacher\'s phone' + (reqItem.teacher_phone ? ' (' + esc(reqItem.teacher_phone) + ')' : '') + ' or a number you choose.'
             : 'Rejecting leaves the student\'s ' + esc(source) + ' unchanged. Add a short reason so they understand your decision.') + '</p>' +
           '<div id="reviewAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
@@ -3761,7 +3770,7 @@
     var gross = Number(request.amount || 0);
     var stored = Number(request.net_amount || 0);
     if (stored > 0) return stored;
-    var fee = Math.round(gross * 0.1 * 100) / 100;
+    var fee = Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
     return Math.round((gross - fee) * 100) / 100;
   }
 
@@ -3774,7 +3783,7 @@
     body.innerHTML = requests.map(function (r) {
       var status = String(r.status || '').toUpperCase();
       var gross = Number(r.amount || 0);
-      var fee = r.fee !== undefined && r.fee !== null && Number(r.fee) > 0 ? Number(r.fee) : Math.round(gross * 0.1 * 100) / 100;
+      var fee = r.fee !== undefined && r.fee !== null && Number(r.fee) > 0 ? Number(r.fee) : Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
       var net = r.net_amount !== undefined && r.net_amount !== null && Number(r.net_amount) > 0 ? Number(r.net_amount) : Math.round((gross - fee) * 100) / 100;
       var hasFinalAmounts = status === 'APPROVED' || status === 'PAID' || status === 'PROCESSING';
       var studentMeta = r.student_account_name || r.student_email || '';
@@ -3802,7 +3811,7 @@
           '<div class="cell-sub">' + esc(withdrawalSourceLabel(r.source)) + '</div>' +
           (hasFinalAmounts
             ? '<div class="cell-sub">Fee ' + esc(money(fee)) + ' - Net ' + esc(money(net)) + '</div>'
-            : '<div class="cell-sub">10% fee on approval</div>') + '</td>' +
+            : '<div class="cell-sub">' + DEVELOPER_FEE_PERCENT + '% fee on approval</div>') + '</td>' +
         '<td><div class="cell-main">' + esc(r.school_code || 'No school') + '</div><div class="cell-sub">' + esc(r.school_name || '') + '</div></td>' +
         '<td>' + statusBadge(r.status) +
           (r.reviewer_name ? '<div class="cell-sub">By ' + esc(r.reviewer_name) + '</div>' : '') +
@@ -3834,7 +3843,7 @@
     var isApprove = action === 'approve';
     var source = withdrawalSourceLabel(reqItem.source);
     var gross = Number(reqItem.amount || 0);
-    var fee = Math.round(gross * 0.1 * 100) / 100;
+    var fee = Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
     var net = Math.round((gross - fee) * 100) / 100;
     var bodyHtml =
       '<div class="stack-sm">' +
@@ -3847,7 +3856,7 @@
         '<div class="fee-box">' +
           '<div><strong>Withdraw from:</strong> ' + esc(source) + '</div>' +
           '<div><strong>Teacher payout phone:</strong> ' + esc(reqItem.teacher_phone || 'Not submitted') + '</div>' +
-          (isApprove ? '<div><strong>Developer fee (10%):</strong> ' + esc(money(fee)) + ' retained by the platform</div><div><strong>Net payout to teacher phone:</strong> ' + esc(money(net)) + '</div>' : '') +
+          (isApprove ? '<div><strong>Developer fee (' + DEVELOPER_FEE_PERCENT + '%):</strong> ' + esc(money(fee)) + ' retained by the platform</div><div><strong>Net payout to teacher phone:</strong> ' + esc(money(net)) + '</div>' : '') +
         '</div>' +
         '<div class="fee-box"><strong>Reason given:</strong> ' + esc(reqItem.reason || 'No reason given') + '</div>' +
         '<p class="small muted">' + (isApprove
@@ -3903,7 +3912,7 @@
 
   function openWithdrawalPayoutModal(reqItem, onDone) {
     var gross = Number(reqItem.amount || 0);
-    var fee = Math.round(gross * 0.1 * 100) / 100;
+    var fee = Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
     var net = Math.round((gross - fee) * 100) / 100;
     var source = withdrawalSourceLabel(reqItem.source);
     var defaultPhone = reqItem.teacher_phone || reqItem.payout_phone || '';
@@ -3917,10 +3926,10 @@
         '</div>' +
         '<div class="fee-box">' +
           '<div><strong>Gross approved:</strong> ' + esc(money(gross)) + ' (deducted from ' + esc(source.toLowerCase()) + ' at approval)</div>' +
-          '<div><strong>Developer fee (10%):</strong> ' + esc(money(fee)) + ' retained by the platform</div>' +
+          '<div><strong>Developer fee (' + DEVELOPER_FEE_PERCENT + '%):</strong> ' + esc(money(fee)) + ' retained by the platform</div>' +
           '<div><strong>Net payout to phone:</strong> ' + esc(money(net)) + '</div>' +
         '</div>' +
-        '<p class="small muted">Pay the net amount outside the app (mobile money or cash) to this phone number, then record it here as paid. The 10% developer fee is retained by the platform. An optional transaction reference is saved for audit.</p>' +
+        '<p class="small muted">Pay the net amount outside the app (mobile money or cash) to this phone number, then record it here as paid. The ' + DEVELOPER_FEE_PERCENT + '% developer fee is retained by the platform. An optional transaction reference is saved for audit.</p>' +
         '<div id="withdrawPayoutAlert" class="alert error" role="alert" hidden></div>' +
         '<div class="field">' +
           '<label for="withdrawPayoutPhone">Teacher / payout phone number</label>' +
@@ -4032,8 +4041,8 @@
           ? ('Maintenance message: "' + (ls.message || 'Platform temporarily unavailable.') + '" · Locked by ' + (ls.lockedBy || 'Admin') + (ls.lockedAt ? ' at ' + shortDateTime(ls.lockedAt) : ''))
           : 'The platform is open to all portals. Locking it shows a maintenance notice with fee information on every portal, including sign-in. Only a super admin can unlock.';
       }
-      var fee = ls.feeConfig || { parentTermFeeUgx: 5000, developerFeePercent: 10 };
-      setText('#lockFeeInfo', 'Fees: ' + Number(fee.parentTermFeeUgx || 5000).toLocaleString('en-US') + ' Ugx per parent per term; ' + Number(fee.developerFeePercent || 10) + '% developer fee on transactions.');
+      var fee = ls.feeConfig || { parentTermFeeUgx: 5000, developerFeePercent: DEVELOPER_FEE_PERCENT };
+      setText('#lockFeeInfo', 'Fees: ' + Number(fee.parentTermFeeUgx || 5000).toLocaleString('en-US') + ' Ugx per parent per term; ' + Number(fee.developerFeePercent || DEVELOPER_FEE_PERCENT) + '% developer fee on transactions.');
       var btn = $('#lockToggleBtn');
       if (btn) {
         btn.textContent = locked ? 'Unlock platform' : 'Lock platform';
@@ -4243,7 +4252,7 @@
       setText('#devTotalFees', money(ds.totalDevFees));
       setText('#devFeeCount', String(Number(ds.feeCount || 0)));
       setText('#devPlatformBalance', money(ds.platformWalletBalance));
-        setText('#devFeeConfigText', 'Developer fee: 10% on deposits, withdrawals, quiz profits on winning tiers (2x+) and weak stakes. Parent term fee: UGX ' + Number((ds.feeConfig && ds.feeConfig.parentTermFeeUgx) || 5000).toLocaleString('en-US') + '.');
+      setText('#devFeeConfigText', 'Developer fee: ' + Number(ds.developerFeePercent || (ds.feeConfig && ds.feeConfig.developerFeePercent) || DEVELOPER_FEE_PERCENT) + '% on deposits, withdrawals, quiz profits on winning tiers (2x+) and weak stakes. Parent term fee: UGX ' + Number((ds.feeConfig && ds.feeConfig.parentTermFeeUgx) || 5000).toLocaleString('en-US') + '.');
       var body = $('#devLogsBody');
       if (!body) return;
       if (!state.devLogs.length) {
@@ -4916,6 +4925,7 @@
     else if (page === 'landing') initLandingPage();
     else if (page === 'careers') initCareersPage();
     else if (page === 'partnership') initPartnershipPage();
+    else if (page === 'support') initSupportPage();
     else if (page === 'legal') initLegalPages();
     else if (page === 'student') initStudent();
     else if (page === 'parent') initParent();

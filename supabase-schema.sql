@@ -17,7 +17,7 @@
 --  * Session tokens are HMAC-SHA256 signed, expiring bearer tokens; no token
 --    table is required.
 --  * All money columns are numeric(14,2) in Ugandan shillings (UGX).
---  * The developer/platform fee is 10% on deposits, withdrawals, winning-tier
+--  * The developer/platform fee is 8% on deposits, withdrawals, winning-tier
 --    profit and weak attempts; fees are credited to the first ADMIN wallet as
 --    idempotent `DEV_FEE` ledger entries.
 -- ============================================================================

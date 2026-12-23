@@ -3031,6 +3031,51 @@ body[data-page="legal"] {
   font-style: italic;
   line-height: 1.6 !important;
 }
+.legal-doc code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--color-surface-muted);
+  color: var(--color-fg-primary);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+}
+.support-table-wrap {
+  margin: 12px 0 22px;
+  overflow-x: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 14px;
+  background: var(--color-bg-primary);
+  box-shadow: var(--shadow-sm);
+}
+.support-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.support-table th {
+  padding: 11px 13px;
+  background: var(--color-forest);
+  color: #fffdf8;
+  font-size: 0.67rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+.support-table td {
+  padding: 11px 13px;
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-fg-primary);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.support-table tbody tr:nth-child(even) td { background: var(--color-surface-warm); }
+.support-table td:first-child { width: 27%; }
+.support-table td:first-child code { background: var(--color-accent-soft); color: var(--color-accent-primary); }
 .legal-callout {
   margin: 0 0 22px;
   padding: 15px 17px;
@@ -3318,7 +3363,8 @@ body[data-page="legal"] {
 /* ------------------------------------------------------------------ */
 body[data-page="landing"],
 body[data-page="careers"],
-body[data-page="partnership"] {
+body[data-page="partnership"],
+body[data-page="support"] {
   background: var(--color-bg-secondary);
   color: var(--color-fg-primary);
 }
@@ -3577,6 +3623,83 @@ body[data-page="partnership"] {
   line-height: 1.62;
 }
 
+.landing-audience { background: var(--color-bg-primary); }
+.landing-audience-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 30px;
+}
+.landing-audience-card {
+  min-width: 0;
+  padding: 24px 22px 22px;
+  border: 1px solid var(--color-border-subtle);
+  border-top: 4px solid var(--color-accent-primary);
+  border-radius: 18px;
+  background: var(--color-bg-primary);
+  box-shadow: var(--shadow-sm);
+}
+.landing-audience-card-parent { border-top-color: var(--color-forest); }
+.landing-audience-card-teacher { border-top-color: var(--color-gold); }
+.landing-audience-card-school { border-top-color: var(--color-info); }
+.landing-audience-role {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-primary);
+  font-size: 0.63rem;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.landing-audience-card-parent .landing-audience-role { background: var(--color-forest-soft); color: var(--color-forest); }
+.landing-audience-card-teacher .landing-audience-role { background: var(--color-gold-soft); color: var(--color-gold-ink); }
+.landing-audience-card-school .landing-audience-role { background: var(--color-info-soft); color: var(--color-info); }
+.landing-audience-card h3 {
+  margin: 12px 0 6px;
+  color: var(--color-fg-primary);
+  font-family: var(--font-display);
+  font-size: clamp(1.12rem, 1.7vw, 1.3rem);
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+}
+.landing-audience-card p {
+  margin: 0;
+  color: var(--color-fg-secondary);
+  font-size: 0.86rem;
+  line-height: 1.62;
+}
+.landing-audience-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 15px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.landing-audience-list li {
+  position: relative;
+  padding-left: 18px;
+  color: var(--color-fg-primary);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.landing-audience-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent-primary);
+}
+.landing-audience-card-parent .landing-audience-list li::before { background: var(--color-forest); }
+.landing-audience-card-teacher .landing-audience-list li::before { background: var(--color-gold); }
+.landing-audience-card-school .landing-audience-list li::before { background: var(--color-info); }
+
 .landing-schools { background: var(--color-surface-warm); }
 .landing-school-grid {
   display: grid;
@@ -3683,11 +3806,13 @@ body[data-page="partnership"] {
 }
 @media (max-width: 760px) {
   .landing-cta-grid { grid-template-columns: minmax(0, 1fr); }
+  .landing-audience-grid { grid-template-columns: minmax(0, 1fr); }
   .landing-hero { min-height: clamp(500px, 82vh, 640px); }
   .landing-school-card img { height: 200px; }
 }
 @media (max-width: 600px) {
   .landing-feature-grid { grid-template-columns: minmax(0, 1fr); }
+  .landing-audience-card { padding: 20px 18px; }
   .landing-school-grid { grid-template-columns: minmax(0, 1fr); }
   .landing-school-feature { grid-column: auto; }
   .landing-slide-btn { width: 34px; height: 34px; font-size: 1.1rem; }

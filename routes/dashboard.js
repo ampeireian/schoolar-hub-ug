@@ -167,8 +167,8 @@ router.get('/developer', requireAuth, requireRole('ADMIN'), async function (req,
       largestFee: round2(largestFee),
       walletsReceivingFees: Object.keys(uniqueWallets).length,
       platformWalletBalance: platformBalance,
-      developerFeePercent: Number(FEE_CONFIG.developerFeePercent || 10),
-      payoutFeePercentOnProfit: Number(FEE_CONFIG.developerFeePercent || 10),
+      developerFeePercent: Number(FEE_CONFIG.developerFeePercent || 8),
+      payoutFeePercentOnProfit: Number(FEE_CONFIG.developerFeePercent || 8),
       feeConfig: FEE_CONFIG,
       lastFeeAt: logs.length ? logs[0].timestamp : null
     });

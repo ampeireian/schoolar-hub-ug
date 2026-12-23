@@ -4,9 +4,9 @@
  * Payments: NardoPay deposits, stored deposit status, direct manual withdrawal
  * recording and withdrawal-request review / manual payout recording.
  *
- * Fee model: a 10% developer fee applies to each transaction (deposits,
+ * Fee model: an 8% developer fee applies to each transaction (deposits,
  * withdrawals and quiz settlements). Deposits credit the user's play balance
- * with the net amount after the 10% fee once NardoPay's signed webhook
+ * with the net amount after the 8% fee once NardoPay's signed webhook
  * confirms payment, which is credited to the platform (developer) wallet with
  * an idempotent DEV_FEE ledger entry.
  *
@@ -23,6 +23,7 @@ const express = require('express');
 const crypto = require('crypto');
 const env = require('../config/env');
 const {
+  FEE_CONFIG,
   sameValue,
   round2,
   getUserById,
@@ -192,7 +193,7 @@ async function creditDepositOnce(paymentRecord) {
         amount: net,
         balance_after: newBalance,
         description: 'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
-          (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (10%)' : ''),
+          (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : ''),
         reference_text: ref
       });
     }
@@ -200,7 +201,7 @@ async function creditDepositOnce(paymentRecord) {
     if (fee > 0) {
       await creditDeveloperFee(
         fee,
-        'Developer fee (10%) on NardoPay deposit #' + ref,
+        'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on NardoPay deposit #' + ref,
         'DEP-FEE-' + ref
       );
     }
@@ -255,7 +256,7 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
     const fee = computeDeveloperFee(amount);
     const net = round2(amount - fee);
     if (!(net > 0)) {
-      return res.status(400).json({ message: 'Deposit amount is too small after the 10% developer fee.' });
+      return res.status(400).json({ message: 'Deposit amount is too small after the ' + FEE_CONFIG.developerFeePercent + '% developer fee.' });
     }
 
     const reference = 'NP-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(5).toString('hex').toUpperCase();
@@ -835,7 +836,7 @@ router.post('/status', requireAuth, async function (req, res, next) {
 /* ------------------------------------------------------------------ */
 /* POST /api/payments/withdraw (auth; non-student own wallet/admin)    */
 /* Manual payout recording: funds are paid outside the app and marked  */
-/* PAID immediately with the 10% developer fee retained.               */
+/* PAID immediately with the 8% developer fee retained.                */
 /* ------------------------------------------------------------------ */
 router.post('/withdraw', requireAuth, validateWithdrawal, async function (req, res, next) {
   try {
@@ -871,7 +872,7 @@ router.post('/withdraw', requireAuth, validateWithdrawal, async function (req, r
     const fee = computeDeveloperFee(amount);
     const net = round2(amount - fee);
     if (!(net > 0)) {
-      return res.status(400).json({ message: 'Withdrawal amount is too small after the 10% developer fee.' });
+      return res.status(400).json({ message: 'Withdrawal amount is too small after the ' + FEE_CONFIG.developerFeePercent + '% developer fee.' });
     }
 
     const phone = normalizeUgandaPhone(body.phone || target.phone_number || req.user.phone_number);
@@ -892,12 +893,12 @@ router.post('/withdraw', requireAuth, validateWithdrawal, async function (req, r
       balance_after: newBalance,
       description: sourceLabel(source).charAt(0).toUpperCase() + sourceLabel(source).slice(1) +
         ' manual payout of ' + amount.toLocaleString('en-US') + ' UGX (net ' + net.toLocaleString('en-US') +
-        ' UGX after 10% developer fee) recorded as paid to ' + phone,
+        ' UGX after ' + FEE_CONFIG.developerFeePercent + '% developer fee) recorded as paid to ' + phone,
       reference_text: manualReference
     });
     await creditDeveloperFee(
       fee,
-      'Developer fee (10%) on manual withdrawal of ' + amount.toLocaleString('en-US') + ' UGX to ' + phone,
+      'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on manual withdrawal of ' + amount.toLocaleString('en-US') + ' UGX to ' + phone,
       'WD-FEE-' + manualReference
     );
 

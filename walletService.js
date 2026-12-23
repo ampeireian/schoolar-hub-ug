@@ -4,7 +4,7 @@
  * walletService.js
  * ----------------
  * Shared wallet helpers: platform/developer fee collection and fee math.
- * Every financial flow routes its 10% developer fee through this module so the
+ * Every financial flow routes its 8% developer fee through this module so the
  * ledger stays consistent and idempotent.
  */
 
@@ -22,7 +22,7 @@ const {
 } = require('./supabase');
 
 function feeRate() {
-  return Number(FEE_CONFIG.developerFeePercent || 10) / 100;
+  return Number(FEE_CONFIG.developerFeePercent || 8) / 100;
 }
 
 function computeDeveloperFee(amount) {
@@ -56,7 +56,7 @@ async function getPlatformWallet() {
 }
 
 /**
- * Credit the 10% developer fee into the platform wallet.
+ * Credit the 8% developer fee into the platform wallet.
  * Idempotent on `reference` for DEV_FEE ledger entries.
  */
 async function creditDeveloperFee(feeAmount, description, reference) {

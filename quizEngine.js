@@ -6,14 +6,15 @@
  * Grades a submitted attempt and settles the stake payout.
  *
  * Payout rules (score = correct / total * 100):
- *   score <= 40%         stake redirected to savings (stake - 10% platform fee)
- *                        10% developer fee goes to the platform wallet
+ *   score <= 40%         stake redirected to savings (stake - 8% platform fee)
+ *                        8% developer fee goes to the platform wallet
  *   40% < score < 60%    stake returned 1x to play balance (no fee)
- *   60% <= score < 80%   2x payout minus 10% developer fee on profit
- *   score >= 80%         3x payout minus 10% developer fee on profit
+ *   60% <= score < 80%   2x payout minus 8% developer fee on profit
+ *   score >= 80%         3x payout minus 8% developer fee on profit
  */
 
 const {
+  FEE_CONFIG,
   getAttemptById,
   updateAttempt,
   getQuizById,
@@ -23,10 +24,10 @@ const {
   createTransaction,
   round2
 } = require('./supabase');
-const { creditDeveloperFee } = require('./walletService');
+const { creditDeveloperFee, feeRate } = require('./walletService');
 
-const FEE_ON_PROFIT_RATE = 0.10; /* 10% of profit for winning tiers */
-const WEAK_PLATFORM_FEE_RATE = 0.10; /* 10% of stake for weak attempts */
+const FEE_ON_PROFIT_RATE = feeRate(); /* 8% of profit for winning tiers (shared FEE_CONFIG) */
+const WEAK_PLATFORM_FEE_RATE = feeRate(); /* 8% of stake for weak attempts (shared FEE_CONFIG) */
 
 function engineError(message, status) {
   const err = new Error(message);
@@ -110,7 +111,7 @@ async function gradeQuizAndPayout(attemptId, score) {
       trans_type: 'SAVINGS_REDIRECT',
       amount: redirected,
       balance_after: newSavingsBalance,
-      description: 'Weak attempt (' + finalScore + '%) on "' + quizTitle + '" redirected to savings after 10% fee',
+      description: 'Weak attempt (' + finalScore + '%) on "' + quizTitle + '" redirected to savings after ' + FEE_CONFIG.developerFeePercent + '% fee',
       reference_text: reference
     });
   } else {
@@ -126,11 +127,11 @@ async function gradeQuizAndPayout(attemptId, score) {
     });
   }
 
-  /* 2. Credit the 10% developer fee to the platform wallet (idempotent). */
+  /* 2. Credit the 8% developer fee to the platform wallet (idempotent). */
   if (fee > 0) {
     await creditDeveloperFee(
       fee,
-      (tier === 'savings_redirect' ? 'Developer fee (10% of stake) from ' : 'Developer fee (10% of profit) from ') +
+      (tier === 'savings_redirect' ? 'Developer fee (' + FEE_CONFIG.developerFeePercent + '% of stake) from ' : 'Developer fee (' + FEE_CONFIG.developerFeePercent + '% of profit) from ') +
         studentName + ' on "' + quizTitle + '"',
       'ATT-FEE-' + attempt.id
     );
