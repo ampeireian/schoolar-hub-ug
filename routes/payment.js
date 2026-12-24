@@ -38,9 +38,10 @@ const {
   createSubscription,
   getSubscriptionByReference,
   updateSubscriptionByReference,
-  withLock
+  withLockDb,
+  creditDepositOnce
 } = require('../supabase');
-const { computeDeveloperFee, creditDeveloperFee, sourceField, sourceLabel } = require('../walletService');
+const { computeDeveloperFee, sourceField, sourceLabel } = require('../walletService');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 const { normalizeUgandaPhone, validateWithdrawal } = require('../middleware/validation');
 const {
@@ -161,64 +162,7 @@ async function markPaymentFailed(referenceId) {
   } catch (err) { /* best effort */ }
 }
 
-async function creditDepositOnce(paymentRecord) {
-  const ref = String(paymentRecord.reference_id || '');
-  return withLock('deposit:' + ref, async function () {
-    const current = await getPaymentByReference(ref);
-    if (!current) throw httpError('Payment record not found.', 404);
 
-    const wallet = (await getWalletByUserId(current.target_user_id)) || (await ensureWalletForUser(current.target_user_id));
-    if (current.credited === true) {
-      await updatePaymentByReference(ref, { status: 'SUCCESSFUL', credited: true });
-      return { wallet: wallet, credited: false, duplicate: true };
-    }
-
-    const transactions = await listTransactionsByWalletId(wallet.id);
-    const already = transactions.some(function (t) {
-      return String(t.trans_type || '').toUpperCase() === 'DEPOSIT' && String(t.reference_text || '') === ref;
-    });
-
-    const gross = round2(current.amount);
-    const fee = round2(current.fee);
-    const net = round2(current.net_amount === undefined || current.net_amount === null ? gross - fee : current.net_amount);
-    const currency = String(current.currency || 'UGX').toUpperCase();
-    let newBalance = round2(wallet.play_balance);
-
-    if (!already) {
-      newBalance = round2(Number(wallet.play_balance || 0) + net);
-      await updateWallet(wallet.id, { play_balance: newBalance });
-      await createTransaction({
-        wallet_id: wallet.id,
-        trans_type: 'DEPOSIT',
-        amount: net,
-        balance_after: newBalance,
-        description: 'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
-          (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : ''),
-        reference_text: ref
-      });
-    }
-
-    if (fee > 0) {
-      await creditDeveloperFee(
-        fee,
-        'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on NardoPay deposit #' + ref,
-        'DEP-FEE-' + ref
-      );
-    }
-
-    await updatePaymentByReference(ref, {
-      status: 'SUCCESSFUL',
-      credited: true,
-      completed_at: new Date().toISOString()
-    });
-
-    return {
-      wallet: Object.assign({}, wallet, { play_balance: newBalance }),
-      credited: !already,
-      duplicate: already
-    };
-  });
-}
 
 /* ------------------------------------------------------------------ */
 /* POST /api/payments/nardo-deposit (auth)                           */
