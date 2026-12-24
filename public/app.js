@@ -701,6 +701,17 @@
   /* API wrapper                                                        */
   /* ------------------------------------------------------------------ */
 
+  var NETWORK_ERROR_MESSAGE = 'Unable to reach Schoolar Hub UG. Check your internet connection and try again.';
+
+  function apiErrorMessage(res, data, fallback) {
+    var message = data && (data.message || data.error);
+    if (typeof message === 'string' && message && message.charAt(0) !== '<') return message;
+    if (res.status >= 500) {
+      return 'The Schoolar Hub service is temporarily unavailable (HTTP ' + res.status + '). Please try again in a moment.';
+    }
+    return fallback + ' status ' + res.status;
+  }
+
   function api(path, opts) {
     opts = opts || {};
     var headers = { 'Accept': 'application/json' };
@@ -712,7 +723,9 @@
       fetchOptions.body = JSON.stringify(opts.body);
     }
 
-    return fetch(path, fetchOptions).then(function (res) {
+    return fetch(path, fetchOptions).catch(function () {
+      throw new Error(NETWORK_ERROR_MESSAGE);
+    }).then(function (res) {
       return res.text().then(function (text) {
         var data = {};
         if (text) {
@@ -720,7 +733,7 @@
           catch (e) { data = { message: text }; }
         }
         if (!res.ok) {
-          var err = new Error((data && (data.message || data.error)) || ('Request failed with status ' + res.status));
+          var err = new Error(apiErrorMessage(res, data, 'Request failed with'));
           err.status = res.status;
           err.data = data;
           if (res.status === 401 && opts.auth !== false) {
@@ -787,7 +800,9 @@
     var headers = {};
     var token = getToken();
     if (token) headers['Authorization'] = 'Bearer ' + token;
-    return fetch(path, { method: 'GET', headers: headers }).then(function (res) {
+    return fetch(path, { method: 'GET', headers: headers }).catch(function () {
+      throw new Error(NETWORK_ERROR_MESSAGE);
+    }).then(function (res) {
       if (!res.ok) {
         return res.text().then(function (text) {
           var data = {};
@@ -795,7 +810,7 @@
             try { data = JSON.parse(text); }
             catch (e) { data = { message: text }; }
           }
-          var err = new Error((data && (data.message || data.error)) || ('Download failed with status ' + res.status));
+          var err = new Error(apiErrorMessage(res, data, 'Download failed with'));
           err.status = res.status;
           if (res.status === 401) {
             clearSession();

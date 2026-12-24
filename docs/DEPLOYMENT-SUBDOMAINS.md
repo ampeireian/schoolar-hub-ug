@@ -70,9 +70,39 @@ The app root for the apex domain is normally `/home/schoolar/domains/schoolarhub
 
 Confirm these exist directly in the app root: `server.js`, `package.json`, `package-lock.json`, `config/`, `routes/`, `middleware/`, `public/`.
 
+> **Important — remove stray copies of `public/` files from the app root.** DirectAdmin/LiteSpeed serves any file that exists in the application root directly, before the Node.js app. The live app root currently contains duplicate copies of every file from `public/` (`index.html`, `login.html`, `app.js`, `style.css`, `logo.png`, `images/`, etc.) next to the real `public/` folder. Those duplicates bypass Express: changes under `public/` are ignored, Helmet CSP headers are missing, and subdomain redirects are skipped. Back them up and remove them from the app root (never from inside `public/`):
+>
+> ```bash
+> cd /home/schoolar/domains/schoolarhubug.com/public_html
+> mkdir -p ~/schoolar-root-copies-backup
+> cp -a -- admin.html app.js careers.html data-protection.html favicon.svg finance.html images index.html login-hero.jpg login-hero.webp login.html logo.png parent.html partnership.html payments.html privacy.html school-admin.html schools.html student.html style.css support.html teacher.html terms.html ~/schoolar-root-copies-backup/
+> rm -- admin.html app.js careers.html data-protection.html favicon.svg finance.html index.html login-hero.jpg login-hero.webp login.html logo.png parent.html partnership.html payments.html privacy.html school-admin.html schools.html student.html style.css support.html teacher.html terms.html
+> rm -rf -- images
+> ```
+>
+> In DirectAdmin **File Manager**, do the same by selecting only those duplicate files/directories at the app root and deleting them. Keep `server.js`, `package.json`, `package-lock.json`, `config/`, `routes/`, `middleware/`, `scripts/`, `docs/`, `public/`, `.env`, `.htaccess`, `node_modules/` and the DirectAdmin log files.
+
 ### Step 2 — Production `.env`
 
-If the app root does not already have a `.env`, copy `.env.example` to `.env` and fill in production values (Supabase URL/keys, NardoPay keys, SMS keys, `TOKEN_SECRET`, bootstrap admin, `NODE_ENV=production`, `PORT` if DirectAdmin does not supply one). Never commit `.env`.
+If the app root does not already have a `.env`, copy `.env.example` to `.env` and fill in production values (Supabase URL/keys, NardoPay keys, SMS keys, `TOKEN_SECRET`, bootstrap admin, `NODE_ENV=production`, `PORT` if DirectAdmin does not supply one). In production keep `YOOLA_SIMULATE=false`, `YOOLA_SANDBOX=false` and `EXPOSE_RESET_CODE=false`. Never commit `.env`.
+
+### Step 2a — Protect source files, logs and raw `public/` (required)
+
+Because the app root is also the document root, LiteSpeed serves `server.js`, `package.json`, `routes/`, `middleware/`, `config/`, `node_modules/`, `stderr.log` and the raw `/public/` folder over HTTP unless blocked. Append the block in [`docs/htaccess-source-protection.txt`](./htaccess-source-protection.txt) to the existing `.htaccess` in the app root **below** the DirectAdmin/Passenger lines. Do **not** replace or delete `.htaccess`; changing the app in the DirectAdmin Node.js screen can regenerate it, so re-check after any Node.js screen save.
+
+Then verify from any machine:
+
+```bash
+for p in /server.js /package.json /routes/auth.js /config/env.js /stderr.log /public/login.html; do
+  printf '%s -> ' "$p"
+  curl -s -o /dev/null -w '%{http_code}\n' "https://schoolarhubug.com$p"
+done
+# Every line must print 403.
+curl -sI https://schoolarhubug.com/login.html | grep -i -E '^HTTP/|^content-security-policy'
+# Must be 200 served by Express, with Content-Security-Policy present.
+```
+
+If `/login.html` returns `200` without `Content-Security-Policy`, a duplicate root copy still exists (see Step 1) or the `.htaccess` block is not active. After the protection is in place, clear the previously exposed `stderr.log` (for example truncate it from File Manager or `: > stderr.log`) so historic error traces are no longer readable.
 
 ### Step 3 — Install dependencies
 
@@ -97,6 +127,8 @@ In DirectAdmin's **Node.js** application screen for `schoolarhubug.com`:
 | Environment variables | Optional; defaults in `config/env.js` match production. Set explicitly if preferred: `APP_BASE_URL=https://schoolarhubug.com`, `SCHOOLS_HOST=schools.schoolarhubug.com`, `PARTNERSHIP_HOST=partnership.schoolarhubug.com`, `PAYMENTS_HOST=payments.schoolarhubug.com` |
 
 Save and restart the app. Creating or touching `restart.txt` in the application root is the LiteSpeed restart signal; the app restarts on the next request.
+
+> **Startup under LiteSpeed (503 fix):** `server.js` starts automatically both for a direct `node server.js` and when LiteSpeed's `lsnode.js` loads it with `require(startupFile)`. It must not rely on `require.main === module`. `app.listen(env.PORT)` is intercepted by `lsnode.js` and bound to the LiteSpeed socket; the port is only relevant for direct local runs. Keep `app.listen(...)` as is, and keep the exported `{ app, start }` object (do not export the bare Express app, or `lsnode.js` will call `listen()` before Supabase initialisation finishes). On success `stderr.log` shows `[startup] Schoolar Hub UG backend running on LiteSpeed socket ...`; on failure it shows `Schoolar Hub failed to start: ...`.
 
 ### Step 5 — Route the subdomains to the same Node app
 
@@ -128,6 +160,12 @@ curl.exe -I https://schools.schoolarhubug.com/login.html
 # Public directory API and assets should respond on the subdomains
 curl.exe https://schools.schoolarhubug.com/api/public/schools
 curl.exe -I https://payments.schoolarhubug.com/style.css
+# Security: strict CSP on every page, source files and raw public/ blocked
+curl.exe -sI https://schoolarhubug.com/ | Select-String 'content-security-policy'
+curl.exe -s -o NUL -w '%{http_code}' https://schoolarhubug.com/server.js
+curl.exe -s -o NUL -w '%{http_code}' https://schoolarhubug.com/routes/auth.js
+curl.exe -s -o NUL -w '%{http_code}' https://schoolarhubug.com/stderr.log
+curl.exe -s -o NUL -w '%{http_code}' https://schoolarhubug.com/public/login.html
 ```
 
 Expected redirect location: `https://schoolarhubug.com/login.html`.
@@ -142,7 +180,8 @@ node -e "fetch('http://127.0.0.1:3000/login.html', {redirect:'manual', headers:{
 ## 4. Troubleshooting
 
 - **Apex shows `It works! NodeJS 24.x`:** this is the DirectAdmin starter Node app still answering. Check in the Node.js Selector edit screen that **Application root** points at the exact folder containing `server.js` and `package.json` (usually `domains/schoolarhubug.com/public_html`, not `public_html`), that **Application startup file** is `server.js` (not the starter `app.js`), run **Run NPM Install**, then **Restart**. Confirm `https://schoolarhubug.com/api/health` returns JSON.
-- **Apex shows 503 Service Unavailable:** LiteSpeed cannot start the Node process. Check the app logs (missing `node_modules`, syntax error, missing env, port in use), then restart/touch `restart.txt`.
+- **Apex or API shows 503 Service Unavailable:** LiteSpeed cannot start the Node process. Open `stderr.log` in the app root (or DirectAdmin's Node.js log viewer) and look for `SyntaxError`, `Cannot find module` or `Schoolar Hub failed to start`. Run `node --check server.js` to catch syntax errors, run `npm ci --omit=dev` (or DirectAdmin **Run NPM Install**) if modules are missing, confirm `server.js` is the startup file and `node_modules/express` exists, then touch `restart.txt` or press **Restart** in DirectAdmin. After deploying the current `server.js`, a healthy start writes `[startup] Schoolar Hub UG backend running on LiteSpeed socket ...` to `stderr.log`.
+- **`/login.html` or other pages load but API calls fail with 404/503, or CSP headers are missing:** old copies of `public/` files are sitting in the app root and being served statically by LiteSpeed. Remove the root duplicates (Step 1) and apply the `.htaccess` protection (Step 2a) so Express serves every page and asset from `public/`.
 - **Subdomain shows `This is a placeholder for the subdomain ...`:** the subdomain still uses its own placeholder document root. Convert it to a domain pointer/alias of `schoolarhubug.com` (or proxy it to the main Node app with the original `Host` header) as described in Step 5.
 - **Subdomain shows the landing page instead of its page:** the app is not receiving the `Host: schools.schoolarhubug.com` (or partnership/payments) header, or the `*_HOST` variable does not match. Check that the proxy preserves the original host.
 - **Subdomain redirects to apex at `/`:** a hosting-level redirect is configured for the subdomain; remove it so the Node app serves `/` on the subdomain.

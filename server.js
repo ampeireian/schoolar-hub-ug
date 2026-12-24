@@ -31,6 +31,11 @@ const publicFormsRoutes = require('./routes/publicForms');
 const app = express();
 const publicDir = path.join(__dirname, 'public');
 app.disable('x-powered-by');
+/* LiteSpeed's lsnode.js reports the web server connection as loopback. Trust
+ * only loopback proxies so req.ip (rate limits, consent records, logs) uses
+ * the client address from X-Forwarded-For when the web server supplies it,
+ * while X-Forwarded-For from any remote peer is still ignored. */
+app.set('trust proxy', 'loopback');
 
 function nardoPayConfigured() {
   return Boolean(env.NARDOPAY_API_KEY && env.NARDOPAY_CREATE_LINK_URL && env.NARDOPAY_WEBHOOK_SECRET);
@@ -247,26 +252,119 @@ app.use(errorHandler);
 /* Startup                                                             */
 /* ------------------------------------------------------------------ */
 
-async function start() {
-  await initSupabase();
-  return new Promise(function (resolve, reject) {
-    const server = app.listen(env.PORT, function () {
-      logger.info(env.APP_NAME + ' backend running on http://localhost:' + env.PORT + ' (mode: ' +
-        (getSupabaseState().reachable ? 'live database' : 'in-memory') + ', NardoPay: ' +
-        (nardoPayConfigured() ? 'configured' : 'not-configured') +
-        ', SMS: ' + sms.getMode() + ')');
-      resolve(server);
-    });
-    server.on('error', function (err) {
-      logger.error('Server failed to start: ' + err.message);
-      reject(err);
-    });
-  });
+let startPromise = null;
+let httpServer = null;
+let shuttingDown = false;
+
+/* LiteSpeed's lsnode.js loads server.js with require() from the web server
+ * process, redirects stdout to /dev/null and sends stderr to stderr.log. */
+function isLiteSpeedRuntime() {
+  return typeof global.LsNode !== 'undefined' ||
+    Boolean(process.env.LSNODE_STARTUP_FILE) ||
+    Boolean(process.env.LSNODE_SOCKET);
 }
 
-if (require.main === module) {
+function logStartup(message) {
+  logger.info(message);
+  if (isLiteSpeedRuntime()) console.error('[startup] ' + message);
+}
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  const message = 'Received ' + signal + ' - shutting down gracefully (mode: ' +
+    (getSupabaseState().reachable ? 'live database' : 'in-memory') + ')';
+  logger.info(message);
+  if (isLiteSpeedRuntime()) console.error('[shutdown] ' + message);
+
+  if (!httpServer || !httpServer.listening) {
+    process.exit(0);
+    return;
+  }
+
+  const force = setTimeout(function () {
+    logger.error('Graceful shutdown timed out after 10s; forcing exit');
+    process.exit(1);
+  }, 10000);
+  force.unref();
+
+  httpServer.close(function (err) {
+    clearTimeout(force);
+    if (err) {
+      logger.error('Error while closing HTTP server: ' + ((err && err.message) || err));
+      process.exit(1);
+      return;
+    }
+    process.exit(0);
+  });
+  if (typeof httpServer.closeIdleConnections === 'function') httpServer.closeIdleConnections();
+}
+
+process.once('SIGTERM', function () { shutdown('SIGTERM'); });
+process.once('SIGINT', function () { shutdown('SIGINT'); });
+
+/**
+ * Initialize Supabase and bind the HTTP listener.
+ *
+ * Startup must not depend on `require.main === module`: LiteSpeed's lsnode.js
+ * loads this file with require(startupFile), so require.main is lsnode.js.
+ * lsnode.js replaces http.Server.prototype.listen, binds the LiteSpeed socket
+ * and ignores the port argument; `env.PORT` is used only for direct runs such
+ * as `node server.js` and local development.
+ */
+function start() {
+  if (startPromise) return startPromise;
+
+  startPromise = (async function () {
+    await initSupabase();
+    return new Promise(function (resolve, reject) {
+      const port = env.PORT;
+      let server;
+      try {
+        server = app.listen(port, function () {
+          httpServer = server;
+          logStartup(
+            env.APP_NAME + ' backend running on ' +
+            (isLiteSpeedRuntime() ? 'LiteSpeed socket' : 'http://localhost:' + port) +
+            ' (mode: ' + (getSupabaseState().reachable ? 'live database' : 'in-memory') +
+            ', NardoPay: ' + (nardoPayConfigured() ? 'configured' : 'not-configured') +
+            ', SMS: ' + sms.getMode() + ')'
+          );
+          resolve(server);
+        });
+      } catch (err) {
+        logger.error('Server failed to start: ' + ((err && err.message) || err));
+        if (isLiteSpeedRuntime()) console.error('[startup] Server failed to start: ' + ((err && err.message) || err));
+        reject(err);
+        return;
+      }
+      server.once('error', function (err) {
+        const detail = (err && err.message) || String(err);
+        logger.error('Server failed to start: ' + detail);
+        if (isLiteSpeedRuntime()) console.error('[startup] Server failed to start: ' + detail);
+        reject(err);
+      });
+    });
+  })();
+
+  /* Clear the cached promise if the listener was never bound so a later
+   * start() call can retry (useful in local development and tests). */
+  startPromise.catch(function () {
+    if (!httpServer) startPromise = null;
+  });
+  return startPromise;
+}
+
+/* Auto-start both when run directly (`node server.js`) and when loaded by
+ * LiteSpeed's lsnode.js via require(). Set SCHOOLAR_NO_AUTOSTART=1 only for
+ * tests that need to require the Express app without binding a listener. */
+const autoStartDisabled = /^(1|true|yes)$/i.test(String(process.env.SCHOOLAR_NO_AUTOSTART || ''));
+if (require.main === module || !autoStartDisabled) {
   start().catch(function (err) {
-    console.error(err);
+    const message = 'Schoolar Hub failed to start: ' + ((err && err.stack) || err);
+    logger.error(message);
+    console.error(message);
     process.exit(1);
   });
 }

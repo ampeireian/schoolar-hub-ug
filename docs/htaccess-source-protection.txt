@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# Schoolar Hub UG - block direct web access to application source files and logs
+#
+# DirectAdmin/LiteSpeed serves files that exist in the application/document root
+# directly, before the Node.js app sees the request. Without this block,
+# server.js, package.json, routes/, middleware/, logs and the raw public/ folder
+# are downloadable over HTTP and bypass Helmet CSP headers.
+#
+# HOW TO USE
+#   1. In DirectAdmin File Manager open the app root (the folder that contains
+#      server.js and package.json) and edit .htaccess.
+#   2. Keep the existing DirectAdmin / Passenger lines at the top unchanged
+#      (do NOT delete or replace .htaccess) and paste this whole block below
+#      those lines.
+#   3. Save, then confirm (see docs/DEPLOYMENT-SUBDOMAINS.md section 2a):
+#        https://schoolarhubug.com/server.js         -> 403
+#        https://schoolarhubug.com/package.json      -> 403
+#        https://schoolarhubug.com/routes/auth.js    -> 403
+#        https://schoolarhubug.com/stderr.log        -> 403
+#        https://schoolarhubug.com/public/login.html -> 403
+#        https://schoolarhubug.com/login.html        -> 200 with CSP header
+# ---------------------------------------------------------------------------
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Application source, config, dependencies, tooling and private folders.
+  RewriteRule ^(?:config|docs|middleware|node_modules|routes|scripts|\.git)(?:/|$) - [F,L,NC]
+  RewriteRule ^(?:server\.js|smoke-test\.js|supabase\.js|smsService\.js|subscriptionService\.js|notifyService\.js|walletService\.js|quizEngine\.js|supabase-schema\.sql)$ - [F,L,NC]
+
+  # Package manifests, project docs, hosting descriptors, env files and logs.
+  RewriteRule ^(?:package(?:-lock)?\.json|README\.md|PROMO-8S\.md|fly\.toml|render\.yaml|\.dockerignore|\.gitignore|\.env(?:\..*)?|error_log|access_log|.*\.log)$ - [F,L,NC]
+
+  # Raw public/ directory: pages and assets must be served by Express from
+  # public/ so Helmet CSP and the subdomain routing middleware always apply.
+  RewriteRule ^public(?:/|$) - [F,L,NC]
+</IfModule>
