@@ -61,7 +61,9 @@ The `LiteSpeed applies application restarts through restart.txt; activation is d
 
 ### Step 1 — Upload the application files
 
-The app root for the apex domain is normally `/home/<user>/domains/schoolarhubug.com/public_html/`.
+The app root for the apex domain is normally `/home/schoolar/domains/schoolarhubug.com/public_html/`.
+
+> **Important — DirectAdmin Application root is relative to `/home/schoolar`.** When the application files are in `/home/schoolar/domains/schoolarhubug.com/public_html/`, the Node.js Selector **Application root** must be `domains/schoolarhubug.com/public_html` — **not** `public_html`. Entering `public_html` points Passenger at `/home/schoolar/public_html`, so it keeps serving the default starter app (`It works! NodeJS 24.x`) while your files sit unused in the domain's `public_html`.
 
 - **Zip upload:** build a deployment zip of the repository (everything except `.git`, `node_modules` and `.env`), upload it with DirectAdmin **File Manager** into the application root and extract it there. The zip excludes `.env`, so an existing production `.env` is not overwritten.
 - **Git (if Terminal/SSH is available):** clone or pull the repository into the application root.
@@ -89,7 +91,7 @@ In DirectAdmin's **Node.js** application screen for `schoolarhubug.com`:
 | --- | --- |
 | Node.js version | 18 or newer (24 is fine) |
 | Application mode | `production` |
-| Application root | `public_html` (or the app directory holding `server.js`) |
+| Application root | `domains/schoolarhubug.com/public_html` (relative to `/home/schoolar`; the folder in File Manager that holds `server.js` and `package.json`) — **not** `public_html` |
 | Application URL | `https://schoolarhubug.com` |
 | Application startup file | `server.js` |
 | Environment variables | Optional; defaults in `config/env.js` match production. Set explicitly if preferred: `APP_BASE_URL=https://schoolarhubug.com`, `SCHOOLS_HOST=schools.schoolarhubug.com`, `PARTNERSHIP_HOST=partnership.schoolarhubug.com`, `PAYMENTS_HOST=payments.schoolarhubug.com` |
@@ -139,7 +141,7 @@ node -e "fetch('http://127.0.0.1:3000/login.html', {redirect:'manual', headers:{
 
 ## 4. Troubleshooting
 
-- **Apex shows `It works! NodeJS 24.x`:** the files were not uploaded to the app root, `npm ci` was not run, or the startup file is not `server.js`. Check the DirectAdmin Node.js logs, upload the files, install dependencies and restart. Confirm `https://schoolarhubug.com/api/health` returns JSON.
+- **Apex shows `It works! NodeJS 24.x`:** this is the DirectAdmin starter Node app still answering. Check in the Node.js Selector edit screen that **Application root** points at the exact folder containing `server.js` and `package.json` (usually `domains/schoolarhubug.com/public_html`, not `public_html`), that **Application startup file** is `server.js` (not the starter `app.js`), run **Run NPM Install**, then **Restart**. Confirm `https://schoolarhubug.com/api/health` returns JSON.
 - **Apex shows 503 Service Unavailable:** LiteSpeed cannot start the Node process. Check the app logs (missing `node_modules`, syntax error, missing env, port in use), then restart/touch `restart.txt`.
 - **Subdomain shows `This is a placeholder for the subdomain ...`:** the subdomain still uses its own placeholder document root. Convert it to a domain pointer/alias of `schoolarhubug.com` (or proxy it to the main Node app with the original `Host` header) as described in Step 5.
 - **Subdomain shows the landing page instead of its page:** the app is not receiving the `Host: schools.schoolarhubug.com` (or partnership/payments) header, or the `*_HOST` variable does not match. Check that the proxy preserves the original host.
