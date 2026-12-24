@@ -230,6 +230,9 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       currency: currency
     });
 
+    const successUrl = `${origin}/?payment=return&reference=${reference}`;
+    const cancelUrl = `${origin}/`;
+
     const payload = {
       link_type: 'payment',
       product_name: 'Schoolar Hub UG Wallet Deposit',
@@ -239,6 +242,8 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       description: 'Schoolar Hub UG wallet deposit',
       webhook_url: webhookUrl,
       redirect_url: redirectUrl,
+      success_url: successUrl,
+      cancel_url: cancelUrl,
       metadata: {
         user_id: target.id,
         deposit_reference: reference
@@ -480,6 +485,8 @@ router.post('/subscription', requireAuth, async function (req, res, next) {
     const term = termForDate();
     const reference = 'SUB-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(5).toString('hex').toUpperCase();
     const origin = requestOrigin(req);
+    const successUrl = `${origin}/?payment=return&subscription=1`;
+    const cancelUrl = `${origin}/`;
     const redirectUrl = safeRedirectUrl(
       req.body && (req.body.redirectUrl !== undefined ? req.body.redirectUrl : req.body.redirect_url),
       origin,
@@ -510,6 +517,8 @@ router.post('/subscription', requireAuth, async function (req, res, next) {
       description: 'Schoolar Hub UG parent term subscription (UGX ' + amount.toLocaleString('en-US') + ')',
       webhook_url: webhookUrl,
       redirect_url: redirectUrl,
+      success_url: successUrl,
+      cancel_url: cancelUrl,
       metadata: {
         parent_user_id: req.user.id,
         subscription_reference: reference,

@@ -232,6 +232,7 @@
   function startNardoPayCheckout(data, userId) {
     var referenceId = (data && (data.referenceId || data.reference)) || '';
     var checkoutUrl = (data && data.checkoutUrl) || '';
+    var linkCode = (data && data.linkCode) || '';
     if (!referenceId || !checkoutUrl) return false;
     savePendingDeposit({
       referenceId: referenceId,
@@ -239,6 +240,30 @@
       amount: Number(data.amount || 0),
       createdAt: Date.now()
     });
+    /* Try NardoPay widget when linkCode is available; on success redirects
+     * to dashboard with ?payment=return so the parent sees the credited
+     * balance after hard reload. Fall back to hosted checkoutUrl when
+     * widget is not available (e.g. no linkCode, CSP blocked, etc.). */
+    if (linkCode && window.NardoPay) {
+      try {
+        NardoPay.init({
+          linkCode: linkCode,
+          onSuccess: function (result) {
+            /* result: {transaction_id, amount, currency, link_code} */
+            window.location.assign(window.location.pathname + '?payment=return');
+          },
+          onError: function (error) {
+            /* Show error in modal / console; fall through to hosted redirect */
+            console.error('NardoPay payment error:', error);
+          }
+        });
+        return true;
+      } catch (e) {
+        /* Widget init failed; fall through to hosted redirect */
+        console.error('NardoPay widget init error:', e);
+      }
+    }
+    /* Fallback: hosted checkout redirect */
     window.location.assign(checkoutUrl);
     return true;
   }
@@ -273,6 +298,7 @@
   function startSubscriptionCheckout(data) {
     var referenceId = (data && (data.referenceId || data.reference)) || '';
     var checkoutUrl = (data && data.checkoutUrl) || '';
+    var linkCode = (data && data.linkCode) || '';
     if (!referenceId || !checkoutUrl) return false;
     savePendingSubscription({
       referenceId: referenceId,
@@ -280,6 +306,28 @@
       term: data.term || '',
       createdAt: Date.now()
     });
+    /* Try NardoPay widget when linkCode is available; on success redirects
+     * to dashboard with ?payment=return&subscription=1 so the parent sees
+     * the unlocked status after hard reload. Fall back to hosted checkoutUrl
+     * when widget is not available. */
+    if (linkCode && window.NardoPay) {
+      try {
+        NardoPay.init({
+          linkCode: linkCode,
+          onSuccess: function (result) {
+            /* result: {transaction_id, amount, currency, link_code} */
+            window.location.assign(window.location.pathname + '?payment=return&subscription=1');
+          },
+          onError: function (error) {
+            console.error('NardoPay subscription payment error:', error);
+          }
+        });
+        return true;
+      } catch (e) {
+        console.error('NardoPay widget init error:', e);
+      }
+    }
+    /* Fallback: hosted checkout redirect */
     window.location.assign(checkoutUrl);
     return true;
   }
@@ -335,7 +383,8 @@
       tries += 1;
       api('/api/payments/status', { method: 'POST', body: { referenceId: pending.referenceId } }).then(function (res) {
         var status = String((res && res.status) || '').toUpperCase();
-        if (status === 'SUCCESSFUL') {
+        var credited = !!(res && res.credited);
+        if (status === 'SUCCESSFUL' && credited) {
           finish('Deposit confirmed by NardoPay. ' + money(res.netAmount) + ' credited.', 'success');
           return;
         }

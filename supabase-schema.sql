@@ -17,7 +17,7 @@
 --  * Session tokens are HMAC-SHA256 signed, expiring bearer tokens; no token
 --    table is required.
 --  * All money columns are numeric(14,2) in Ugandan shillings (UGX).
---  * The developer/platform fee is 8% on deposits, withdrawals, winning-tier
+--  * The developer/platform fee is 8% on deposits, withdrawals, quiz settlements
 --    profit and weak attempts; fees are credited to the first ADMIN wallet as
 --    idempotent `DEV_FEE` ledger entries.
 -- ============================================================================
@@ -373,7 +373,6 @@ insert into public.platform_settings (key, value)
 values (
   'webapp_lock',
   '{"isLocked": false, "lockedBy": null, "lockedById": null, "lockedAt": null, "message": ""}'::jsonb
-)
 on conflict (key) do nothing;
 
 -- ----------------------------------------------------------------------------
@@ -474,12 +473,265 @@ create policy "users can read own chat messages"
   );
 
 -- Subjects, quizzes, questions, password_resets, phone_verifications and
--- platform_settings deliberately have no anon/authenticated policies:
--- questions contain correct_option answer keys and password_resets /
--- phone_verifications contain OTP hashes, so those tables are only accessible
--- through the backend's service-role key. Class-scoped quiz lists, teacher
--- analytics and class leaderboards are enforced server-side in routes/quiz.js.
+-- platform_settings deliberately have no anon/authenticated policies: questions
+-- contain correct_option answer keys and password_resets / phone_verifications
+-- contain OTP hashes, so those tables are only accessible through the backend's
+-- service-role key. Class-scoped quiz lists, teacher analytics and class
+-- leaderboards are enforced server-side in routes/quiz.js.
 
 -- ============================================================================
--- End of schema
+-- 13. RPC: credit_nardopay_deposit — Atomic deposit crediting
 -- ============================================================================
+
+create or replace function public.credit_nardopay_deposit(p_reference text)
+returns jsonb
+language plpgsql
+strict as
+$$
+declare
+  -- Reference for advisory locks
+  v_ref_alias alias for $1;
+
+  -- Runtime variables
+  v_wallet_id bigint;
+  v_new_balance numeric(14,2);
+  v_fee numeric(14,2);
+  v_net numeric(14,2);
+  v_gross numeric(14,2);
+  v_currency text;
+  v_payment public.payments%rowtype;
+  v_already_credited boolean;
+  v_duplicate boolean;
+  v_found boolean;
+  v_failed boolean;
+
+  -- Helper: get or create wallet for a user
+  function ensure_user_wallet(p_user_id bigint) returns bigint as
+  $$
+  declare
+    v_wid bigint;
+  begin
+    select id into v_wid from public.wallets where user_id = p_user_id;
+    if v_wid is null then
+      insert into public.wallets (user_id, play_balance, savings_balance)
+      values (p_user_id, 0, 0)
+      returning id into v_wid;
+    end if;
+    return v_wid;
+  $$$$ language plpgsql stable;
+
+  -- Helper: fetch payment record by reference
+  function fetch_payment() returns public.payments%rowtype as
+  $$
+  begin
+    return (select * from public.payments where reference_id = v_ref_alias);
+  $$$$ language sql stable;
+
+  -- Helper: fetch wallet by id
+  function fetch_wallet(p_wallet_id bigint) returns public.wallets%rowtype as
+  $$
+  begin
+    return (select * from public.wallets where id = p_wallet_id);
+  $$$$ language sql stable;
+
+  -- Helper: adjust wallet balance with CAS (compare-and-swap)
+  function adjust_wallet_balance(p_wallet_id bigint, p_field text, p_delta numeric(14,2))
+    returns numeric(14,2) as
+  $$
+  declare
+    v_before numeric(14,2);
+    v_after numeric(14,2);
+  begin
+    -- Lock the row for safe concurrent update
+    perform pg_advisory_xact_lock(p_wallet_id);
+
+    update public.wallets
+    set """ + p_field + """ = """ + p_field + """ + p_delta::numeric(14,2)
+    where id = p_wallet_id
+    returning """ + p_field + """ into v_after;
+
+    v_before := (select """ + p_field + """ from public.wallets where id = p_wallet_id);
+    return v_after;
+  $$$$ language plpgsql stable;
+
+  -- Helper: credit developer fee to platform wallet
+  function credit_dev_fee(p_fee_amount numeric(14,2), p_ref text) returns void as
+  $$
+  declare
+    v_wallet_id bigint;
+  begin
+    -- Get or create the first admin wallet
+    select id into v_wallet_id from public.users u
+    join public.wallets w on w.user_id = u.id
+    where u.role = 'ADMIN'
+    order by u.id
+    limit 1;
+
+    if v_wallet_id is null then
+      -- No admin exists; create a minimal wallet (should not happen in production)
+      insert into public.wallets (user_id, play_balance, savings_balance)
+      values (null, 0, 0)
+      returning id into v_wallet_id;
+    end if;
+
+    -- Idempotent check: does a DEV_FEE ledger entry already exist for this ref?
+    if exists (select 1 from public.transactions
+               where wallet_id = v_wallet_id
+                 and trans_type = 'DEV_FEE'
+                 and reference_text = p_ref) then
+      return; -- Already credited; skip
+    end if;
+
+    -- Credit the fee
+    update public.wallets set play_balance = play_balance + p_fee_amount where id = v_wallet_id;
+
+    insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text)
+    values (v_wallet_id, 'DEV_FEE', p_fee_amount,
+      (select play_balance from public.wallets where id = v_wallet_id),
+      'Developer fee (8%) on NardoPay deposit ' || p_ref,
+      p_ref);
+  $$$$ language plpgsql stable;
+
+begin
+  -- --------------------------------------------------------------
+  -- Step 1: Acquire advisory lock for this reference (prevents concurrent credits)
+  -- --------------------------------------------------------------
+  perform pg_advisory_xact_lock(hashtext(v_ref_alias));
+
+  -- --------------------------------------------------------------
+  -- Step 2: Fetch the payment record
+  -- --------------------------------------------------------------
+  v_payment := fetch_payment();
+
+  v_found := true;
+  if v_payment is null then
+    v_found := false;
+    return jsonb_build_object(
+      'found', false,
+      'failed', true,
+      'reference', v_ref_alias
+    );
+  end if;
+
+  -- --------------------------------------------------------------
+  -- Step 3: Check if already credited or failed
+  -- --------------------------------------------------------------
+  v_already_credited := (v_payment.credited = true);
+  v_duplicate := v_already_credited;
+  v_failed := (String(v_payment.status) = 'FAILED');
+
+  if v_already_credited then
+    -- Return current state; no double credit
+    declare
+      v_wallet public.wallets%rowtype;
+      v_current_balance numeric(14,2);
+    begin
+      v_wallet := fetch_wallet(v_payment.target_user_id);
+      v_current_coalesce(v_wallet.play_balance, 0) into v_current_balance;
+      return jsonb_build_object(
+        'found', true,
+        'credited', true,
+        'duplicate', true,
+        'newBalance', v_current_balance
+      );
+    end;
+  end if;
+
+  if v_failed then
+    -- Payment already marked failed; no credit
+    declare
+      v_wallet public.wallets%rowtype;
+      v_current_balance numeric(14,2);
+    begin
+      v_wallet := fetch_wallet(v_payment.target_user_id);
+      v_current_coalesce(v_wallet.play_balance, 0) into v_current_balance;
+      return jsonb_build_object(
+        'found', true,
+        'failed', true,
+        'duplicate', false,
+        'newBalance', v_current_balance
+      );
+    end;
+  end if;
+
+  -- --------------------------------------------------------------
+  -- Step 4: Ensure wallet exists for the target user
+  -- --------------------------------------------------------------
+  v_wallet_id := ensure_user_wallet(v_payment.target_user_id);
+
+  -- --------------------------------------------------------------
+  -- Step 5: Compute fee (8%) and net amount
+  -- --------------------------------------------------------------
+  v_gross := round2(coalesce(v_payment.net_amount, v_payment.amount));
+  v_fee := round2(v_gross * 0.08);
+  v_net := round2(v_gross - v_fee);
+  v_currency := coalesce(String(v_payment.currency), 'UGX');
+
+  if not (v_net > 0) then
+    throw new Error('Deposit net amount must be positive after 8% developer fee.');
+  end if;
+
+  -- --------------------------------------------------------------
+  -- Step 6: Credit the student wallet (add net amount)
+  -- --------------------------------------------------------------
+  v_new_balance := adjust_wallet_balance(v_wallet_id, 'play_balance', v_net);
+
+  -- --------------------------------------------------------------
+  -- Step 7: Write DEPOSIT ledger transaction
+  -- --------------------------------------------------------------
+  insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text)
+  values (v_wallet_id, 'DEPOSIT', v_net, v_new_balance,
+    'NardoPay deposit of ' || v_gross.toLocaleString('en-US') || ' ' || v_currency ||
+    (v_fee > 0 ? ' after ' || v_fee.toLocaleString('en-US') || ' ' || v_currency || ' developer fee (8%)' : ''),
+    v_ref_alias);
+
+  -- --------------------------------------------------------------
+  -- Step 8: Credit the 8% developer fee to the platform (ADMIN) wallet
+  -- --------------------------------------------------------------
+  perform pg_advisory_xact_lock(hashtext('platform-fee-' || v_ref_alias));
+  call credit_dev_fee(v_fee, v_ref_alias);
+
+  -- --------------------------------------------------------------
+  -- Step 9: Mark the payment as SUCCESSFUL and credited
+  -- --------------------------------------------------------------
+  update public.payments
+  set status = 'SUCCESSFUL',
+      credited = true,
+      net_amount = v_net,
+      fee = v_fee,
+      completed_at = now()
+  where reference_id = v_ref_alias;
+
+  -- --------------------------------------------------------------
+  -- Step 10: Return the result
+  -- --------------------------------------------------------------
+  declare
+    v_final_wallet public.wallets%rowtype;
+    v_final_balance numeric(14,2);
+  begin
+    v_final_wallet := fetch_wallet(v_wallet_id);
+    v_final_coalesce(v_final_wallet.play_balance, 0) into v_final_balance;
+
+    return jsonb_build_object(
+      'found', true,
+      'credited', true,
+      'duplicate', false,
+      'newBalance', v_final_balance,
+      'wallet', v_wallet_id,
+      'amount', v_gross,
+      'fee', v_fee,
+      'netAmount', v_net,
+      'currency', v_currency
+    );
+  end;
+end
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Default platform settings row: platform is unlocked
+-- ----------------------------------------------------------------------------
+insert into public.platform_settings (key, value)
+values (
+  'webapp_lock',
+  '{"isLocked": false, "lockedBy": null, "lockedById": null, "lockedAt": null, "message": ""}'::jsonb
+on conflict (key) do nothing;

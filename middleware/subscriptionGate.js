@@ -16,6 +16,7 @@ const { getSubscriptionGateState } = require('../subscriptionService');
 const PAYMENT_EXEMPT_PREFIXES = [
   '/subscription',
   '/nardo-subscription-webhook',
+  '/nardo-webhook',
   '/status'
 ];
 
