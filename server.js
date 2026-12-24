@@ -256,17 +256,40 @@ let startPromise = null;
 let httpServer = null;
 let shuttingDown = false;
 
-/* LiteSpeed's lsnode.js loads server.js with require() from the web server
- * process, redirects stdout to /dev/null and sends stderr to stderr.log. */
+/* DirectAdmin's LiteSpeed Node.js selector loads server.js with require()
+ * from lsnode.js, redirects stdout to /dev/null and sends stderr to
+ * stderr.log. Passenger loaders also manage the listening socket. */
+function mainModuleFile() {
+  if (require.main && require.main.filename) return require.main.filename;
+  const main = process.mainModule && process.mainModule.filename;
+  return main || '';
+}
+
 function isLiteSpeedRuntime() {
   return typeof global.LsNode !== 'undefined' ||
     Boolean(process.env.LSNODE_STARTUP_FILE) ||
-    Boolean(process.env.LSNODE_SOCKET);
+    Boolean(process.env.LSNODE_SOCKET) ||
+    /(^|[\\/])lsnode\.js$/i.test(mainModuleFile());
+}
+
+function isPassengerRuntime() {
+  /* A non-numeric PORT (socket path) is only produced by Passenger-style
+   * socket activation. */
+  return typeof env.PORT === 'string' ||
+    Boolean(process.env.PASSENGER_BASE_URI ||
+      process.env.PASSENGER_APP_ENV ||
+      process.env.PASSENGER_INSTANCE_REGISTRY_DIR ||
+      process.env.PASSENGER_SPAWN_METHOD) ||
+    /(^|[\\/])passenger/i.test(mainModuleFile());
+}
+
+function isHostingRuntime() {
+  return isLiteSpeedRuntime() || isPassengerRuntime();
 }
 
 function logStartup(message) {
   logger.info(message);
-  if (isLiteSpeedRuntime()) console.error('[startup] ' + message);
+  if (isHostingRuntime()) console.error('[startup] ' + message);
 }
 
 function shutdown(signal) {
@@ -276,7 +299,7 @@ function shutdown(signal) {
   const message = 'Received ' + signal + ' - shutting down gracefully (mode: ' +
     (getSupabaseState().reachable ? 'live database' : 'in-memory') + ')';
   logger.info(message);
-  if (isLiteSpeedRuntime()) console.error('[shutdown] ' + message);
+  if (isHostingRuntime()) console.error('[shutdown] ' + message);
 
   if (!httpServer || !httpServer.listening) {
     process.exit(0);
@@ -311,7 +334,8 @@ process.once('SIGINT', function () { shutdown('SIGINT'); });
  * loads this file with require(startupFile), so require.main is lsnode.js.
  * lsnode.js replaces http.Server.prototype.listen, binds the LiteSpeed socket
  * and ignores the port argument; `env.PORT` is used only for direct runs such
- * as `node server.js` and local development.
+ * as `node server.js` and local development. Under Passenger, `env.PORT` may
+ * be a TCP port or a Unix socket path; `app.listen(env.PORT)` accepts both.
  */
 function start() {
   if (startPromise) return startPromise;
@@ -320,13 +344,16 @@ function start() {
     await initSupabase();
     return new Promise(function (resolve, reject) {
       const port = env.PORT;
+      const listenLabel = typeof port === 'string'
+        ? 'Unix socket ' + port
+        : (isLiteSpeedRuntime() ? 'LiteSpeed socket' : 'http://localhost:' + port);
       let server;
       try {
         server = app.listen(port, function () {
           httpServer = server;
           logStartup(
             env.APP_NAME + ' backend running on ' +
-            (isLiteSpeedRuntime() ? 'LiteSpeed socket' : 'http://localhost:' + port) +
+            listenLabel +
             ' (mode: ' + (getSupabaseState().reachable ? 'live database' : 'in-memory') +
             ', NardoPay: ' + (nardoPayConfigured() ? 'configured' : 'not-configured') +
             ', SMS: ' + sms.getMode() + ')'
@@ -335,14 +362,14 @@ function start() {
         });
       } catch (err) {
         logger.error('Server failed to start: ' + ((err && err.message) || err));
-        if (isLiteSpeedRuntime()) console.error('[startup] Server failed to start: ' + ((err && err.message) || err));
+        if (isHostingRuntime()) console.error('[startup] Server failed to start: ' + ((err && err.message) || err));
         reject(err);
         return;
       }
       server.once('error', function (err) {
         const detail = (err && err.message) || String(err);
         logger.error('Server failed to start: ' + detail);
-        if (isLiteSpeedRuntime()) console.error('[startup] Server failed to start: ' + detail);
+        if (isHostingRuntime()) console.error('[startup] Server failed to start: ' + detail);
         reject(err);
       });
     });

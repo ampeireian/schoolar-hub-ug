@@ -10,8 +10,14 @@ function clean(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function parsePort(value, fallback) {
-  const port = parseInt(value, 10);
+/* LISTEN TARGET
+ * PORT may be a numeric TCP port (local runs; LiteSpeed's lsnode.js intercepts
+ * app.listen) or a Unix socket path supplied by Passenger. Preserve either. */
+function parseListenTarget(value, fallback) {
+  const raw = clean(value);
+  if (!raw) return fallback;
+  if (raw.indexOf('/') !== -1 || raw.indexOf('\\') !== -1) return raw;
+  const port = parseInt(raw, 10);
   return Number.isFinite(port) && port > 0 && port < 65536 ? port : fallback;
 }
 
@@ -29,7 +35,7 @@ function parseOrigins(value) {
 const tokenSecret = clean(process.env.TOKEN_SECRET) || crypto.randomBytes(48).toString('hex');
 
 const env = {
-  PORT: parsePort(process.env.PORT, 3000),
+  PORT: parseListenTarget(process.env.PORT, 3000),
   NODE_ENV: clean(process.env.NODE_ENV) || 'development',
   CORS_ORIGINS: parseOrigins(process.env.CORS_ORIGIN),
 
