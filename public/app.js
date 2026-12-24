@@ -1230,6 +1230,12 @@
     setText('#supportYear', String(new Date().getFullYear()));
   }
 
+  function initPaymentsPage() {
+    applyTheme(currentTheme());
+    bindThemeButtons();
+    setText('#paymentsYear', String(new Date().getFullYear()));
+  }
+
   function initSchoolsPage() {
     applyTheme(currentTheme());
     bindThemeButtons();
@@ -5074,6 +5080,7 @@
     else if (page === 'careers') initCareersPage();
     else if (page === 'partnership') initPartnershipPage();
     else if (page === 'schools') initSchoolsPage();
+    else if (page === 'payments') initPaymentsPage();
     else if (page === 'support') initSupportPage();
     else if (page === 'legal') initLegalPages();
     else if (page === 'student') initStudent();

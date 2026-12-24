@@ -1,17 +1,18 @@
-# Subdomains, DNS and hosting (Jupita + Jubilee Web Host)
+# Subdomains, DNS and hosting (Jubilee Web Host + Jupita)
 
-Schoolar Hub UG serves two public subdomains from the same Node.js app:
+Schoolar Hub UG serves three public subdomains from the same Node.js app:
 
 | Public address | Served page | Purpose |
 | --- | --- | --- |
 | `https://schoolarhubug.com` | `public/index.html` (plus login, portals, careers, support, legal pages) | Canonical apex site and all authenticated portals |
 | `https://schools.schoolarhubug.com` | `public/schools.html` at `/` | Public directory of approved registered schools |
 | `https://partnership.schoolarhubug.com` | `public/partnership.html` at `/` | Partnership information and application form |
+| `https://payments.schoolarhubug.com` | `public/payments.html` at `/` | Payment information: deposits, UGX 5,000 term subscription, withdrawals and the 8% developer fee |
 
 ## How routing works in the app
 
-- The app reads the `Host` header (lowercased, port stripped). For the configured `SCHOOLS_HOST` and `PARTNERSHIP_HOST`:
-  - `/`, `/index.html`, `/schools.html` (or `/partnership.html`) serve the matching page.
+- The app reads the `Host` header (lowercased, port stripped). For the configured `SCHOOLS_HOST`, `PARTNERSHIP_HOST` and `PAYMENTS_HOST`:
+  - `/`, `/index.html`, `/schools.html` (or `/partnership.html`, `/payments.html`) serve the matching page.
   - `/api/*`, `/images/*`, `/favicon.ico` and other static asset files are served normally on the subdomain, so the page can fetch `/api/public/schools` and submit `/api/public/partnerships/application` from the same origin.
   - Any other page path (for example `/login.html`, `/student.html`, `/terms.html`) redirects (`302`) to the canonical apex `APP_BASE_URL` with the query string preserved. Authentication tokens and theme preferences stay on the apex origin.
 - On the subdomain pages, navigation and login links point to the absolute apex origin (`https://schoolarhubug.com/...`). Assets and API calls use origin-relative URLs (`/style.css`, `/app.js`, `/logo.png`, `/api/...`).
@@ -24,59 +25,110 @@ Schoolar Hub UG serves two public subdomains from the same Node.js app:
 | `APP_BASE_URL` | `https://schoolarhubug.com` | Canonical apex origin used for redirects and links (no trailing slash) |
 | `SCHOOLS_HOST` | `schools.schoolarhubug.com` | Host header that serves the schools directory |
 | `PARTNERSHIP_HOST` | `partnership.schoolarhubug.com` | Host header that serves the partnership page |
+| `PAYMENTS_HOST` | `payments.schoolarhubug.com` | Host header that serves the payments page |
 
 Set these in the app environment on production (they already default to the live values). For local checks you can keep the defaults and send `Host` headers, or set `APP_BASE_URL` to your local origin when testing redirects.
 
-## 1. Jubilee Web Host (registrar DNS)
+## 1. DNS (Jubilee Web Host + Jupita)
 
-Jubilee Web Host holds the `schoolarhubug.com` domain. Once the domain is marked live, either change the nameservers to Jupita's nameservers (recommended if Jupita manages DNS) or create the records below in Jubilee's DNS panel. Use the Jupita IP address or CNAME target shown in the DirectAdmin/Jupita account panel — do not guess the IP.
+If `schoolarhubug.com` uses Jupita's nameservers (`ns1.jupita.net`, `ns2.jupita.net`), the records below are managed in the Jupita DirectAdmin DNS panel. Jubilee Web Host only needs to keep the domain pointed at Jupita's nameservers once it is live; no records need to be entered in Jubilee's DNS management screen in that case.
 
 | Type | Name / host | Value | TTL | Notes |
 | --- | --- | --- | --- | --- |
-| `A` | `@` | Jupita node server IPv4 (from Jupita panel) | 300 | Apex `schoolarhubug.com` |
-| `A` or `CNAME` | `www` | Same IP, or `schoolarhubug.com` | 300 | `www.schoolarhubug.com` (optional redirect handled outside the app) |
+| `A` | `@` | Jupita server IPv4 (shown in the Jupita DNS panel) | 300 | Apex `schoolarhubug.com` |
+| `A` or `CNAME` | `www` | Same IP, or `schoolarhubug.com` | 300 | `www.schoolarhubug.com` |
 | `A` or `CNAME` | `schools` | Same IP, or `schoolarhubug.com` | 300 | `schools.schoolarhubug.com` |
 | `A` or `CNAME` | `partnership` | Same IP, or `schoolarhubug.com` | 300 | `partnership.schoolarhubug.com` |
-| `CNAME` | `*` (optional) | `schoolarhubug.com` | 300 | Only if you want future subdomains to resolve automatically |
+| `A` or `CNAME` | `payments` | Same IP, or `schoolarhubug.com` | 300 | `payments.schoolarhubug.com` |
+| `CNAME` | `*` (optional) | `schoolarhubug.com` | 300 | Only if future subdomains should resolve automatically |
 
 Notes:
 
-- If Jupita requires a specific hostname for the Node app (for example a `jupita.net`-style temporary hostname), use a `CNAME` to that target instead of an `A` record, following Jupita's DNS instructions.
-- With `CNAME` records, `schools` and `partnership` need their own record; a `*.schoolarhubug.com` wildcard is convenient but not required.
+- Keep `_acme-challenge` TXT records managed by Jupita so Let's Encrypt can auto-issue and renew certificates.
+- If DNS is not hosted by Jupita, create the same records at whichever provider hosts the nameservers.
 - DNS propagation can take from a few minutes up to several hours (occasionally 24–48 hours).
 
-## 2. Jupita hosting (DirectAdmin / Node.js)
+## 2. Deploying the app on Jupita (DirectAdmin + LiteSpeed Node.js)
 
-Jupita uses DirectAdmin with LiteSpeed and runs Node.js through Passenger/PM2 (or Git-push deployment). The same Node app should receive requests for the apex and both subdomains so the `Host` header routing works.
+### Recognising the two placeholder pages
 
-1. Confirm the app is running (for example Passenger/PM2 points at `server.js` with the production `.env` variables) and note the Node app's listener port if Jupita proxies to it.
-2. In DirectAdmin, create or confirm the domains/subdomains:
-   - `schoolarhubug.com` and `www.schoolarhubug.com`
-   - `schools.schoolarhubug.com`
-   - `partnership.schoolarhubug.com`
-3. Point all of them to the **same** Node.js app. In DirectAdmin this usually means giving each domain/subdomain the same document root/proxy target as the main app (or adding them as domain aliases/pointers to the main app). If each subdomain creates a separate document root, configure that subdomain's Node/Passenger app or reverse proxy to forward to the same Node process on its listening port so the original `Host` header is preserved (`ProxyPreserveHost On` for Apache-style proxies, or the equivalent LiteSpeed/Passenger setting).
-4. Do not add a separate static site or redirect for the subdomains — the app itself returns the correct page at `/` and redirects other pages to the apex.
-5. Issue SSL for all hostnames. Jupita's free Let's Encrypt SSL is normally auto-issued once DNS resolves to the server. Request/include the certificates for `schoolarhubug.com`, `www.schoolarhubug.com`, `schools.schoolarhubug.com` and `partnership.schoolarhubug.com` (a single certificate with all four names, or separate certificates per subdomain). Do not enable "Force HTTPS" or a subdomain redirect to the apex for the subdomains, because the whole subdomain must be served by the Node app at its root.
-6. Restart the Node app/Passenger app after deploying the new code and setting environment variables.
+| What you see | Meaning | Fix |
+| --- | --- | --- |
+| `It works! NodeJS 24.x` on every path of `https://schoolarhubug.com/` (including `/api/health` and `/login.html`) | LiteSpeed is running DirectAdmin's default starter Node.js app, not this repository's `server.js` | Upload the app files into the Node.js app root, set the startup file to `server.js`, run npm install and restart |
+| `This is a placeholder for the subdomain schools.schoolarhubug.com` (and same for `partnership` / `payments`) | Each subdomain has its own static document root with a placeholder `index.html`; requests never reach the main Node.js app | Make the subdomains domain pointers/aliases of `schoolarhubug.com` (or point each subdomain at the same Node app) so the `Host` header reaches Express |
 
-## 3. Verify after DNS and SSL are live
+The `LiteSpeed applies application restarts through restart.txt; activation is deferred and is not verified by the Passenger API` message is informational, not an error.
+
+### Step 1 — Upload the application files
+
+The app root for the apex domain is normally `/home/<user>/domains/schoolarhubug.com/public_html/`.
+
+- **Zip upload:** build a deployment zip of the repository (everything except `.git`, `node_modules` and `.env`), upload it with DirectAdmin **File Manager** into the application root and extract it there. The zip excludes `.env`, so an existing production `.env` is not overwritten.
+- **Git (if Terminal/SSH is available):** clone or pull the repository into the application root.
+
+Confirm these exist directly in the app root: `server.js`, `package.json`, `package-lock.json`, `config/`, `routes/`, `middleware/`, `public/`.
+
+### Step 2 — Production `.env`
+
+If the app root does not already have a `.env`, copy `.env.example` to `.env` and fill in production values (Supabase URL/keys, NardoPay keys, SMS keys, `TOKEN_SECRET`, bootstrap admin, `NODE_ENV=production`, `PORT` if DirectAdmin does not supply one). Never commit `.env`.
+
+### Step 3 — Install dependencies
+
+In DirectAdmin's Node.js app screen use **Run NPM Install** / **NPM Install**, or from Terminal:
+
+```bash
+cd /home/<user>/domains/schoolarhubug.com/public_html
+npm ci --omit=dev
+```
+
+### Step 4 — Create / update the Node.js application
+
+In DirectAdmin's **Node.js** application screen for `schoolarhubug.com`:
+
+| Field | Value |
+| --- | --- |
+| Node.js version | 18 or newer (24 is fine) |
+| Application mode | `production` |
+| Application root | `public_html` (or the app directory holding `server.js`) |
+| Application URL | `https://schoolarhubug.com` |
+| Application startup file | `server.js` |
+| Environment variables | Optional; defaults in `config/env.js` match production. Set explicitly if preferred: `APP_BASE_URL=https://schoolarhubug.com`, `SCHOOLS_HOST=schools.schoolarhubug.com`, `PARTNERSHIP_HOST=partnership.schoolarhubug.com`, `PAYMENTS_HOST=payments.schoolarhubug.com` |
+
+Save and restart the app. Creating or touching `restart.txt` in the application root is the LiteSpeed restart signal; the app restarts on the next request.
+
+### Step 5 — Route the subdomains to the same Node app
+
+DirectAdmin-created subdomains get their own document root and placeholder page, which is why they do not reach the Express app. The clean fix is to make them aliases of the apex domain:
+
+1. In DirectAdmin, remove the standalone `schools`, `partnership` and `payments` subdomains (they only contain the placeholder page).
+2. Add each of `schools.schoolarhubug.com`, `partnership.schoolarhubug.com` and `payments.schoolarhubug.com` as a **domain pointer** / alias of `schoolarhubug.com` (DirectAdmin: domain pointers for the domain). Pointers use the apex vhost, so the same Node app receives the original `Host` header and `server.js` serves the right page at `/`.
+3. If the subdomains must remain separate domains, instead give each subdomain the same application root/startup file or reverse-proxy it to the main Node app while preserving the `Host` header. Never leave a `ProxyPreserveHost Off` proxy or a placeholder `index.html` in front.
+
+### Step 6 — SSL
+
+After DNS and pointers are live, issue free Let's Encrypt SSL in DirectAdmin for `schoolarhubug.com` **including** `www`, `schools`, `partnership` and `payments` (or one certificate per hostname). Do not enable a hosting-level redirect from the subdomain root to the apex — the app itself serves the subdomain root and redirects only the other paths.
+
+## 3. Verify after DNS, deployment and SSL are live
 
 From any machine with internet access:
 
 ```powershell
-# Apex
-curl.exe -I https://schoolarhubug.com/
-# Schools subdomain: should be 200 and contain the schools directory
-curl.exe -I https://schools.schoolarhubug.com/
-curl.exe https://schools.schoolarhubug.com/ | Select-String "data-page=\"schools\""
-# Partnership subdomain: should be 200 and contain the partnership form
-curl.exe -I https://partnership.schoolarhubug.com/
-curl.exe https://partnership.schoolarhubug.com/ | Select-String "data-page=\"partnership\""
+# Apex: should return the app API JSON, NOT "It works!"
+curl.exe https://schoolarhubug.com/api/health
+# Apex landing page
+curl.exe https://schoolarhubug.com/ | Select-String 'data-page="landing"'
+# Subdomains: should be 200 and contain their page markers
+curl.exe https://schools.schoolarhubug.com/ | Select-String 'data-page="schools"'
+curl.exe https://partnership.schoolarhubug.com/ | Select-String 'data-page="partnership"'
+curl.exe https://payments.schoolarhubug.com/ | Select-String 'data-page="payments"'
 # Other pages on a subdomain should redirect (302) to the apex
 curl.exe -I https://schools.schoolarhubug.com/login.html
-# Public directory API should respond on the subdomain
+# Public directory API and assets should respond on the subdomains
 curl.exe https://schools.schoolarhubug.com/api/public/schools
+curl.exe -I https://payments.schoolarhubug.com/style.css
 ```
+
+Expected redirect location: `https://schoolarhubug.com/login.html`.
 
 Local host-header checks (no DNS needed), with the server running on port 3000:
 
@@ -85,12 +137,13 @@ node -e "fetch('http://127.0.0.1:3000/', {headers:{Host:'schools.schoolarhubug.c
 node -e "fetch('http://127.0.0.1:3000/login.html', {redirect:'manual', headers:{Host:'schools.schoolarhubug.com'}}).then(r=>console.log(r.status, r.headers.get('location')))"
 ```
 
-Expected redirect location: `https://schoolarhubug.com/login.html`.
-
 ## 4. Troubleshooting
 
-- **Subdomain shows the landing page instead of the directory:** the app is not receiving the `Host: schools.schoolarhubug.com` header (a proxy is rewriting it), or `SCHOOLS_HOST` does not match. Check the proxy/Passenger configuration preserves the original host.
+- **Apex shows `It works! NodeJS 24.x`:** the files were not uploaded to the app root, `npm ci` was not run, or the startup file is not `server.js`. Check the DirectAdmin Node.js logs, upload the files, install dependencies and restart. Confirm `https://schoolarhubug.com/api/health` returns JSON.
+- **Apex shows 503 Service Unavailable:** LiteSpeed cannot start the Node process. Check the app logs (missing `node_modules`, syntax error, missing env, port in use), then restart/touch `restart.txt`.
+- **Subdomain shows `This is a placeholder for the subdomain ...`:** the subdomain still uses its own placeholder document root. Convert it to a domain pointer/alias of `schoolarhubug.com` (or proxy it to the main Node app with the original `Host` header) as described in Step 5.
+- **Subdomain shows the landing page instead of its page:** the app is not receiving the `Host: schools.schoolarhubug.com` (or partnership/payments) header, or the `*_HOST` variable does not match. Check that the proxy preserves the original host.
 - **Subdomain redirects to apex at `/`:** a hosting-level redirect is configured for the subdomain; remove it so the Node app serves `/` on the subdomain.
-- **Styles or scripts missing on subdomain:** keep asset paths origin-relative (`/style.css`, `/app.js`); check the proxy passes `/style.css`, `/app.js`, `/logo.png` and `/images/*` to the Node app rather than a separate document root.
-- **Mixed-content or certificate warnings:** issue SSL for every subdomain hostname after DNS resolves.
+- **Styles or scripts missing on subdomain:** keep asset paths origin-relative (`/style.css`, `/app.js`, `/logo.png`); check `/style.css`, `/app.js`, `/logo.png` and `/images/*` reach the Node app, not a separate document root.
+- **Mixed-content or certificate warnings:** issue SSL covering every hostname/alias after DNS resolves.
 - **Partnership form fails on subdomain:** the form posts to `/api/public/partnerships/application` on the same origin; ensure `/api/*` is proxied to the Node app on the subdomain too.

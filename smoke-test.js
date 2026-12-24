@@ -310,6 +310,7 @@ async function main() {
     { path: '/careers.html', page: 'careers' },
     { path: '/partnership.html', page: 'partnership' },
     { path: '/schools.html', page: 'schools' },
+    { path: '/payments.html', page: 'payments' },
     { path: '/support.html', page: 'support' },
     { path: '/student.html', page: 'student' },
     { path: '/parent.html', page: 'parent' },
@@ -405,6 +406,15 @@ async function main() {
 
   check('Partnership page uses partnership subdomain canonical and absolute apex links', ['rel="canonical" href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
 
+  const paymentsText = pageTexts['/payments.html'];
+  const paymentsPageRes = pageResponses['/payments.html'];
+  const paymentsCsp = String(paymentsPageRes.headers.get('content-security-policy') || '');
+  check('Payments page has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(paymentsText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(paymentsText));
+  check('Payments page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(paymentsCsp) && /script-src-attr\s+'none'/.test(paymentsCsp) && /frame-ancestors\s+'none'/.test(paymentsCsp) && String(paymentsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
+  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css"', 'src="/app.js"', 'src="/logo.png"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
+  check('Payments page table of contents links to matching section anchors', ['deposits', 'subscription', 'withdrawals', 'fees'].every(function (id) { return paymentsText.indexOf('href="#' + id + '"') !== -1 && paymentsText.indexOf('id="' + id + '"') !== -1; }));
+  check('Payments page explains the 8% developer fee, UGX 5,000 term subscription, deposits and withdrawals', ['8% developer fee', 'UGX 5,000 per parent per term', 'UGX 400', 'UGX 4,600', 'UGX 160', 'UGX 1,840', 'UGX 800', 'UGX 9,200', 'Student deposits', 'Withdrawal requests', 'NardoPay', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
+
   check('Landing page hero has a seven-image slideshow with controls and live status', ['id="heroSlideshow"', 'data-hero-prev', 'data-hero-next', 'id="heroSlideStatus"', 'id="heroSlideshowToggle"', 'data-hero-dot="6"'].every(function (s) { return landingText.indexOf(s) !== -1; }) && (landingText.match(/data-hero-slide="/g) || []).length === 7 && (landingText.match(/images\/schools\/school-\d\.jpg/g) || []).length >= 14);
   check('Landing page has the "Schools we want to work with" gallery with all seven images', landingText.indexOf('id="schools"') !== -1 && landingText.indexOf('Schools we want to work with') !== -1 && ['school-1.jpg', 'school-2.jpg', 'school-3.jpg', 'school-4.jpg', 'school-5.jpg', 'school-6.jpg', 'school-7.jpg'].every(function (f) { return landingText.indexOf('images/schools/' + f) !== -1; }) && (landingText.match(/class="landing-school-card/g) || []).length >= 7);
   check('Landing page explains why students, parents, teachers and schools should get involved', landingText.indexOf('id="involved"') !== -1 && landingText.indexOf('aria-labelledby="landingInvolvedTitle"') !== -1 && (landingText.match(/class="landing-audience-card/g) || []).length >= 4 && ['Why get involved', 'For students', 'For parents', 'For teachers', 'For schools', '8% developer fee', 'UGX 5,000 parent term subscription', '92% of the stake'].every(function (s) { return landingText.indexOf(s) !== -1; }) && landingText.indexOf('id="involved"') < landingText.indexOf('id="schools"'));
@@ -420,9 +430,13 @@ async function main() {
   check('Partnership page links to legal pages and explains a submission is an enquiry only', ['href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"', 'does not create a partnership', 'separate written agreement'].every(function (s) { return partnershipText.indexOf(s) !== -1; }));
   check('Legal pages link to home, partnership, careers, support and sign-in pages', legalPages.every(function (p) { return ['href="index.html"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="login.html"'].every(function (s) { return legalTexts[p].indexOf(s) !== -1; }); }));
   check('Careers and partnership pages link to the support page', careersText.indexOf('href="support.html"') !== -1 && partnershipText.indexOf('href="https://schoolarhubug.com/support.html"') !== -1);
-  check('Public pages link to the registered schools directory', ['/index.html', '/login.html', '/careers.html', '/partnership.html', '/support.html', '/schools.html', '/terms.html', '/privacy.html', '/data-protection.html'].every(function (p) {
-    const text = p === '/schools.html' ? schoolsText : (pageTexts[p] !== undefined ? pageTexts[p] : legalTexts[p]);
+  check('Public pages link to the registered schools directory', ['/index.html', '/login.html', '/careers.html', '/partnership.html', '/support.html', '/schools.html', '/payments.html', '/terms.html', '/privacy.html', '/data-protection.html'].every(function (p) {
+    const text = p === '/schools.html' ? schoolsText : (p === '/payments.html' ? paymentsText : (pageTexts[p] !== undefined ? pageTexts[p] : legalTexts[p]));
     return text.indexOf('https://schools.schoolarhubug.com/') !== -1;
+  }));
+  check('Public pages link to the payments portal subdomain', ['/index.html', '/login.html', '/careers.html', '/partnership.html', '/support.html', '/schools.html', '/payments.html', '/terms.html', '/privacy.html', '/data-protection.html'].every(function (p) {
+    const text = p === '/schools.html' ? schoolsText : (p === '/payments.html' ? paymentsText : (pageTexts[p] !== undefined ? pageTexts[p] : legalTexts[p]));
+    return text.indexOf('https://payments.schoolarhubug.com/') !== -1;
   }));
   let schoolImagesOk = true;
   for (let imgIndex = 1; imgIndex <= 7; imgIndex++) {
@@ -433,7 +447,7 @@ async function main() {
   }
   check('All seven school slideshow images are served locally as JPEG files', schoolImagesOk);
   check('Legal pages mention partnership applications alongside jobs and public forms', ['partnership application', 'FormSubmit.co'].every(function (s) { return legalTexts['/privacy.html'].indexOf(s) !== -1 && legalTexts['/terms.html'].indexOf(s) !== -1; }));
-  check('app.js wires public legal, careers, partnership, schools, support and landing pages', ['function initCareerSignup', 'function initLegalPages', 'function initSchoolsPage', 'function initSupportPage', 'function bindDataProtectionForm', 'function initHeroSlideshow', 'function initLandingPage', 'function initPartnershipPage', 'function bindPartnershipForm', '/api/public/careers/application', '/api/public/data-protection/accept', '/api/public/partnerships/application', '/api/public/schools', 'data-career-form', 'dataProtectionForm', '#supportYear', "page === 'landing'", "page === 'careers'", "page === 'partnership'", "page === 'schools'", "page === 'support'"].every(function (s) { return appJs.indexOf(s) !== -1; }));
+  check('app.js wires public legal, careers, partnership, schools, support and landing pages', ['function initCareerSignup', 'function initLegalPages', 'function initSchoolsPage', 'function initSupportPage', 'function bindDataProtectionForm', 'function initHeroSlideshow', 'function initLandingPage', 'function initPartnershipPage', 'function bindPartnershipForm', '/api/public/careers/application', '/api/public/data-protection/accept', '/api/public/partnerships/application', '/api/public/schools', 'data-career-form', 'dataProtectionForm', '#supportYear', '#schoolsYear', '#paymentsYear', 'function initPaymentsPage', "page === 'landing'", "page === 'careers'", "page === 'partnership'", "page === 'schools'", "page === 'payments'", "page === 'support'"].every(function (s) { return appJs.indexOf(s) !== -1; }));
   check('app.js sends signed-out and unauthorised users to login.html, not the landing page', appJs.indexOf("replace('login.html')") !== -1 && appJs.indexOf("replace('index.html')") === -1 && appJs.indexOf("|| 'login.html'") !== -1);
   check('app.js remains ES5-style (no arrow functions, let/const or template literals)', !/=>/.test(appJs) && !/\b(?:let|const)\s+[A-Za-z_$]/.test(appJs) && appJs.indexOf(String.fromCharCode(96)) === -1);
   check('CSS styles public legal pages, support table, landing audience cards, careers forms, landing slideshow, school gallery, schools directory and print output', ['.public-careers', '.career-form', '.legal-doc', '.legal-doc code', '.support-table', '.support-table-wrap', '.landing-audience-card', '.landing-audience-grid', '.dpa-form', '.legal-toc', '.landing-hero', '.landing-slide', '.landing-school-grid', '.landing-cta', '.careers-page-main', '.partnership-form', '.schools-search', '.school-directory-grid', '.school-card', '.school-code', '.school-empty', '@media print'].every(function (s) { return css.indexOf(s) !== -1; }));
@@ -471,6 +485,22 @@ async function main() {
   const partnershipLoginRedirect = await hostReq('GET', 'partnership.schoolarhubug.com', '/login.html');
   const partnershipTermsRedirect = await hostReq('GET', 'partnership.schoolarhubug.com', '/terms.html');
   check('Partnership subdomain redirects non-partnership pages to apex', partnershipLoginRedirect.status === 302 && String(partnershipLoginRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/login.html' && partnershipTermsRedirect.status === 302 && String(partnershipTermsRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/terms.html');
+
+  const paymentsRoot = await hostReq('GET', 'payments.schoolarhubug.com', '/');
+  const paymentsRootText = String(paymentsRoot.text || '');
+  check('GET / on payments.schoolarhubug.com serves the payments page', paymentsRoot.status === 200 && paymentsRootText.indexOf('data-page="payments"') !== -1 && paymentsRootText.indexOf('id="paymentSection"') !== -1, 'status ' + paymentsRoot.status);
+  check('Payments page served on the subdomain has no inline handlers or scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(paymentsRootText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(paymentsRootText));
+  const paymentsIndex = await hostReq('GET', 'payments.schoolarhubug.com', '/index.html');
+  const paymentsAlias = await hostReq('GET', 'payments.schoolarhubug.com:443', '/payments.html');
+  check('Payments subdomain serves payments.html at /index.html and /payments.html (port stripped from Host)', paymentsIndex.status === 200 && paymentsAlias.status === 200 && String(paymentsIndex.text).indexOf('data-page="payments"') !== -1 && String(paymentsAlias.text).indexOf('data-page="payments"') !== -1);
+  const paymentsCssAsset = await hostReq('GET', 'payments.schoolarhubug.com', '/style.css');
+  const paymentsJsAsset = await hostReq('GET', 'payments.schoolarhubug.com', '/app.js');
+  const paymentsApi = await hostReq('GET', 'payments.schoolarhubug.com', '/api/public/forms/status');
+  check('Payments subdomain serves shared assets and public API routes', paymentsCssAsset.status === 200 && String(paymentsCssAsset.text).indexOf('--color-accent-primary') !== -1 && paymentsJsAsset.status === 200 && String(paymentsJsAsset.text).indexOf('function initPaymentsPage') !== -1 && paymentsApi.status === 200 && paymentsApi.data && paymentsApi.data.provider === 'FormSubmit.co');
+  const paymentsLoginRedirect = await hostReq('GET', 'payments.schoolarhubug.com', '/login.html?next=payments');
+  const paymentsTermsRedirect = await hostReq('GET', 'payments.schoolarhubug.com', '/terms.html');
+  check('Payments subdomain redirects non-payments pages to apex with query preserved', paymentsLoginRedirect.status === 302 && String(paymentsLoginRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/login.html?next=payments' && paymentsTermsRedirect.status === 302 && String(paymentsTermsRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/terms.html');
+
   const apexHome = await hostReq('GET', 'schoolarhubug.com', '/');
   check('Apex host still serves the landing page', apexHome.status === 200 && String(apexHome.text).indexOf('data-page="landing"') !== -1);
   const otherHost = await hostReq('GET', 'not-a-configured-host.example', '/');

@@ -20,6 +20,8 @@ services:
         value: schools.schoolarhubug.com
       - key: PARTNERSHIP_HOST
         value: partnership.schoolarhubug.com
+      - key: PAYMENTS_HOST
+        value: payments.schoolarhubug.com
       - key: TOKEN_SECRET
         sync: false
       - key: TOKEN_TTL_SECONDS
