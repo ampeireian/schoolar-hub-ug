@@ -77,7 +77,7 @@ const env = {
   /* NardoPay payment aggregator (deposits only; withdrawals are recorded manually). */
   NARDOPAY_API_KEY: clean(process.env.NARDOPAY_API_KEY),
   NARDOPAY_WEBHOOK_SECRET: clean(process.env.NARDOPAY_WEBHOOK_SECRET),
-  NARDOPAY_WEBHOOK_URL: clean(process.env.NARDOPAY_WEBHOOK_URL) || 'https://schoolar-hub-ug.onrender.com/api/payments/nardo-webhook',
+  NARDOPAY_WEBHOOK_URL: clean(process.env.NARDOPAY_WEBHOOK_URL) || 'https://schoolarhubug.com/api/payments/nardo-webhook',
   NARDOPAY_CREATE_LINK_URL: clean(process.env.NARDOPAY_CREATE_LINK_URL) || 'https://nardopay.com/p/schoolrhubugplaywalletdeposit',
 
   /* NardoPay fixed parent term subscription (unlocks parent + linked students
@@ -85,7 +85,7 @@ const env = {
   NARDOPAY_SUBSCRIPTION_API_KEY: clean(process.env.NARDOPAY_SUBSCRIPTION_API_KEY),
   NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET: clean(process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET),
   NARDOPAY_SUBSCRIPTION_WEBHOOK_URL: clean(process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_URL) ||
-    'https://schoolar-hub-ug.onrender.com/api/payments/nardo-subscription-webhook',
+    'https://schoolarhubug.com/api/payments/nardo-subscription-webhook',
   NARDOPAY_SUBSCRIPTION_LINK_URL: clean(process.env.NARDOPAY_SUBSCRIPTION_LINK_URL) ||
     'https://nardopay.com/p/schoolarhubugfixedsubscription',
   SUBSCRIPTION_FEE_UGX: Math.max(1, Math.round(Number(process.env.SUBSCRIPTION_FEE_UGX) || 5000)),
