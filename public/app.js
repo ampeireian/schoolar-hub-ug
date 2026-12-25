@@ -425,11 +425,28 @@
     $$('.js-user-name').forEach(function (el) { setText(el, user.username || 'Account'); });
     $$('.js-user-role').forEach(function (el) { setText(el, roleLabel(user.role)); });
     $$('.js-user-avatar').forEach(function (el) {
-      el.className = 'avatar js-user-avatar ' + (ROLE_TONE[user.role] || '');
-      setText(el, initials(user.username));
+      var size = el.classList.contains('lg') ? ' lg' : (el.classList.contains('sm') ? ' sm' : '');
+      el.className = 'avatar js-user-avatar ' + (ROLE_TONE[user.role] || '') + size + (user.avatar_url ? ' has-photo' : '');
+      if (user.avatar_url) el.innerHTML = '<img src="' + esc(user.avatar_url) + '" alt="">';
+      else setText(el, initials(user.username));
     });
     $$('.js-school-name').forEach(function (el) { setText(el, user.school_name || '—'); });
     $$('.js-school-code').forEach(function (el) { setText(el, user.school_code || '—'); });
+  }
+
+  /* Return an avatar span for inline templates: uses the profile picture when
+   * present, otherwise falls back to the user's initials. */
+  function avatarHtml(user, tone, size, fallbackName) {
+    var cls = 'avatar ' + (tone || '') + (size ? ' ' + size : '') + (user && user.avatar_url ? ' has-photo' : '');
+    if (user && user.avatar_url) {
+      return '<span class="' + cls + '" aria-hidden="true"><img src="' + esc(user.avatar_url) + '" alt=""></span>';
+    }
+    return '<span class="' + cls + '" aria-hidden="true">' + esc(initials(user && user.username ? user.username : fallbackName)) + '</span>';
+  }
+
+  function avatarPhotoHtml(avatarUrl) {
+    if (avatarUrl) return '<span class="avatar has-photo sm" aria-hidden="true"><img src="' + esc(avatarUrl) + '" alt=""></span>';
+    return '<span class="avatar sm" aria-hidden="true">?</span>';
   }
 
   function bindLogout() {
@@ -584,11 +601,178 @@
     });
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Profile settings (all signed-in portals): profile picture, name,     */
+  /* phone number and email. Password/role changes stay separate.         */
+  /* ------------------------------------------------------------------ */
+
+  function bindProfileButton() {
+    var topRight = $('.portal-topbar-right');
+    if (!topRight) return;
+    var btn = $('#profileTopBtn');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'profileTopBtn';
+      btn.className = 'btn outline sm';
+      btn.textContent = 'Profile';
+      topRight.insertBefore(btn, topRight.firstChild);
+      btn.addEventListener('click', function () { openProfileModal(); });
+    }
+  }
+
+  function openProfileModal() {
+    var current = getUser() || {};
+    var pendingAvatar = current.avatar_url || null;
+
+    function previewHtml(avatarUrl, name) {
+      if (avatarUrl) return '<img src="' + esc(avatarUrl) + '" alt="Profile picture preview">';
+      return esc(initials(name || current.username));
+    }
+
+    var bodyHtml =
+      '<div id="profileAlert" class="alert info" role="alert" hidden></div>' +
+      '<div class="stack-sm">' +
+        '<div class="profile-avatar-row">' +
+          '<span class="profile-avatar-preview" id="profileAvatarPreview">' + previewHtml(pendingAvatar, current.username) + '</span>' +
+          '<div class="grow stack-sm">' +
+            '<label class="small strong" for="profileAvatarFile">Profile picture</label>' +
+            '<input id="profileAvatarFile" class="input" type="file" accept="image/png,image/jpeg,image/webp,image/gif">' +
+            '<div class="row"><button type="button" class="btn ghost sm" id="profileAvatarRemoveBtn">Remove picture</button>' +
+            '<span class="tiny muted">PNG, JPG, WEBP or GIF. Images are resized automatically for fast loading.</span></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="field">' +
+          '<label for="profileName">Full name</label>' +
+          '<input id="profileName" class="input" type="text" maxlength="100" autocomplete="name" value="' + esc(current.username || '') + '">' +
+        '</div>' +
+        '<div class="field">' +
+          '<label for="profileEmail">Email address</label>' +
+          '<input id="profileEmail" class="input" type="email" autocomplete="email" value="' + esc(current.email || '') + '">' +
+        '</div>' +
+        '<div class="field">' +
+          '<label for="profilePhone">Phone number</label>' +
+          '<input id="profilePhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456" value="' + esc(current.phone_number || '') + '">' +
+          '<span class="help">Used for SMS codes (password reset, approval status and wallet verification). Changing it marks the number unverified until you verify it again.</span>' +
+        '</div>' +
+        '<p class="tiny muted">Role, school and password cannot be changed from profile settings. Use "Reset password" or "Forgot password" to change your password.</p>' +
+      '</div>';
+
+    openModal({
+      title: 'Profile settings',
+      subtitle: roleLabel(current.role) + (current.school_code ? ' · ' + current.school_code : ''),
+      body: bodyHtml,
+      footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn" id="profileSaveBtn">Save profile</button>',
+      size: ''
+    });
+
+    function paintPreview() {
+      var el = $('#profileAvatarPreview');
+      if (el) el.innerHTML = previewHtml(pendingAvatar, val('profileName') || current.username);
+    }
+
+    var nameInput = $('#profileName');
+    if (nameInput) nameInput.addEventListener('input', paintPreview);
+
+    var fileInput = $('#profileAvatarFile');
+    if (fileInput) {
+      fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        if (!/^image\//i.test(file.type || '')) {
+          setAlert('#profileAlert', 'Choose an image file (PNG, JPG, WEBP or GIF).', 'error');
+          fileInput.value = '';
+          return;
+        }
+        if (file.size > 8 * 1024 * 1024) {
+          setAlert('#profileAlert', 'That image is larger than 8 MB. Choose a smaller picture.', 'error');
+          fileInput.value = '';
+          return;
+        }
+        var reader = new FileReader();
+        reader.onload = function () {
+          var img = new Image();
+          img.onload = function () {
+            var maxSide = 192;
+            var w = img.naturalWidth || img.width;
+            var h = img.naturalHeight || img.height;
+            var scale = Math.min(1, maxSide / Math.max(w, h));
+            var cw = Math.max(1, Math.round(w * scale));
+            var ch = Math.max(1, Math.round(h * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = cw;
+            canvas.height = ch;
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, cw, ch);
+            try {
+              pendingAvatar = canvas.toDataURL('image/jpeg', 0.82);
+            } catch (e) {
+              pendingAvatar = String(reader.result || '');
+            }
+            setAlert('#profileAlert', 'Picture ready. Save your profile to apply it.', 'info');
+            paintPreview();
+          };
+          img.onerror = function () {
+            setAlert('#profileAlert', 'That image could not be opened. Choose a different picture.', 'error');
+            fileInput.value = '';
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.onerror = function () {
+          setAlert('#profileAlert', 'Could not read that image. Please choose it again.', 'error');
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    var removeBtn = $('#profileAvatarRemoveBtn');
+    if (removeBtn) {
+      removeBtn.addEventListener('click', function () {
+        pendingAvatar = null;
+        if (fileInput) fileInput.value = '';
+        setAlert('#profileAlert', 'Picture removed. Save your profile to apply the change.', 'info');
+        paintPreview();
+      });
+    }
+
+    var saveBtn = $('#profileSaveBtn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        var username = val('profileName');
+        var email = val('profileEmail').toLowerCase();
+        var phoneRaw = val('profilePhone');
+        var phone = phoneRaw ? normalizePhone(phoneRaw) : '';
+        setAlert('#profileAlert', '');
+        if (username.length < 2) { setAlert('#profileAlert', 'Enter your full name.', 'error'); $('#profileName').focus(); return; }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setAlert('#profileAlert', 'Enter a valid email address.', 'error'); $('#profileEmail').focus(); return; }
+        if (phoneRaw && !phone) { setAlert('#profileAlert', 'Enter a valid Ugandan phone number, e.g. 0700123456.', 'error'); $('#profilePhone').focus(); return; }
+        setBusy(saveBtn, true, 'Saving...');
+        api('/api/auth/profile', {
+          method: 'PUT',
+          body: { username: username, email: email, phone_number: phone || null, avatar_url: pendingAvatar }
+        }).then(function (data) {
+          setBusy(saveBtn, false, null, 'Save profile');
+          var updated = (data && data.user) || {};
+          var nextUser = Object.assign({}, getUser() || current, updated);
+          saveSession(getToken(), nextUser);
+          hydrateChrome(nextUser);
+          updatePhoneVerifyButton(nextUser);
+          closeModal();
+          toast((data && data.message) || 'Profile updated successfully.', 'success');
+        }).catch(function (err) {
+          setBusy(saveBtn, false, null, 'Save profile');
+          setAlert('#profileAlert', errorMessage(err), 'error');
+        });
+      });
+    }
+  }
+
   function portalSetup(roles) {
     var user = requireUser(roles);
     if (!user) return null;
     hydrateChrome(user);
     bindLogout();
+    bindProfileButton();
     bindPhoneVerification(user);
     bindThemeButtons();
     bindPortalNav();
@@ -764,6 +948,9 @@
   function api(path, opts) {
     opts = opts || {};
     var headers = { 'Accept': 'application/json' };
+    if (opts.headers && typeof opts.headers === 'object') {
+      Object.keys(opts.headers).forEach(function (k) { headers[k] = opts.headers[k]; });
+    }
     var token = getToken();
     if (opts.auth !== false && token) headers['Authorization'] = 'Bearer ' + token;
     var fetchOptions = { method: opts.method || 'GET', headers: headers };
@@ -1957,6 +2144,114 @@
         togglePw.setAttribute('aria-pressed', showPw ? 'true' : 'false');
       });
     }
+
+    /* ---------------------------------------------------------------- */
+    /* Portal self-registration (requires school code; needs approval)   */
+    /* ---------------------------------------------------------------- */
+    var loginFormEl = $('#loginForm');
+    var registerFormEl = $('#registerForm');
+    var switchRow = $('#authSwitchRow');
+    var showRegisterBtn = $('#showRegisterBtn');
+    var backToLoginBtn = $('#backToLoginBtn');
+    var regRole = $('#regRole');
+    var regClassField = $('#regClassField');
+    var regStudentFields = $('#regStudentFields');
+
+    function syncRegisterFields() {
+      var role = String((regRole && regRole.value) || 'STUDENT').toUpperCase();
+      if (regClassField) regClassField.hidden = role !== 'STUDENT';
+      if (regStudentFields) regStudentFields.hidden = role !== 'PARENT';
+    }
+
+    function setRegisterMode(on) {
+      if (!loginFormEl || !registerFormEl) return;
+      loginFormEl.hidden = on;
+      registerFormEl.hidden = !on;
+      if (switchRow) switchRow.hidden = on;
+      setAlert('#loginAlert', '');
+      if (on) {
+        var regSchoolInput = $('#regSchoolCode');
+        if (regSchoolInput && !regSchoolInput.value && schoolCodeInput) regSchoolInput.value = schoolCodeInput.value;
+        syncRegisterFields();
+        var first = $('#regUsername');
+        if (first) first.focus();
+      } else {
+        var loginEmailInput = $('#loginEmail');
+        if (loginEmailInput) loginEmailInput.focus();
+      }
+    }
+
+    if (showRegisterBtn) showRegisterBtn.addEventListener('click', function () { setRegisterMode(true); });
+    if (backToLoginBtn) backToLoginBtn.addEventListener('click', function () { setRegisterMode(false); });
+    if (regRole) regRole.addEventListener('change', syncRegisterFields);
+    syncRegisterFields();
+
+    if (registerFormEl) {
+      registerFormEl.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var role = String((regRole && regRole.value) || 'STUDENT').toUpperCase();
+        var username = val('regUsername');
+        var email = val('regEmail').toLowerCase();
+        var phoneRaw = val('regPhone');
+        var phone = normalizePhone(phoneRaw);
+        var password = $('#regPassword') ? String($('#regPassword').value || '') : '';
+        var schoolCode = val('regSchoolCode').toUpperCase();
+        var className = val('regClassName');
+        setAlert('#loginAlert', '');
+        if (username.length < 2) { setAlert('#loginAlert', 'Enter your full name.', 'error'); $('#regUsername').focus(); return; }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setAlert('#loginAlert', 'Enter a valid email address using letters, numbers, dots and a domain like .com or .ug.', 'error'); $('#regEmail').focus(); return; }
+        if (!phone) { setAlert('#loginAlert', 'Enter a valid Ugandan phone number, e.g. 0700123456.', 'error'); $('#regPhone').focus(); return; }
+        if (password.length < 8) { setAlert('#loginAlert', 'Choose a password of at least 8 characters.', 'error'); $('#regPassword').focus(); return; }
+        if (!schoolCode) { setAlert('#loginAlert', 'Enter your school code. Ask your school administrator if you do not know it.', 'error'); $('#regSchoolCode').focus(); return; }
+
+        var payload = {
+          username: username, email: email, password: password, role: role,
+          phoneNumber: phone, schoolCode: schoolCode
+        };
+        if (role === 'STUDENT' && className) payload.className = className;
+        if (role === 'PARENT') {
+          var studentPhoneRaw = val('regStudentPhone');
+          var studentPhone = normalizePhone(studentPhoneRaw);
+          var studentEmail = val('regStudentEmail').toLowerCase();
+          if (!studentPhone) { setAlert('#loginAlert', 'Enter the student\'s registered Ugandan phone number, e.g. 0700123456.', 'error'); $('#regStudentPhone').focus(); return; }
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(studentEmail)) { setAlert('#loginAlert', 'Enter the student\'s registered email address.', 'error'); $('#regStudentEmail').focus(); return; }
+          payload.studentPhone = studentPhone;
+          payload.studentEmail = studentEmail;
+        }
+
+        var btn = $('#registerSubmit');
+        setBusy(btn, true, 'Creating account...');
+        api('/api/auth/register', { method: 'POST', auth: false, body: payload }).then(function (data) {
+          setBusy(btn, false, null, 'Create account');
+          registerFormEl.reset();
+          syncRegisterFields();
+          var user = (data && data.user) || {};
+          var linkMessage = data && data.linkRequest && data.linkRequest.student_name
+            ? '<p>We have asked your school administrator to approve the link to <strong>' + esc(data.linkRequest.student_name) + '</strong>. Once approved, the student appears in your parent portal.</p>'
+            : '';
+          openModal({
+            title: 'Registration submitted',
+            subtitle: 'Waiting for school administrator approval',
+            body:
+              '<div class="stack-sm">' +
+                '<div class="alert success" role="status"><strong>Thank you, ' + esc(user.username || username) + '.</strong> Your registration was received and is waiting for school administrator approval.</div>' +
+                '<p>Approval normally takes <strong>within 24 hours</strong>. Your account cannot sign in until the school administrator approves it.</p>' +
+                linkMessage +
+                '<div class="alert info"><strong>Check your SMS for the approval status.</strong> We will text the approval decision to ' + esc(user.phone_number || phone) + '. After approval you can sign in with your email and password.</div>' +
+              '</div>',
+            footer: '<button type="button" class="btn" data-modal-close>OK, I will wait for approval</button>',
+            size: ''
+          });
+          toast('Registration submitted. Wait for school administrator approval within 24 hours.', 'success');
+          setRegisterMode(false);
+          var loginEmailInput = $('#loginEmail');
+          if (loginEmailInput) loginEmailInput.value = email;
+        }).catch(function (err) {
+          setBusy(btn, false, null, 'Create account');
+          setAlert('#loginAlert', errorMessage(err), 'error');
+        });
+      });
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -2604,8 +2899,9 @@
             var tone = Number(row.score) >= 60 ? 'green' : Number(row.score) > 40 ? 'gold' : 'red';
             return '<tr' + (row.isCurrentStudent ? ' class="leader-current"' : '') + '>' +
               '<td><span class="cell-main">#' + esc(row.rank) + '</span></td>' +
-              '<td><div class="cell-main">' + esc(row.student_name) + (row.isCurrentStudent ? ' <span class="badge primary">You</span>' : '') + '</div>' +
-                '<div class="cell-sub">' + esc(row.class_name || classLabel) + '</div></td>' +
+              '<td><div class="row">' + avatarHtml({ username: row.student_name, avatar_url: row.student_avatar_url }, 'green', 'sm') +
+                '<div><div class="cell-main">' + esc(row.student_name) + (row.isCurrentStudent ? ' <span class="badge primary">You</span>' : '') + '</div>' +
+                '<div class="cell-sub">' + esc(row.class_name || classLabel) + '</div></div></div></td>' +
               '<td class="num"><span class="badge ' + tone + '">' + esc(Number(row.score || 0)) + '%</span></td>' +
               '<td class="num">' + esc(row.correct_answers) + '/' + esc(row.total_questions) + '</td>' +
               '<td class="nowrap">' + esc(shortDateTime(row.submitted_at)) + '</td>' +
@@ -2647,15 +2943,64 @@
 
     var state = {
       user: user, children: [], childWallets: {}, selectedChildId: null,
-      requests: [], transactions: [], chatMessages: [], loadToken: 0
+      requests: [], transactions: [], chatMessages: [], loadToken: 0,
+      chatContacts: [], chatTargetId: null, performance: null, classFilter: '',
+      refreshing: false, chatLoading: false
     };
     var parentName = String(user.username || 'Parent').split(' ')[0];
     setText('#parentGreeting', 'Welcome, ' + parentName + '.');
     setText('#parentHeroMeta', (user.school_name || 'Your school') + ' · Parent account');
 
+    /* Request queue keeps bursts from a parent browser gentle on the server:
+     * at most 3 API requests in flight, the rest wait their turn. This works
+     * together with the server-side parent rate limiter. */
+    var parentQueue = [];
+    var parentActive = 0;
+    function pumpParentQueue() {
+      while (parentActive < 3 && parentQueue.length) {
+        (function (job) {
+          parentActive += 1;
+          api(job.path, job.opts).then(function (data) {
+            parentActive -= 1;
+            job.resolve(data);
+            pumpParentQueue();
+          }, function (err) {
+            parentActive -= 1;
+            job.reject(err);
+            pumpParentQueue();
+          });
+        })(parentQueue.shift());
+      }
+    }
+    function parentApi(path, opts) {
+      return new Promise(function (resolve, reject) {
+        parentQueue.push({ path: path, opts: opts, resolve: resolve, reject: reject });
+        pumpParentQueue();
+      });
+    }
+    function parentToastError(err) {
+      var msg = errorMessage(err);
+      if (err && err.status === 429) msg = 'Please slow down a little — too many requests. Wait a few seconds and try again.';
+      toast(msg, 'error');
+    }
+
     function sameId(a, b) { return String(a) === String(b); }
     function selectedChild() {
       return state.children.find(function (c) { return sameId(c.id, state.selectedChildId); }) || null;
+    }
+    function financeContacts() {
+      return state.chatContacts.filter(function (c) {
+        return String(c.role || '').toUpperCase() === 'FINANCE_ADMIN';
+      });
+    }
+    function chatPartner() {
+      if (state.chatTargetId) {
+        var fromContacts = state.chatContacts.find(function (c) { return sameId(c.id, state.chatTargetId); });
+        if (fromContacts) return fromContacts;
+        var child = state.children.find(function (c) { return sameId(c.id, state.chatTargetId); });
+        if (child) return { id: child.id, username: child.username, role: 'STUDENT', avatar_url: child.avatar_url || null };
+      }
+      return null;
     }
 
     function renderStats() {
@@ -2684,7 +3029,7 @@
       wrap.innerHTML = state.children.map(function (c) {
         var wallet = state.childWallets[String(c.id)] || {};
         return '<button type="button" class="child-card' + (sameId(c.id, state.selectedChildId) ? ' active' : '') + '" data-child-id="' + esc(c.id) + '" aria-pressed="' + (sameId(c.id, state.selectedChildId) ? 'true' : 'false') + '">' +
-          '<span class="avatar green" aria-hidden="true">' + esc(initials(c.username)) + '</span>' +
+          avatarHtml(c, 'green', '', c.username) +
           '<span class="child-copy">' +
             '<span class="child-name">' + esc(c.username) + '</span>' +
             '<span class="child-meta">' + esc(c.class_name || 'Student') + ' · ' + esc(c.email || '') + '</span>' +
@@ -2700,20 +3045,19 @@
     function renderNoChild() {
       setText('#selectedChildName', 'No child selected');
       setText('#selectedChildMeta', 'Link a child to your account to view wallets, chat and withdrawal requests.');
-      setText('#selectedChildAvatar', '?');
+      var avatarEl = $('#selectedChildAvatar');
+      if (avatarEl) { avatarEl.className = 'avatar lg green'; setText(avatarEl, '?'); }
       setText('#childPlay', money(0));
       setText('#childSavings', money(0));
       var txBody = $('#childTxBody');
       if (txBody) txBody.innerHTML = '<tr><td colspan="5"><div class="empty">No transactions to show yet.</div></td></tr>';
-      var thread = $('#chatThread');
-      if (thread) thread.innerHTML = '<div class="chat-empty">No linked child selected.</div>';
       var depositBtn = $('#depositBtn');
       if (depositBtn) depositBtn.disabled = true;
-      var chatInput = $('#chatInput');
-      if (chatInput) chatInput.disabled = true;
-      var chatSend = $('#chatSendBtn');
-      if (chatSend) chatSend.disabled = true;
-      setText('#chatTitle', 'Family chat');
+      var quizBtn = $('#parentQuizReportBtn');
+      if (quizBtn) quizBtn.disabled = true;
+      var stmtBtn = $('#parentStatementBtn');
+      if (stmtBtn) stmtBtn.disabled = true;
+      updateChatEnableState();
     }
 
     function renderChildWallet() {
@@ -2722,16 +3066,21 @@
       var wallet = state.childWallets[String(child.id)] || {};
       setText('#selectedChildName', child.username || 'Student');
       setText('#selectedChildMeta', (child.class_name ? child.class_name + ' · ' : '') + (child.email || ''));
-      setText('#selectedChildAvatar', initials(child.username));
+      var avatarEl = $('#selectedChildAvatar');
+      if (avatarEl) {
+        avatarEl.className = 'avatar lg green' + (child.avatar_url ? ' has-photo' : '');
+        if (child.avatar_url) avatarEl.innerHTML = '<img src="' + esc(child.avatar_url) + '" alt="">';
+        else setText(avatarEl, initials(child.username));
+      }
       setText('#childPlay', money(wallet.play_balance));
       setText('#childSavings', money(wallet.savings_balance));
       var depositBtn = $('#depositBtn');
       if (depositBtn) depositBtn.disabled = false;
-      var chatInput = $('#chatInput');
-      if (chatInput) chatInput.disabled = false;
-      var chatSend = $('#chatSendBtn');
-      if (chatSend) chatSend.disabled = false;
-      setText('#chatTitle', 'Chat with ' + String(child.username || 'child').split(' ')[0]);
+      var quizBtn = $('#parentQuizReportBtn');
+      if (quizBtn) quizBtn.disabled = false;
+      var stmtBtn = $('#parentStatementBtn');
+      if (stmtBtn) stmtBtn.disabled = false;
+      updateChatEnableState();
     }
 
     function txTone(type) {
@@ -2815,21 +3164,83 @@
       });
     }
 
+    function updateChatEnableState() {
+      var partner = chatPartner();
+      var ready = Boolean(partner) && !state.chatLoading;
+      var chatInput = $('#chatInput');
+      if (chatInput) chatInput.disabled = !ready;
+      var chatSend = $('#chatSendBtn');
+      if (chatSend) chatSend.disabled = !ready;
+      var title = partner
+        ? ('Chat with ' + String(partner.username || (String(partner.role || '').toUpperCase() === 'FINANCE_ADMIN' ? 'finance admin' : 'child')).split(' ')[0])
+        : 'Family chat';
+      setText('#chatTitle', title);
+    }
+
     function renderChat() {
       var thread = $('#chatThread');
       if (!thread) return;
-      var child = selectedChild();
-      if (!child) { thread.innerHTML = '<div class="chat-empty">Select a linked child to start chatting.</div>'; return; }
+      var partner = chatPartner();
+      if (!partner) {
+        thread.innerHTML = '<div class="chat-empty">Select a linked child or your school finance admin to start chatting.</div>';
+        updateChatEnableState();
+        return;
+      }
       if (!state.chatMessages.length) {
-        thread.innerHTML = '<div class="chat-empty">No messages yet.<br>Say hello to ' + esc(String(child.username || 'your child').split(' ')[0]) + ' — only linked parents and children can see this chat.</div>';
+        var isFinance = String(partner.role || '').toUpperCase() === 'FINANCE_ADMIN';
+        thread.innerHTML = '<div class="chat-empty">No messages yet.<br>Say hello to ' + esc(String(partner.username || (isFinance ? 'the finance admin' : 'your child')).split(' ')[0]) +
+          (isFinance ? ' — ask about deposits, payments or statements.' : ' — only linked parents and children can see this chat.') + '</div>';
+        updateChatEnableState();
         return;
       }
       thread.innerHTML = state.chatMessages.map(function (m) {
         var mine = m.isSender === true;
         return '<div class="bubble' + (mine ? ' me' : '') + '">' + esc(m.message) +
-          '<span class="bubble-meta">' + (mine ? 'You' : esc(String(child.username || 'Child').split(' ')[0])) + ' · ' + esc(shortDateTime(m.timestamp)) + '</span></div>';
+          '<span class="bubble-meta">' + (mine ? 'You' : esc(String(partner.username || 'Contact').split(' ')[0])) + ' · ' + esc(shortDateTime(m.timestamp)) + '</span></div>';
       }).join('');
       thread.scrollTop = thread.scrollHeight;
+      updateChatEnableState();
+    }
+
+    function populateChatTargets() {
+      var sel = $('#parentChatTarget');
+      if (!sel) return;
+      var items = [];
+      state.children.forEach(function (c) {
+        items.push({ value: 'user:' + c.id, label: 'Child: ' + c.username });
+      });
+      financeContacts().forEach(function (f) {
+        items.push({ value: 'user:' + f.id, label: 'Finance admin: ' + f.username });
+      });
+      var currentValue = state.chatTargetId ? ('user:' + state.chatTargetId) : '';
+      sel.innerHTML = options(items, currentValue, true, items.length ? 'Choose a child or finance admin...' : 'No child or finance admin linked yet');
+    }
+
+    function loadChatMessages(partnerId) {
+      if (!partnerId) { state.chatMessages = []; renderChat(); return Promise.resolve(); }
+      var token = ++state.loadToken;
+      state.chatLoading = true;
+      updateChatEnableState();
+      return parentApi('/api/chat/messages/' + encodeURIComponent(partnerId)).then(function (messages) {
+        if (token !== state.loadToken) return;
+        state.chatLoading = false;
+        state.chatMessages = Array.isArray(messages) ? messages : [];
+        renderChat();
+      }).catch(function (err) {
+        if (token !== state.loadToken) return;
+        state.chatLoading = false;
+        updateChatEnableState();
+        parentToastError(err);
+      });
+    }
+
+    function setChatTarget(targetId) {
+      state.chatTargetId = targetId || null;
+      var sel = $('#parentChatTarget');
+      if (sel) sel.value = state.chatTargetId ? ('user:' + state.chatTargetId) : '';
+      state.chatMessages = [];
+      renderChat();
+      return loadChatMessages(state.chatTargetId);
     }
 
     function selectChild(childId) {
@@ -2837,35 +3248,124 @@
       if (!child) { state.selectedChildId = null; renderChildren(); renderNoChild(); return; }
       state.selectedChildId = child.id;
       state.transactions = [];
-      state.chatMessages = [];
       renderChildren();
       renderChildWallet();
       renderTransactions();
+
+      /* Default the chat to this child when the parent has not picked the
+       * finance admin; a finance admin selection is kept. */
+      var selectedContact = state.chatContacts.find(function (c) { return sameId(c.id, state.chatTargetId); });
+      if (!state.chatTargetId || !selectedContact || String(selectedContact.role || '').toUpperCase() !== 'FINANCE_ADMIN') {
+        state.chatTargetId = child.id;
+      }
+      var sel = $('#parentChatTarget');
+      if (sel) sel.value = state.chatTargetId ? ('user:' + state.chatTargetId) : '';
       renderChat();
 
       var token = ++state.loadToken;
-      Promise.all([
-        api('/api/wallet/' + encodeURIComponent(child.id) + '/transactions'),
-        api('/api/chat/messages/' + encodeURIComponent(child.id))
-      ]).then(function (results) {
+      parentApi('/api/wallet/' + encodeURIComponent(child.id) + '/transactions').then(function (transactions) {
         if (token !== state.loadToken) return;
-        state.transactions = Array.isArray(results[0]) ? results[0] : [];
-        state.chatMessages = Array.isArray(results[1]) ? results[1] : [];
+        state.transactions = Array.isArray(transactions) ? transactions : [];
         renderTransactions();
-        renderChat();
       }).catch(function (err) {
         if (token !== state.loadToken) return;
-        toast(errorMessage(err), 'error');
+        parentToastError(err);
+      });
+      loadChatMessages(state.chatTargetId);
+    }
+
+    function subjectPerformanceHtml(list) {
+      var rows = Array.isArray(list) ? list : [];
+      if (!rows.length) return '<div class="empty">No subjects have been created for this school yet.</div>';
+      return '<div class="table-wrap"><table class="table"><thead><tr>' +
+        '<th scope="col">Subject</th><th scope="col" class="num">Quizzes</th><th scope="col" class="num">Attempts</th><th scope="col" class="num">Average score</th>' +
+        '</tr></thead><tbody>' + rows.map(function (s) {
+          return '<tr><td>' + esc(s.subject_name || 'Subject') + '</td>' +
+            '<td class="num">' + esc(Number(s.quizzes || 0)) + '</td>' +
+            '<td class="num">' + esc(Number(s.attempts || 0)) + '</td>' +
+            '<td class="num"><span class="badge ' + (Number(s.avgScore || 0) >= 60 ? 'green' : Number(s.avgScore || 0) > 40 ? 'gold' : 'neutral') + '">' + esc(Number(s.avgScore || 0)) + '%</span></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+
+    function rankingsHtml(list, options) {
+      var rows = Array.isArray(list) ? list : [];
+      var opts = options || {};
+      if (!rows.length) return '<div class="empty">No students to rank yet.</div>';
+      return '<div class="rank-list">' + rows.map(function (r, index) {
+        var rank = opts.useClassRank && r.class_rank ? r.class_rank : (r.rank || index + 1);
+        var isMine = state.children.some(function (c) { return sameId(c.id, r.student_id); });
+        return '<div class="rank-row">' +
+          '<span class="rank-num">#' + esc(rank) + '</span>' +
+          avatarHtml({ username: r.name || r.username, avatar_url: r.avatar_url }, 'green', 'sm') +
+          '<span class="grow"><span class="strong">' + esc(r.name || r.username) + '</span>' + (isMine ? ' <span class="badge green">Your child</span>' : '') +
+            '<span class="cell-sub">' + esc(r.class_name || 'Unassigned') + ' · ' + esc(Number(r.attempts || 0)) + ' attempts</span></span>' +
+          '<span class="badge ' + (Number(r.avgScore || 0) >= 60 ? 'green' : Number(r.avgScore || 0) > 40 ? 'gold' : 'neutral') + '">' + esc(Number(r.avgScore || 0)) + '%</span>' +
+        '</div>';
+      }).join('') + '</div>';
+    }
+
+    function renderPerformance() {
+      var wrap = $('#parentPerformance');
+      var classSelect = $('#parentClassFilter');
+      if (!wrap) return;
+      var data = state.performance;
+      if (!data) { wrap.innerHTML = '<div class="empty">School performance is not available right now.</div>'; return; }
+      var classes = Array.isArray(data.classPerformance) ? data.classPerformance : [];
+      if (classSelect) {
+        var classNames = classes.map(function (c) { return c.class_name; });
+        if (state.classFilter && classNames.indexOf(state.classFilter) === -1) state.classFilter = '';
+        var previous = state.classFilter;
+        classSelect.innerHTML = options(classNames.map(function (n) { return { value: n, label: n }; }), previous, true, 'All classes');
+        classSelect.value = previous;
+      }
+      var selectedClass = state.classFilter
+        ? classes.find(function (c) { return String(c.class_name) === String(state.classFilter); })
+        : null;
+      var html = '';
+      if (selectedClass) {
+        html += '<div class="report-class-block">' +
+          '<h3>' + esc(selectedClass.class_name) + ' stream performance</h3>' +
+          '<p class="small muted">' + esc(Number(selectedClass.students || 0)) + ' students · ' + esc(Number(selectedClass.gradedAttempts || 0)) + ' graded attempts · average ' + esc(Number(selectedClass.avgScore || 0)) + '%</p>' +
+          '<h4 class="mt-3">Subjects</h4>' + subjectPerformanceHtml(selectedClass.subjectPerformance) +
+          '<h4 class="mt-4">Ranked students in ' + esc(selectedClass.class_name) + '</h4>' + rankingsHtml(selectedClass.rankings, { useClassRank: true }) +
+        '</div>';
+      } else {
+        html += '<div class="report-class-block"><h3>School subjects</h3>' + subjectPerformanceHtml(data.subjectPerformance) + '</div>';
+        html += '<div class="report-class-block"><h3>Ranked students</h3>' + rankingsHtml(data.rankings || []) + '</div>';
+        if (classes.length) {
+          html += '<div class="report-class-block"><h3>Class streams</h3><div class="report-grid">' + classes.map(function (cls) {
+            return '<div class="card"><div class="card-head"><div><h4>' + esc(cls.class_name) + '</h4>' +
+              '<p class="small muted">' + esc(Number(cls.students || 0)) + ' students · average ' + esc(Number(cls.avgScore || 0)) + '%</p></div>' +
+              '<span class="badge blue">' + esc(Number(cls.gradedAttempts || 0)) + ' graded</span></div>' +
+              subjectPerformanceHtml(cls.subjectPerformance) + '<div class="mt-3">' + rankingsHtml(cls.rankings, { useClassRank: true }) + '</div></div>';
+          }).join('') + '</div></div>';
+        }
+      }
+      wrap.innerHTML = html;
+    }
+
+    function refreshPerformance() {
+      if (!user.school_code) return Promise.resolve();
+      return parentApi('/api/reports/' + encodeURIComponent(user.school_code)).then(function (data) {
+        state.performance = data || null;
+        renderPerformance();
+      }).catch(function (err) {
+        var wrap = $('#parentPerformance');
+        if (wrap) wrap.innerHTML = '<div class="empty">' + esc(errorMessage(err)) + '</div>';
+        parentToastError(err);
       });
     }
 
     function refreshParent() {
-      return api('/api/users/' + encodeURIComponent(user.id) + '/children').then(function (children) {
+      if (state.refreshing) return Promise.resolve();
+      state.refreshing = true;
+      return parentApi('/api/users/' + encodeURIComponent(user.id) + '/children').then(function (children) {
         state.children = Array.isArray(children) ? children : [];
         var walletRequests = state.children.map(function (c) {
-          return api('/api/users/' + encodeURIComponent(c.id) + '/wallet').catch(function () { return null; });
+          return parentApi('/api/users/' + encodeURIComponent(c.id) + '/wallet').catch(function () { return null; });
         });
-        return Promise.all([Promise.all(walletRequests), api('/api/users/' + encodeURIComponent(user.id) + '/withdrawal-requests')]);
+        var contactsCall = parentApi('/api/chat/contacts').catch(function () { return []; });
+        return Promise.all([Promise.all(walletRequests), parentApi('/api/users/' + encodeURIComponent(user.id) + '/withdrawal-requests'), contactsCall]);
       }).then(function (results) {
         var wallets = results[0] || [];
         state.childWallets = {};
@@ -2873,15 +3373,29 @@
           if (wallets[index]) state.childWallets[String(c.id)] = wallets[index];
         });
         state.requests = Array.isArray(results[1]) ? results[1] : [];
+        var contacts = Array.isArray(results[2]) ? results[2] : [];
+        contacts = contacts.slice();
+        state.children.forEach(function (c) {
+          if (!contacts.some(function (x) { return sameId(x.id, c.id); })) {
+            contacts.unshift({ id: c.id, username: c.username, role: 'STUDENT', avatar_url: c.avatar_url || null, relationship: 'child' });
+          }
+        });
+        state.chatContacts = contacts;
         if (!state.selectedChildId || !state.children.some(function (c) { return sameId(c.id, state.selectedChildId); })) {
           state.selectedChildId = state.children.length ? state.children[0].id : null;
         }
+        if (state.chatTargetId && !contacts.some(function (x) { return sameId(x.id, state.chatTargetId); }) && state.chatTargetId !== state.selectedChildId) {
+          state.chatTargetId = null;
+        }
+        populateChatTargets();
         renderStats();
         renderRequests();
         if (state.selectedChildId) selectChild(state.selectedChildId);
-        else { renderChildren(); renderNoChild(); }
+        else { renderChildren(); renderNoChild(); renderChat(); }
+        state.refreshing = false;
       }).catch(function (err) {
-        toast(errorMessage(err), 'error');
+        state.refreshing = false;
+        parentToastError(err);
       });
     }
 
@@ -3057,50 +3571,93 @@
 
     function sendChat(event) {
       if (event) event.preventDefault();
-      var child = selectedChild();
-      if (!child) return;
+      var partner = chatPartner();
+      if (!partner) { toast('Choose a child or finance admin to chat with.', 'error'); return; }
       var input = $('#chatInput');
       var message = String((input && input.value) || '').trim();
       if (!message) { toast('Type a message before sending.', 'error'); return; }
       var btn = $('#chatSendBtn');
       setBusy(btn, true, 'Sending…');
-      api('/api/chat/messages', { method: 'POST', body: { receiverId: child.id, message: message } })
+      var partnerId = partner.id;
+      api('/api/chat/messages', { method: 'POST', body: { receiverId: partnerId, message: message } })
         .then(function () {
           setBusy(btn, false, null, 'Send');
           if (input) input.value = '';
-          return api('/api/chat/messages/' + encodeURIComponent(child.id));
-        })
-        .then(function (messages) {
-          if (!sameId(state.selectedChildId, child.id)) return;
-          state.chatMessages = Array.isArray(messages) ? messages : [];
-          renderChat();
+          if (!sameId(state.chatTargetId, partnerId)) return;
+          return parentApi('/api/chat/messages/' + encodeURIComponent(partnerId)).then(function (messages) {
+            if (!sameId(state.chatTargetId, partnerId)) return;
+            state.chatMessages = Array.isArray(messages) ? messages : [];
+            renderChat();
+          });
         })
         .catch(function (err) {
           setBusy(btn, false, null, 'Send');
-          toast(errorMessage(err), 'error');
+          parentToastError(err);
         });
+    }
+
+    function downloadChildReport(path, fallbackName) {
+      var child = selectedChild();
+      if (!child) { toast('Select a linked child first.', 'error'); return; }
+      downloadApi(path.replace(':studentId', encodeURIComponent(child.id)), fallbackName)
+        .then(function (filename) { toast('Downloaded ' + filename + '.', 'success'); })
+        .catch(function (err) { parentToastError(err); });
     }
 
     var depositBtn = $('#depositBtn');
     if (depositBtn) depositBtn.addEventListener('click', openDepositModal);
+    var parentQuizReportBtn = $('#parentQuizReportBtn');
+    if (parentQuizReportBtn) {
+      parentQuizReportBtn.addEventListener('click', function () {
+        downloadChildReport('/api/reports/student/:studentId/quiz-report.csv', 'quiz-report.csv');
+      });
+    }
+    var parentStatementBtn = $('#parentStatementBtn');
+    if (parentStatementBtn) {
+      parentStatementBtn.addEventListener('click', function () {
+        downloadChildReport('/api/reports/student/:studentId/financial-statement.csv', 'financial-statement.csv');
+      });
+    }
     var refreshBtn = $('#refreshRequestsBtn');
     if (refreshBtn) refreshBtn.addEventListener('click', function () { refreshParent(); toast('Refreshing family overview…', 'info'); });
     var chatForm = $('#chatForm');
     if (chatForm) chatForm.addEventListener('submit', sendChat);
+    var chatTargetSelect = $('#parentChatTarget');
+    if (chatTargetSelect) {
+      chatTargetSelect.addEventListener('change', function () {
+        var raw = String(chatTargetSelect.value || '');
+        var targetId = raw.indexOf('user:') === 0 ? raw.slice(5) : '';
+        if (!targetId) { setChatTarget(null); return; }
+        setChatTarget(targetId);
+      });
+    }
     var chatRefresh = $('#chatRefreshBtn');
     if (chatRefresh) {
       chatRefresh.addEventListener('click', function () {
-        var child = selectedChild();
-        if (!child) return;
-        api('/api/chat/messages/' + encodeURIComponent(child.id)).then(function (messages) {
-          if (!sameId(state.selectedChildId, child.id)) return;
-          state.chatMessages = Array.isArray(messages) ? messages : [];
-          renderChat();
-        }).catch(function (err) { toast(errorMessage(err), 'error'); });
+        var partner = chatPartner();
+        if (!partner) { toast('Select a child or finance admin first.', 'error'); return; }
+        loadChatMessages(partner.id).then(function () { toast('Chat refreshed.', 'info'); });
+      });
+    }
+    var performanceRefreshBtn = $('#parentPerformanceRefreshBtn');
+    if (performanceRefreshBtn) {
+      performanceRefreshBtn.addEventListener('click', function () {
+        setBusy(performanceRefreshBtn, true, 'Refreshing...');
+        refreshPerformance().then(function () {
+          setBusy(performanceRefreshBtn, false, null, 'Refresh');
+        });
+      });
+    }
+    var classFilter = $('#parentClassFilter');
+    if (classFilter) {
+      classFilter.addEventListener('change', function () {
+        state.classFilter = String(classFilter.value || '');
+        renderPerformance();
       });
     }
 
     refreshParent().then(function () {
+      refreshPerformance();
       checkPendingDeposit(state.children.map(function (c) { return c.id; }), function () {
         refreshParent();
       });
@@ -3110,6 +3667,301 @@
   /* ------------------------------------------------------------------ */
   /* Shared: reset-password modal (admin / school admin)                 */
   /* ------------------------------------------------------------------ */
+
+  /* ------------------------------------------------------------------ */
+  /* Shared: school / class / stream performance rendering               */
+  /* ------------------------------------------------------------------ */
+
+  function perfSubjectTableHtml(list) {
+    var rows = Array.isArray(list) ? list : [];
+    if (!rows.length) return '<div class="empty">No subjects have been created for this school yet.</div>';
+    return '<div class="table-wrap"><table class="table"><thead><tr>' +
+      '<th scope="col">Subject</th><th scope="col" class="num">Quizzes</th><th scope="col" class="num">Attempts</th><th scope="col" class="num">Average score</th>' +
+      '</tr></thead><tbody>' + rows.map(function (s) {
+        return '<tr><td>' + esc(s.subject_name || 'Subject') + '</td>' +
+          '<td class="num">' + esc(Number(s.quizzes || 0)) + '</td>' +
+          '<td class="num">' + esc(Number(s.attempts || 0)) + '</td>' +
+          '<td class="num"><span class="badge ' + (Number(s.avgScore || 0) >= 60 ? 'green' : Number(s.avgScore || 0) > 40 ? 'gold' : 'neutral') + '">' + esc(Number(s.avgScore || 0)) + '%</span></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function perfRankingsHtml(list, useClassRank) {
+    var rows = Array.isArray(list) ? list : [];
+    if (!rows.length) return '<div class="empty">No students to rank yet.</div>';
+    return '<div class="rank-list">' + rows.map(function (r, index) {
+      var rank = useClassRank && r.class_rank ? r.class_rank : (r.rank || index + 1);
+      return '<div class="rank-row">' +
+        '<span class="rank-num">#' + esc(rank) + '</span>' +
+        avatarHtml({ username: r.name || r.username, avatar_url: r.avatar_url }, 'green', 'sm') +
+        '<span class="grow"><span class="strong">' + esc(r.name || r.username) + '</span>' +
+          '<span class="cell-sub">' + esc(r.class_name || 'Unassigned') + ' · ' + esc(Number(r.attempts || 0)) + ' attempts · ' + esc(money(r.play_balance)) + ' play</span></span>' +
+        '<span class="badge ' + (Number(r.avgScore || 0) >= 60 ? 'green' : Number(r.avgScore || 0) > 40 ? 'gold' : 'neutral') + '">' + esc(Number(r.avgScore || 0)) + '%</span>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function paintSchoolPerformance(wrapId, selectId, data, classFilter) {
+    var wrap = typeof wrapId === 'string' ? $(wrapId) : wrapId;
+    var select = typeof selectId === 'string' ? $(selectId) : selectId;
+    if (!wrap) return;
+    if (!data) { wrap.innerHTML = '<div class="empty">School performance is not available right now.</div>'; return; }
+    var classes = Array.isArray(data.classPerformance) ? data.classPerformance : [];
+    var names = classes.map(function (c) { return c.class_name; });
+    var chosen = classFilter && names.indexOf(classFilter) !== -1 ? classFilter : '';
+    if (select) {
+      select.innerHTML = options(names.map(function (n) { return { value: n, label: n }; }), chosen, true, 'All classes');
+      select.value = chosen;
+    }
+    var html = '';
+    if (chosen) {
+      var cls = classes.find(function (c) { return String(c.class_name) === String(chosen); });
+      if (cls) {
+        html += '<div class="report-class-block">' +
+          '<h3>' + esc(cls.class_name) + ' stream performance</h3>' +
+          '<p class="small muted">' + esc(Number(cls.students || 0)) + ' students · ' + esc(Number(cls.gradedAttempts || 0)) + ' graded attempts · average ' + esc(Number(cls.avgScore || 0)) + '%</p>' +
+          '<h4 class="mt-3">Subjects</h4>' + perfSubjectTableHtml(cls.subjectPerformance) +
+          '<h4 class="mt-4">Ranked students in ' + esc(cls.class_name) + '</h4>' + perfRankingsHtml(cls.rankings, true) +
+        '</div>';
+      }
+    } else {
+      html += '<div class="report-class-block"><h3>School subjects</h3>' + perfSubjectTableHtml(data.subjectPerformance) + '</div>';
+      html += '<div class="report-class-block"><h3>Ranked students</h3>' + perfRankingsHtml(data.rankings || [], false) + '</div>';
+      if (classes.length) {
+        html += '<div class="report-class-block"><h3>Class streams</h3><div class="report-grid">' + classes.map(function (cls) {
+          return '<div class="card"><div class="card-head"><div><h4>' + esc(cls.class_name) + '</h4>' +
+            '<p class="small muted">' + esc(Number(cls.students || 0)) + ' students · average ' + esc(Number(cls.avgScore || 0)) + '%</p></div>' +
+            '<span class="badge blue">' + esc(Number(cls.gradedAttempts || 0)) + ' graded</span></div>' +
+            perfSubjectTableHtml(cls.subjectPerformance) + '<div class="mt-3">' + perfRankingsHtml(cls.rankings, true) + '</div></div>';
+        }).join('') + '</div></div>';
+      }
+    }
+    wrap.innerHTML = html;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Shared: SMS-verified admin / school-admin user profile edit modal   */
+  /* Admin edits every profile field EXCEPT passwords.                   */
+  /* ------------------------------------------------------------------ */
+
+  function openAdminEditUserModal(target, onDone) {
+    if (!target) return;
+    var caller = getUser() || {};
+    var callerRole = String(caller.role || '').toUpperCase();
+    var callerPhone = caller.phone_number || '';
+    var editToken = null;
+    var editState = { target: target };
+
+    function alertHtml() { return '<div id="adminEditAlert" class="alert info" role="alert" hidden></div>'; }
+    function setEditAlert(msg, type) {
+      var el = $('#adminEditAlert');
+      if (!el) return;
+      if (!msg) { el.hidden = true; el.textContent = ''; return; }
+      el.hidden = false;
+      el.className = 'alert ' + (type || 'info');
+      el.textContent = msg;
+    }
+
+    function renderVerifyStep() {
+      var body = $('#adminEditBody');
+      if (!body) return;
+      var phoneNote = callerPhone
+        ? 'A 6-digit code will be sent by SMS to your registered phone number (' + esc(callerPhone) + ').'
+        : 'You have no phone number on your account yet. Close this window, open <strong>Profile</strong> in the top bar and add your phone number first. The code is sent to your own registered phone.';
+      body.innerHTML =
+        alertHtml() +
+        '<div class="stack-sm">' +
+          '<div class="row">' + avatarHtml(target, ROLE_TONE[String(target.role || '').toUpperCase()] || '', '', target.username) +
+            '<div class="grow"><div class="strong">' + esc(target.username) + '</div><div class="tiny muted">' + esc(roleLabel(target.role)) + ' · ' + esc(target.email || '') + '</div></div>' +
+          '</div>' +
+          '<div class="alert info">Editing a user profile requires SMS verification to your own registered phone. You can edit name, email, phone number, role and class — <strong>passwords can never be changed here</strong>. Use Reset password instead.</div>' +
+          '<p class="small">' + phoneNote + '</p>' +
+          '<div class="row"><button type="button" class="btn" id="adminEditSendBtn"' + (callerPhone ? '' : ' disabled') + '>Send code to my phone</button></div>' +
+          '<div id="adminEditVerifyBox" class="stack-sm" hidden>' +
+            '<hr class="divider">' +
+            '<div class="field"><label for="adminEditCode">6-digit SMS code</label>' +
+              '<input id="adminEditCode" class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter the code from the SMS"></div>' +
+            '<div class="row">' +
+              '<button type="button" class="btn forest" id="adminEditVerifyBtn">Verify code</button>' +
+              '<button type="button" class="btn ghost" id="adminEditResendBtn">Resend code</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      $('#adminEditSendBtn').addEventListener('click', sendCode);
+      $('#adminEditVerifyBtn').addEventListener('click', verifyCode);
+      $('#adminEditResendBtn').addEventListener('click', sendCode);
+    }
+
+    function sendCode() {
+      setEditAlert('');
+      var btn = $('#adminEditSendBtn');
+      if (btn) btn.disabled = true;
+      api('/api/users/' + encodeURIComponent(target.id) + '/edit/send-code', { method: 'POST', body: {} })
+        .then(function (data) {
+          if (btn) btn.disabled = false;
+          show($('#adminEditVerifyBox'));
+          if (data && data.code) {
+            $('#adminEditCode').value = data.code;
+            setEditAlert('Development mode: your code is ' + data.code + '. It has been filled in below.', 'success');
+            $('#adminEditVerifyBtn').focus();
+          } else {
+            setEditAlert((data && data.message) || 'Verification code sent by SMS to your registered phone.', 'success');
+            $('#adminEditCode').focus();
+          }
+        })
+        .catch(function (err) {
+          if (btn) btn.disabled = false;
+          setEditAlert(errorMessage(err), 'error');
+        });
+    }
+
+    function verifyCode() {
+      var code = val('adminEditCode');
+      setEditAlert('');
+      if (!/^\d{6}$/.test(code)) { setEditAlert('Enter the 6-digit code from the SMS.', 'error'); $('#adminEditCode').focus(); return; }
+      var btn = $('#adminEditVerifyBtn');
+      setBusy(btn, true, 'Verifying...');
+      api('/api/users/' + encodeURIComponent(target.id) + '/edit/verify-code', { method: 'POST', body: { code: code } })
+        .then(function (data) {
+          setBusy(btn, false, null, 'Verify code');
+          editToken = data && data.editToken;
+          if (!editToken) { setEditAlert('Verification did not return an edit token. Request a new code and try again.', 'error'); return; }
+          editState.expiresAt = data.expiresAt || null;
+          renderEditStep();
+        })
+        .catch(function (err) {
+          setBusy(btn, false, null, 'Verify code');
+          setEditAlert(errorMessage(err), 'error');
+        });
+    }
+
+    function renderEditStep() {
+      var body = $('#adminEditBody');
+      if (!body) return;
+      var role = String(editState.role || target.role || '').toUpperCase();
+      var isSuper = callerRole === 'ADMIN';
+      var roleOptions = isSuper
+        ? ['STUDENT', 'PARENT', 'TEACHER', 'SCHOOL_ADMIN', 'FINANCE_ADMIN', 'ADMIN']
+        : ['STUDENT', 'PARENT', 'TEACHER'];
+      var targetRole = String(target.role || '').toUpperCase();
+      if (roleOptions.indexOf(targetRole) === -1) roleOptions.push(targetRole);
+      var expiryNote = editState.expiresAt ? ' · Verified until ' + esc(shortDateTime(editState.expiresAt)) : '';
+      body.innerHTML =
+        alertHtml() +
+        '<div class="stack-sm">' +
+          '<div class="alert success" role="status">SMS verified. You can edit this profile for the next 24 hours' + expiryNote + '.</div>' +
+          '<div class="field"><label for="adminEditName">Full name</label>' +
+            '<input id="adminEditName" class="input" type="text" maxlength="100" value="' + esc(target.username || '') + '"></div>' +
+          '<div class="field"><label for="adminEditEmail">Email address</label>' +
+            '<input id="adminEditEmail" class="input" type="email" value="' + esc(target.email || '') + '"></div>' +
+          '<div class="field"><label for="adminEditPhone">Phone number</label>' +
+            '<input id="adminEditPhone" class="input" type="tel" inputmode="tel" placeholder="e.g. 0700123456" value="' + esc(target.phone_number || '') + '"></div>' +
+          '<div class="field"><label for="adminEditRole">Role</label>' +
+            '<select id="adminEditRole" class="select"' + (isSuper || callerRole === 'SCHOOL_ADMIN' ? '' : ' disabled') + '>' +
+              roleOptions.map(function (r) { return '<option value="' + esc(r) + '"' + (r === role ? ' selected' : '') + '>' + esc(roleLabel(r)) + '</option>'; }).join('') +
+            '</select></div>' +
+          '<div class="field"><label for="adminEditClass">Class / stream (students)</label>' +
+            '<input id="adminEditClass" class="input" type="text" maxlength="60" placeholder="e.g. S.1 East" value="' + esc(target.class_name || '') + '"></div>' +
+          (isSuper
+            ? '<div class="field"><label for="adminEditSchool">School code</label>' +
+              '<input id="adminEditSchool" class="input" type="text" maxlength="20" placeholder="e.g. SCH-001" value="' + esc(target.school_code || '') + '"></div>'
+            : '') +
+          (role === 'STUDENT'
+            ? '<div class="field"><label for="adminEditParentEmail">Parent email <span class="optional">(optional)</span></label>' +
+              '<input id="adminEditParentEmail" class="input" type="email" placeholder="Leave blank to keep the current parent link">' +
+              '<span class="help">Enter a registered parent email at the same school to link or change the parent.</span></div>'
+            : '') +
+          '<p class="tiny muted">Passwords cannot be changed through profile editing. Use "Reset password" in the actions column.</p>' +
+          '<div class="row">' +
+            '<button type="button" class="btn" id="adminEditSaveBtn">Save profile</button>' +
+            (targetRole === 'STUDENT'
+              ? '<button type="button" class="btn outline sm" id="adminEditQuizCsvBtn">Download quiz CSV</button>' +
+                '<button type="button" class="btn outline sm" id="adminEditStatementCsvBtn">Download statement CSV</button>'
+              : '') +
+          '</div>' +
+        '</div>';
+
+      $('#adminEditSaveBtn').addEventListener('click', saveEdit);
+      var quizBtn = $('#adminEditQuizCsvBtn');
+      if (quizBtn) {
+        quizBtn.addEventListener('click', function () {
+          downloadApi('/api/reports/student/' + encodeURIComponent(target.id) + '/quiz-report.csv', 'quiz-report.csv')
+            .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+            .catch(function (err) { setEditAlert(errorMessage(err), 'error'); });
+        });
+      }
+      var stmtBtn = $('#adminEditStatementCsvBtn');
+      if (stmtBtn) {
+        stmtBtn.addEventListener('click', function () {
+          downloadApi('/api/reports/student/' + encodeURIComponent(target.id) + '/financial-statement.csv', 'financial-statement.csv')
+            .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+            .catch(function (err) { setEditAlert(errorMessage(err), 'error'); });
+        });
+      }
+      var roleSelect = $('#adminEditRole');
+      if (roleSelect) {
+        roleSelect.addEventListener('change', function () {
+          editState.role = roleSelect.value;
+          var nameVal = val('adminEditName'), emailVal = val('adminEditEmail'), phoneVal = val('adminEditPhone');
+          var classVal = val('adminEditClass'), schoolVal = val('adminEditSchool');
+          renderEditStep();
+          if ($('#adminEditName')) $('#adminEditName').value = nameVal;
+          if ($('#adminEditEmail')) $('#adminEditEmail').value = emailVal;
+          if ($('#adminEditPhone')) $('#adminEditPhone').value = phoneVal;
+          if ($('#adminEditClass')) $('#adminEditClass').value = classVal;
+          if ($('#adminEditSchool')) $('#adminEditSchool').value = schoolVal;
+        });
+      }
+    }
+
+    function saveEdit() {
+      var username = val('adminEditName');
+      var email = val('adminEditEmail').toLowerCase();
+      var phoneRaw = val('adminEditPhone');
+      var phone = phoneRaw ? normalizePhone(phoneRaw) : '';
+      setEditAlert('');
+      if (username.length < 2) { setEditAlert("Enter the user's full name.", 'error'); $('#adminEditName').focus(); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setEditAlert('Enter a valid email address.', 'error'); $('#adminEditEmail').focus(); return; }
+      if (phoneRaw && !phone) { setEditAlert('Enter a valid Ugandan phone number, e.g. 0700123456.', 'error'); $('#adminEditPhone').focus(); return; }
+      var payload = {
+        username: username,
+        email: email,
+        phone_number: phone || null,
+        class_name: val('adminEditClass') || null
+      };
+      var roleSel = $('#adminEditRole');
+      if (roleSel && !roleSel.disabled) payload.role = roleSel.value;
+      var schoolInput = $('#adminEditSchool');
+      if (schoolInput && schoolInput.value.trim()) payload.school_code = schoolInput.value.trim().toUpperCase();
+      var parentEmailInput = $('#adminEditParentEmail');
+      if (parentEmailInput && parentEmailInput.value.trim()) payload.parentEmail = parentEmailInput.value.trim().toLowerCase();
+
+      var btn = $('#adminEditSaveBtn');
+      setBusy(btn, true, 'Saving...');
+      api('/api/users/' + encodeURIComponent(target.id), {
+        method: 'PUT',
+        headers: { 'x-edit-token': editToken || '' },
+        body: payload
+      }).then(function (data) {
+        setBusy(btn, false, null, 'Save profile');
+        closeModal();
+        toast((data && data.message) || 'User updated successfully.', 'success');
+        if (typeof onDone === 'function') onDone();
+      }).catch(function (err) {
+        setBusy(btn, false, null, 'Save profile');
+        setEditAlert(errorMessage(err), 'error');
+      });
+    }
+
+    openModal({
+      title: 'Edit user profile',
+      subtitle: 'SMS-verified profile editing · ' + (target.username || ''),
+      body: '<div id="adminEditBody"><div class="empty">Loading verification...</div></div>',
+      footer: '<button type="button" class="btn outline" data-modal-close>Close</button>',
+      size: ''
+    });
+    renderVerifyStep();
+  }
 
   function openResetPasswordModal(targetUser, onDone) {
     var bodyHtml =
@@ -3403,7 +4255,8 @@
                 : '<div class="small muted">Answered every question correctly.</div>';
               var tone = Number(row.score) >= 60 ? 'green' : Number(row.score) > 40 ? 'gold' : 'red';
               return '<div class="analytics-student">' +
-                '<div class="row between"><strong>' + esc(row.student_name) + '</strong>' +
+                '<div class="row between"><div class="row">' + avatarHtml({ username: row.student_name, avatar_url: row.student_avatar_url }, 'green', 'sm') +
+                  '<strong>' + esc(row.student_name) + '</strong></div>' +
                   '<span class="badge ' + tone + '">' + esc(Number(row.score || 0)) + '%</span></div>' +
                 '<div class="cell-sub">' + esc(row.class_name || 'No class') + ' · ' + esc(row.correct_answers) + '/' + esc(row.total_questions) + ' correct' +
                   (row.submitted_at ? ' · ' + esc(shortDateTime(row.submitted_at)) : '') + '</div>' +
@@ -3735,7 +4588,10 @@
     var user = portalSetup(['SCHOOL_ADMIN']);
     if (!user) return;
 
-    var state = { user: user, users: [], school: null, search: '', roleFilter: '' };
+    var state = {
+      user: user, users: [], school: null, search: '', roleFilter: '',
+      pendingUsers: [], parentRequests: [], performance: null, classFilter: ''
+    };
     var schoolCode = String(user.school_code || '');
     var firstName = String(user.username || 'Administrator').split(' ')[0];
     setText('#saGreeting', 'Welcome, ' + firstName + '.');
@@ -3816,10 +4672,11 @@
           actions += '<button type="button" class="btn outline sm js-link-parent" data-user-id="' + esc(u.id) + '">' + (parentName ? 'Change parent' : 'Link parent') + '</button>';
         }
         if (role !== 'SCHOOL_ADMIN') {
+          actions += '<button type="button" class="btn outline sm js-edit-user" data-user-id="' + esc(u.id) + '">Edit profile</button>';
           actions += '<button type="button" class="btn outline sm js-reset-pw" data-user-id="' + esc(u.id) + '">Reset password</button>';
         }
         return '<tr>' +
-          '<td><div class="row"><span class="avatar sm ' + (ROLE_TONE[role] || '') + '" aria-hidden="true">' + esc(initials(u.username)) + '</span>' +
+          '<td><div class="row">' + avatarHtml(u, ROLE_TONE[role] || '', 'sm') +
             '<div><div class="cell-main">' + esc(u.username) + '</div><div class="cell-sub">' + esc(u.email) + '</div></div></div></td>' +
           '<td><span class="badge ' + (role === 'STUDENT' ? 'primary' : role === 'PARENT' ? 'green' : role === 'TEACHER' ? 'blue' : 'gold') + '">' + esc(roleLabel(role)) + '</span></td>' +
           '<td><div class="small">' + meta + '</div></td>' +
@@ -3829,6 +4686,12 @@
         '</tr>';
       }).join('');
 
+      $$('.js-edit-user', body).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = state.users.find(function (u) { return String(u.id) === String(btn.getAttribute('data-user-id')); });
+          if (target) openAdminEditUserModal(target, refreshSchoolAdmin);
+        });
+      });
       $$('.js-reset-pw', body).forEach(function (btn) {
         btn.addEventListener('click', function () {
           var target = state.users.find(function (u) { return String(u.id) === String(btn.getAttribute('data-user-id')); });
@@ -3846,28 +4709,93 @@
     function renderPending() {
       var wrap = $('#pendingList');
       if (!wrap) return;
-      var pending = state.users.filter(function (u) { return u.approved === false; });
-      if (!pending.length) {
-        wrap.innerHTML = '<div class="empty">All accounts at your school are approved.</div>';
+      var pending = state.pendingUsers.length ? state.pendingUsers : state.users.filter(function (u) { return u.approved === false; });
+      var requests = state.parentRequests || [];
+      if (!pending.length && !requests.length) {
+        wrap.innerHTML = '<div class="empty">All accounts at your school are approved and there are no pending parent link requests.</div>';
         return;
       }
-      wrap.innerHTML = pending.map(function (u) {
-        return '<div class="request-card"><div class="request-top">' +
-          '<div class="row"><span class="avatar sm ' + (ROLE_TONE[String(u.role || '').toUpperCase()] || '') + '" aria-hidden="true">' + esc(initials(u.username)) + '</span>' +
-          '<div><div class="cell-main">' + esc(u.username) + '</div><div class="cell-sub">' + esc(u.email) + ' · ' + esc(roleLabel(u.role)) + '</div></div></div>' +
-          '<button type="button" class="btn forest sm js-approve-user" data-user-id="' + esc(u.id) + '">Approve account</button>' +
-        '</div></div>';
-      }).join('');
+      var html = '';
+      if (requests.length) {
+        html += '<h4 class="mb-2">Parent registration / link requests</h4>' + requests.map(function (r) {
+          return '<div class="request-card"><div class="request-top">' +
+            '<div class="row"><span class="avatar sm green" aria-hidden="true">' + esc(initials(r.parent_name || 'P')) + '</span>' +
+            '<div><div class="cell-main">' + esc(r.parent_name || 'Parent') + ' → ' + esc(r.student_name || 'Student') + '</div>' +
+            '<div class="cell-sub">' + esc(r.parent_email || '') + ' · ' + esc(r.parent_phone || '') + ' · Student: ' + esc(r.student_class || 'class not set') + '</div></div></div>' +
+            '<div class="btn-row">' +
+              '<button type="button" class="btn forest sm js-approve-parent-req" data-request-id="' + esc(r.id) + '">Approve &amp; link</button>' +
+              '<button type="button" class="btn outline-danger sm js-reject-parent-req" data-request-id="' + esc(r.id) + '">Reject</button>' +
+            '</div>' +
+          '</div></div>';
+        }).join('');
+      }
+      if (pending.length) {
+        html += '<h4 class="mb-2' + (requests.length ? ' mt-4' : '') + '">Pending accounts</h4>' + pending.map(function (u) {
+          return '<div class="request-card"><div class="request-top">' +
+            '<div class="row">' + avatarHtml(u, ROLE_TONE[String(u.role || '').toUpperCase()] || '', 'sm') +
+            '<div><div class="cell-main">' + esc(u.username) + '</div><div class="cell-sub">' + esc(u.email) + ' · ' + esc(roleLabel(u.role)) + (u.phone_number ? ' · ' + esc(u.phone_number) : '') + '</div></div></div>' +
+            '<div class="btn-row">' +
+              '<button type="button" class="btn forest sm js-approve-user" data-user-id="' + esc(u.id) + '">Approve account</button>' +
+              '<button type="button" class="btn outline-danger sm js-reject-user" data-user-id="' + esc(u.id) + '">Reject</button>' +
+            '</div>' +
+          '</div></div>';
+        }).join('');
+      }
+      wrap.innerHTML = html;
+
       $$('.js-approve-user', wrap).forEach(function (btn) {
         btn.addEventListener('click', function () {
           setBusy(btn, true, 'Approving…');
-          api('/api/users/' + encodeURIComponent(btn.getAttribute('data-user-id')), { method: 'PUT', body: { approved: true } })
+          api('/api/users/' + encodeURIComponent(btn.getAttribute('data-user-id')) + '/approve', { method: 'PUT', body: { approved: true } })
             .then(function (data) {
               toast(data.message || 'Account approved.', 'success');
               refreshSchoolAdmin();
             })
             .catch(function (err) {
               setBusy(btn, false, null, 'Approve account');
+              toast(errorMessage(err), 'error');
+            });
+        });
+      });
+      $$('.js-reject-user', wrap).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (!window.confirm('Reject this registration? The applicant will be told by SMS that the school did not approve the account.')) return;
+          setBusy(btn, true, 'Rejecting…');
+          api('/api/users/' + encodeURIComponent(btn.getAttribute('data-user-id')) + '/approve', { method: 'PUT', body: { approved: false } })
+            .then(function (data) {
+              toast(data.message || 'Registration approval withdrawn.', 'success');
+              refreshSchoolAdmin();
+            })
+            .catch(function (err) {
+              setBusy(btn, false, null, 'Reject');
+              toast(errorMessage(err), 'error');
+            });
+        });
+      });
+      $$('.js-approve-parent-req', wrap).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          setBusy(btn, true, 'Approving...');
+          api('/api/users/parent-requests/' + encodeURIComponent(btn.getAttribute('data-request-id')) + '/approve', { method: 'POST', body: {} })
+            .then(function (data) {
+              toast(data.message || 'Parent request approved.', 'success');
+              refreshSchoolAdmin();
+            })
+            .catch(function (err) {
+              setBusy(btn, false, null, 'Approve & link');
+              toast(errorMessage(err), 'error');
+            });
+        });
+      });
+      $$('.js-reject-parent-req', wrap).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          setBusy(btn, true, 'Rejecting...');
+          api('/api/users/parent-requests/' + encodeURIComponent(btn.getAttribute('data-request-id')) + '/reject', { method: 'POST', body: {} })
+            .then(function (data) {
+              toast(data.message || 'Parent request rejected.', 'success');
+              refreshSchoolAdmin();
+            })
+            .catch(function (err) {
+              setBusy(btn, false, null, 'Reject');
               toast(errorMessage(err), 'error');
             });
         });
@@ -3924,16 +4852,61 @@
     function refreshSchoolAdmin() {
       return Promise.all([
         api('/api/schools/' + encodeURIComponent(schoolCode)).catch(function () { return null; }),
-        api('/api/users?schoolCode=' + encodeURIComponent(schoolCode))
+        api('/api/users?schoolCode=' + encodeURIComponent(schoolCode)),
+        api('/api/users/pending?schoolCode=' + encodeURIComponent(schoolCode)).catch(function () { return null; }),
+        api('/api/reports/' + encodeURIComponent(schoolCode)).catch(function () { return null; })
       ]).then(function (results) {
         state.school = results[0] || { name: user.school_name, code: schoolCode, approved: user.approved !== false, owner_name: user.username, owner_email: user.email };
         state.users = Array.isArray(results[1]) ? results[1] : [];
+        var pendingData = results[2] || {};
+        state.pendingUsers = Array.isArray(pendingData.users) ? pendingData.users : [];
+        state.parentRequests = Array.isArray(pendingData.parentLinkRequests) ? pendingData.parentLinkRequests : [];
+        state.performance = results[3] || null;
         renderProfile();
         renderStats();
         renderPending();
         renderUsers();
+        paintSchoolPerformance('#saPerformance', '#saClassFilter', state.performance, state.classFilter);
       }).catch(function (err) {
         toast(errorMessage(err), 'error');
+      });
+    }
+
+    var saClassFilter = $('#saClassFilter');
+    if (saClassFilter) {
+      saClassFilter.addEventListener('change', function () {
+        state.classFilter = String(saClassFilter.value || '');
+        paintSchoolPerformance('#saPerformance', '#saClassFilter', state.performance, state.classFilter);
+      });
+    }
+    var saPerformanceRefreshBtn = $('#saPerformanceRefreshBtn');
+    if (saPerformanceRefreshBtn) {
+      saPerformanceRefreshBtn.addEventListener('click', function () {
+        setBusy(saPerformanceRefreshBtn, true, 'Refreshing...');
+        api('/api/reports/' + encodeURIComponent(schoolCode)).then(function (data) {
+          state.performance = data || null;
+          paintSchoolPerformance('#saPerformance', '#saClassFilter', state.performance, state.classFilter);
+          setBusy(saPerformanceRefreshBtn, false, null, 'Refresh');
+        }).catch(function (err) {
+          setBusy(saPerformanceRefreshBtn, false, null, 'Refresh');
+          toast(errorMessage(err), 'error');
+        });
+      });
+    }
+    var saDownloadQuizCsvBtn = $('#saDownloadQuizCsvBtn');
+    if (saDownloadQuizCsvBtn) {
+      saDownloadQuizCsvBtn.addEventListener('click', function () {
+        downloadApi('/api/reports/school/' + encodeURIComponent(schoolCode) + '/quiz-report.csv', 'school-quiz-report.csv')
+          .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+          .catch(function (err) { toast(errorMessage(err), 'error'); });
+      });
+    }
+    var saDownloadStatementCsvBtn = $('#saDownloadStatementCsvBtn');
+    if (saDownloadStatementCsvBtn) {
+      saDownloadStatementCsvBtn.addEventListener('click', function () {
+        downloadApi('/api/reports/school/' + encodeURIComponent(schoolCode) + '/financial-statement.csv', 'school-financial-statement.csv')
+          .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+          .catch(function (err) { toast(errorMessage(err), 'error'); });
       });
     }
 
@@ -4205,7 +5178,7 @@
     var state = {
       user: user, summary: null, schools: [], users: [], withdrawals: [], devSummary: null, devLogs: [],
       locked: false, lockState: null, schoolFilter: '', roleFilter: '', search: '',
-      withdrawStatusFilter: '', withdrawSearch: '', selectedUserIds: {}
+      withdrawStatusFilter: '', withdrawSearch: '', selectedUserIds: {}, revocations: []
     };
     var firstName = String(user.username || 'Administrator').split(' ')[0];
     setText('#adminGreeting', 'Welcome back, ' + firstName + '.');
@@ -4396,13 +5369,16 @@
           : null;
         return '<tr>' +
           '<td class="check-col"><input type="checkbox" class="js-admin-user-check" data-user-id="' + esc(id) + '"' + (state.selectedUserIds[id] ? ' checked' : '') + ' aria-label="Select ' + esc(u.username) + '"></td>' +
-          '<td><div class="row"><span class="avatar sm ' + (ROLE_TONE[role] || '') + '" aria-hidden="true">' + esc(initials(u.username)) + '</span>' +
+          '<td><div class="row">' + avatarHtml(u, ROLE_TONE[role] || '', 'sm') +
             '<div><div class="cell-main">' + esc(u.username) + '</div><div class="cell-sub">' + esc(u.email) + '</div></div></div></td>' +
           '<td><span class="badge ' + (role === 'STUDENT' ? 'primary' : role === 'PARENT' ? 'green' : role === 'TEACHER' ? 'blue' : 'gold') + '">' + esc(roleLabel(role)) + '</span></td>' +
           '<td><div class="small">' + esc(u.school_name || '—') + '</div><div class="cell-sub">' + esc(u.school_code || '') + '</div></td>' +
           '<td><div class="small">' + (role === 'STUDENT' ? esc(u.class_name || 'No class') + (parent ? ' · Parent: ' + esc(parent.username) : '') : esc(u.phone_number || '—')) + '</div></td>' +
           '<td>' + (u.approved === false ? '<span class="badge gold">Pending</span>' : '<span class="badge green">Active</span>') + '</td>' +
-          '<td><div class="btn-row"><button type="button" class="btn outline sm js-admin-reset-pw" data-user-id="' + esc(id) + '">Reset password</button></div></td>' +
+          '<td><div class="btn-row">' +
+            '<button type="button" class="btn outline sm js-admin-edit-user" data-user-id="' + esc(id) + '">Edit profile</button>' +
+            '<button type="button" class="btn outline sm js-admin-reset-pw" data-user-id="' + esc(id) + '">Reset password</button>' +
+          '</div></td>' +
         '</tr>';
       }).join('');
       $$('.js-admin-user-check', body).forEach(function (box) {
@@ -4412,6 +5388,12 @@
           if (box.checked) state.selectedUserIds[id] = true;
           else delete state.selectedUserIds[id];
           updateSelectionUi(rows);
+        });
+      });
+      $$('.js-admin-edit-user', body).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = state.users.find(function (u) { return String(u.id) === String(btn.getAttribute('data-user-id')); });
+          if (target) openAdminEditUserModal(target, refreshAll);
         });
       });
       $$('.js-admin-reset-pw', body).forEach(function (btn) {
@@ -4455,7 +5437,7 @@
         var rankClass = index === 0 ? 'solid-gold' : index === 1 ? 'neutral' : index === 2 ? 'primary' : 'neutral';
         return '<tr>' +
           '<td><span class="badge ' + rankClass + '">#' + (index + 1) + '</span></td>' +
-          '<td><div class="row"><span class="avatar sm green" aria-hidden="true">' + esc(initials(s.name)) + '</span>' +
+          '<td><div class="row">' + avatarHtml({ username: s.name, avatar_url: s.student_avatar_url || s.avatar_url }, 'green', 'sm') +
             '<div><div class="cell-main">' + esc(s.name) + '</div><div class="cell-sub">' + esc(s.class_name || 'Student') + '</div></div></div></td>' +
           '<td class="num">' + esc(Number(s.attempts || 0)) + '</td>' +
           '<td class="num"><span class="badge green">' + esc(Number(s.avgScore || 0)) + '%</span></td>' +
@@ -4488,6 +5470,65 @@
       }).join('');
     }
 
+    function populateRevokeStudents() {
+      var sel = $('#revokeStudent');
+      if (!sel) return;
+      var list = state.users.filter(function (u) { return String(u.role || '').toUpperCase() === 'STUDENT'; });
+      var current = sel.value;
+      sel.innerHTML = options(list.map(function (s) {
+        return { value: s.id, label: s.username + (s.school_code ? ' · ' + s.school_code : '') + (s.phone_number ? ' · ' + s.phone_number : '') };
+      }), current, true, list.length ? 'Choose a student...' : 'No students yet');
+      if (current) sel.value = current;
+    }
+
+    function renderRevocations() {
+      var body = $('#revocationsBody');
+      if (!body) return;
+      var rows = state.revocations || [];
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="6"><div class="empty">No wallet fund revocations have been recorded yet.</div></td></tr>';
+        return;
+      }
+      body.innerHTML = rows.slice(0, 100).map(function (r) {
+        return '<tr>' +
+          '<td class="nowrap">' + esc(shortDateTime(r.created_at)) + '</td>' +
+          '<td><div class="cell-main">' + esc(r.student_name || 'Student') + '</div><div class="cell-sub">' + esc(r.student_phone || '') + '</div></td>' +
+          '<td><span class="badge ' + (String(r.source || '').toUpperCase() === 'SAVINGS' ? 'green' : 'primary') + '">' + esc(titleCase(r.source || 'PLAY')) + '</span></td>' +
+          '<td class="num strong">' + esc(money(r.amount)) + '</td>' +
+          '<td><div class="small">' + esc(r.reason || '') + '</div></td>' +
+          '<td>' + esc(r.revoked_by_name || '—') + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    var revokeForm = $('#revokeForm');
+    if (revokeForm) {
+      revokeForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        setAlert('#revokeAlert', '');
+        var studentId = val('revokeStudent');
+        var amount = Number(val('revokeAmount'));
+        var source = val('revokeSource') || 'PLAY';
+        var reason = val('revokeReason');
+        if (!studentId) { setAlert('#revokeAlert', 'Choose the student whose funds should be revoked.', 'error'); $('#revokeStudent').focus(); return; }
+        if (!isFinite(amount) || amount <= 0 || amount > 10000000) { setAlert('#revokeAlert', 'Enter an amount greater than 0 and not more than UGX 10,000,000.', 'error'); $('#revokeAmount').focus(); return; }
+        if (reason.length < 3) { setAlert('#revokeAlert', 'Give a reason (at least 3 characters) for revoking these funds.', 'error'); $('#revokeReason').focus(); return; }
+        var btn = $('#revokeSubmitBtn');
+        setBusy(btn, true, 'Revoking...');
+        api('/api/payments/revoke', { method: 'POST', body: { studentId: studentId, amount: amount, source: source, reason: reason } })
+          .then(function (data) {
+            setBusy(btn, false, null, 'Revoke funds');
+            toast((data && data.message) || 'Funds revoked.', 'success');
+            revokeForm.reset();
+            refreshAll();
+          })
+          .catch(function (err) {
+            setBusy(btn, false, null, 'Revoke funds');
+            setAlert('#revokeAlert', errorMessage(err), 'error');
+          });
+      });
+    }
+
     function refreshAll() {
       return Promise.all([
         api('/api/dashboard/summary'),
@@ -4496,7 +5537,8 @@
         api('/api/payments/withdraw-requests'),
         api('/api/dashboard/developer'),
         api('/api/dashboard/developer/logs'),
-        api('/api/admin/lock/status', { auth: false })
+        api('/api/admin/lock/status', { auth: false }),
+        api('/api/payments/revocations').catch(function () { return []; })
       ]).then(function (results) {
         state.summary = results[0] || {};
         state.schools = Array.isArray(results[1]) ? results[1] : [];
@@ -4505,6 +5547,7 @@
         state.devSummary = results[4] || {};
         state.devLogs = Array.isArray(results[5]) ? results[5] : [];
         state.lockState = results[6] || {};
+        state.revocations = Array.isArray(results[7]) ? results[7] : [];
         renderStats();
         renderLock();
         renderSchools();
@@ -4512,6 +5555,8 @@
         renderWithdrawals();
         renderTopStudents();
         renderDeveloper();
+        populateRevokeStudents();
+        renderRevocations();
       }).catch(function (err) {
         toast(errorMessage(err), 'error');
       });
@@ -4904,7 +5949,9 @@
 
     var state = {
       user: user, school: null, users: [], wallets: {}, withdrawals: [],
-      studentSearch: '', withdrawStatusFilter: '', withdrawSearch: ''
+      studentSearch: '', withdrawStatusFilter: '', withdrawSearch: '',
+      manualGrant: { studentId: null, expiresAt: null },
+      chatContacts: [], chatTargetId: null, chatMessages: [], chatLoading: false
     };
     var schoolCode = String(user.school_code || '');
     var firstName = String(user.username || 'Finance Admin').split(' ')[0];
@@ -4923,13 +5970,21 @@
     }
 
     function populateStudentSelect() {
-      var sel = $('#financeDepositStudent');
-      if (!sel) return;
-      var current = sel.value;
       var list = students();
-      sel.innerHTML = options(list.map(function (s) {
-        return { value: s.id, label: s.username + (s.class_name ? ' (' + s.class_name + ')' : '') };
-      }), current, true, list.length ? 'Choose a student...' : 'No students in your school yet');
+      var items = list.map(function (s) {
+        return { value: s.id, label: s.username + (s.class_name ? ' (' + s.class_name + ')' : '') + (s.phone_number ? ' · ' + s.phone_number : ' · no phone') };
+      });
+      var sel = $('#financeDepositStudent');
+      if (sel) {
+        var current = sel.value;
+        sel.innerHTML = options(items, current, true, list.length ? 'Choose a student...' : 'No students in your school yet');
+      }
+      var manualSel = $('#manualStudent');
+      if (manualSel) {
+        var currentManual = manualSel.value || state.manualGrant.studentId || '';
+        manualSel.innerHTML = options(items, currentManual, true, list.length ? 'Choose a student...' : 'No students in your school yet');
+        if (currentManual) manualSel.value = currentManual;
+      }
     }
 
     function renderStats() {
@@ -4969,14 +6024,41 @@
       body.innerHTML = list.map(function (s) {
         var w = studentWallet(s.id);
         return '<tr>' +
-          '<td><div class="row"><span class="avatar sm green" aria-hidden="true">' + esc(initials(s.username)) + '</span>' +
+          '<td><div class="row">' + avatarHtml(s, 'green', 'sm') +
             '<div><div class="cell-main">' + esc(s.username) + '</div><div class="cell-sub">' + esc(s.email || '') + '</div></div></div></td>' +
           '<td>' + esc(s.class_name || '-') + '</td>' +
           '<td class="num strong">' + esc(money(w.play_balance)) + '</td>' +
           '<td class="num">' + esc(money(w.savings_balance)) + '</td>' +
-          '<td><button type="button" class="btn outline sm js-finance-topup" data-user-id="' + esc(s.id) + '">Top up</button></td>' +
+          '<td><div class="btn-row">' +
+            '<button type="button" class="btn outline sm js-finance-topup" data-user-id="' + esc(s.id) + '">Top up</button>' +
+            '<button type="button" class="btn outline sm js-finance-manual" data-user-id="' + esc(s.id) + '">Manual deposit</button>' +
+            '<button type="button" class="btn outline sm js-finance-quiz-csv" data-user-id="' + esc(s.id) + '">Quiz CSV</button>' +
+            '<button type="button" class="btn outline sm js-finance-stmt-csv" data-user-id="' + esc(s.id) + '">Statement CSV</button>' +
+          '</div></td>' +
         '</tr>';
       }).join('');
+      $$('.js-finance-manual', body).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var sel = $('#manualStudent');
+          if (sel) { sel.value = btn.getAttribute('data-user-id'); sel.dispatchEvent(new Event('change')); }
+          var box = $('#manualDepositBox');
+          if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+      $$('.js-finance-quiz-csv', body).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          downloadApi('/api/reports/student/' + encodeURIComponent(btn.getAttribute('data-user-id')) + '/quiz-report.csv', 'quiz-report.csv')
+            .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+            .catch(function (err) { toast(errorMessage(err), 'error'); });
+        });
+      });
+      $$('.js-finance-stmt-csv', body).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          downloadApi('/api/reports/student/' + encodeURIComponent(btn.getAttribute('data-user-id')) + '/financial-statement.csv', 'financial-statement.csv')
+            .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+            .catch(function (err) { toast(errorMessage(err), 'error'); });
+        });
+      });
       $$('.js-finance-topup', body).forEach(function (btn) {
         btn.addEventListener('click', function () {
           var sel = $('#financeDepositStudent');
@@ -5125,7 +6207,343 @@
       });
     }
 
+    /* ---------------------------------------------------------------- */
+    /* Manual deposit with student SMS verification (24h grant)          */
+    /* ---------------------------------------------------------------- */
+    var manualSendBtn = $('#manualSendCodeBtn');
+    var manualVerifyBtn = $('#manualVerifyBtn');
+    var manualResendBtn = $('#manualResendBtn');
+    var manualAddBtn = $('#manualAddFundsBtn');
+    var manualStudentSel = $('#manualStudent');
+
+    function selectedManualStudent() {
+      var id = val('manualStudent');
+      return students().find(function (s) { return String(s.id) === String(id); }) || null;
+    }
+
+    function paintManualGrant() {
+      var statusEl = $('#manualGrantStatus');
+      var student = selectedManualStudent();
+      var grantActive = Boolean(student && state.manualGrant.studentId &&
+        String(state.manualGrant.studentId) === String(student.id) &&
+        state.manualGrant.expiresAt && new Date(state.manualGrant.expiresAt).getTime() > Date.now());
+      if (manualAddBtn) manualAddBtn.disabled = !grantActive;
+      if (statusEl) {
+        if (grantActive) {
+          statusEl.hidden = false;
+          statusEl.className = 'alert success';
+          statusEl.textContent = 'SMS verified for ' + student.username + '. You can add funds to this wallet until ' +
+            shortDateTime(state.manualGrant.expiresAt) + ' (24-hour access).';
+        } else {
+          statusEl.hidden = true;
+          statusEl.textContent = '';
+        }
+      }
+    }
+
+    function resetManualGrantForStudent(studentId) {
+      state.manualGrant = { studentId: null, expiresAt: null };
+      var step2 = $('#manualStep2');
+      if (step2) step2.hidden = true;
+      if (studentId) {
+        api('/api/payments/manual-deposit/status?studentId=' + encodeURIComponent(studentId))
+          .then(function (data) {
+            if (String(val('manualStudent')) !== String(studentId)) return;
+            if (data && data.active && data.expiresAt) {
+              state.manualGrant = { studentId: studentId, expiresAt: data.expiresAt };
+            }
+            paintManualGrant();
+          })
+          .catch(function () { paintManualGrant(); });
+      }
+      paintManualGrant();
+    }
+
+    if (manualStudentSel) {
+      manualStudentSel.addEventListener('change', function () {
+        setAlert('#manualAlert', '');
+        resetManualGrantForStudent(val('manualStudent'));
+      });
+    }
+
+    function sendManualCode() {
+      var student = selectedManualStudent();
+      setAlert('#manualAlert', '');
+      if (!student) {
+        setAlert('#manualAlert', 'Choose the student whose wallet should receive the funds.', 'error');
+        if (manualStudentSel) manualStudentSel.focus();
+        return;
+      }
+      if (!student.phone_number) {
+        setAlert('#manualAlert', 'This student has no registered phone number. Ask the school administrator to add and verify the student\'s phone number first.', 'error');
+        return;
+      }
+      var btn = manualSendBtn;
+      setBusy(btn, true, 'Sending SMS...');
+      api('/api/payments/manual-deposit/send-code', { method: 'POST', body: { studentId: student.id } })
+        .then(function (data) {
+          setBusy(btn, false, null, 'Send SMS code to student');
+          var step2 = $('#manualStep2');
+          if (step2) step2.hidden = false;
+          var codeInput = $('#manualCode');
+          if (data && data.code && codeInput) {
+            codeInput.value = data.code;
+            setAlert('#manualAlert', 'Development mode: the code for ' + student.username + ' is ' + data.code + '. It has been filled in below.', 'success');
+          } else {
+            setAlert('#manualAlert', (data && data.message) || 'Verification code sent by SMS to the student\'s registered phone.', 'success');
+          }
+          if (codeInput) codeInput.focus();
+        })
+        .catch(function (err) {
+          setBusy(btn, false, null, 'Send SMS code to student');
+          if (btn === manualResendBtn) setBusy(btn, false, null, 'Resend code');
+          setAlert('#manualAlert', errorMessage(err), 'error');
+        });
+    }
+
+    if (manualSendBtn) manualSendBtn.addEventListener('click', sendManualCode);
+    if (manualResendBtn) manualResendBtn.addEventListener('click', sendManualCode);
+
+    if (manualVerifyBtn) {
+      manualVerifyBtn.addEventListener('click', function () {
+        var student = selectedManualStudent();
+        var code = val('manualCode');
+        setAlert('#manualAlert', '');
+        if (!student) { setAlert('#manualAlert', 'Choose a student first.', 'error'); return; }
+        if (!/^\d{6}$/.test(code)) { setAlert('#manualAlert', 'Enter the 6-digit code from the student\'s phone.', 'error'); $('#manualCode').focus(); return; }
+        setBusy(manualVerifyBtn, true, 'Verifying...');
+        api('/api/payments/manual-deposit/verify', { method: 'POST', body: { studentId: student.id, code: code } })
+          .then(function (data) {
+            setBusy(manualVerifyBtn, false, null, 'Verify code (24h access)');
+            state.manualGrant = { studentId: student.id, expiresAt: (data && data.expiresAt) || null };
+            var step2 = $('#manualStep2');
+            if (step2) step2.hidden = true;
+            paintManualGrant();
+            toast((data && data.message) || 'SMS verified for 24 hours.', 'success');
+          })
+          .catch(function (err) {
+            setBusy(manualVerifyBtn, false, null, 'Verify code (24h access)');
+            setAlert('#manualAlert', errorMessage(err), 'error');
+          });
+      });
+    }
+
+    if (manualAddBtn) {
+      manualAddBtn.addEventListener('click', function () {
+        var student = selectedManualStudent();
+        var amount = Number(val('manualAmount'));
+        var note = val('manualNote');
+        setAlert('#manualAlert', '');
+        if (!student) { setAlert('#manualAlert', 'Choose a student first.', 'error'); return; }
+        if (!isFinite(amount) || amount <= 0) { setAlert('#manualAlert', 'Enter an amount greater than 0.', 'error'); $('#manualAmount').focus(); return; }
+        if (amount > 10000000) { setAlert('#manualAlert', 'Manual deposit amount cannot exceed UGX 10,000,000.', 'error'); $('#manualAmount').focus(); return; }
+        setBusy(manualAddBtn, true, 'Adding funds...');
+        api('/api/payments/manual-deposit', { method: 'POST', body: { studentId: student.id, amount: amount, note: note || null } })
+          .then(function (data) {
+            setBusy(manualAddBtn, false, null, 'Add funds to wallet');
+            toast((data && data.message) || 'Manual deposit added.', 'success');
+            var amtEl = $('#manualAmount'); if (amtEl) amtEl.value = '';
+            var noteEl = $('#manualNote'); if (noteEl) noteEl.value = '';
+            setAlert('#manualAlert', '', 'info');
+            refreshFinance();
+          })
+          .catch(function (err) {
+            setBusy(manualAddBtn, false, null, 'Add funds to wallet');
+            setAlert('#manualAlert', errorMessage(err), 'error');
+          });
+      });
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Transaction search (ID / reference / phone number)                */
+    /* ---------------------------------------------------------------- */
+    function renderSearchResults(data) {
+      var body = $('#financeSearchBody');
+      if (!body) return;
+      var rows = (data && Array.isArray(data.results)) ? data.results : [];
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="7"><div class="empty">No transactions matched that search.</div></td></tr>';
+        return;
+      }
+      body.innerHTML = rows.map(function (r) {
+        var user = r.user || {};
+        var status = String(r.status || '').toUpperCase();
+        var tone = status === 'COMPLETED' || status === 'POSTED' || status === 'SUCCESS' ? 'green' : (status === 'FAILED' || status === 'REVERSED' ? 'gold' : 'blue');
+        return '<tr>' +
+          '<td><div class="small">' + esc(shortDateTime(r.created_at)) + '</div></td>' +
+          '<td><span class="badge blue">' + esc(r.record_type || r.kind || 'Transaction') + '</span></td>' +
+          '<td><div class="cell-main">' + esc(r.reference || ('#' + r.id)) + '</div><div class="cell-sub">' + esc(r.description || '') + '</div></td>' +
+          '<td><div class="row">' + (user.username ? avatarHtml(user, 'green', 'sm') : '') + '<div><div class="cell-main">' + esc(user.username || '—') + '</div><div class="cell-sub">' + esc(user.school_code || '') + '</div></div></div></td>' +
+          '<td>' + esc(r.phone || '—') + '</td>' +
+          '<td class="num"><div class="cell-main">' + esc(money(r.amount)) + '</div><div class="cell-sub">fee ' + esc(money(r.fee || 0)) + '</div></td>' +
+          '<td><span class="badge ' + tone + '">' + esc(status || '—') + '</span></td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    var searchForm = $('#financeSearchForm');
+    if (searchForm) {
+      searchForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var q = val('financeTxSearch');
+        var btn = $('#financeTxSearchBtn');
+        setAlert('#financeSearchAlert', '');
+        if (!q) { setAlert('#financeSearchAlert', 'Enter a transaction ID, reference or phone number.', 'error'); $('#financeTxSearch').focus(); return; }
+        setBusy(btn, true, 'Searching...');
+        api('/api/payments/search?q=' + encodeURIComponent(q))
+          .then(function (data) {
+            setBusy(btn, false, null, 'Search');
+            renderSearchResults(data);
+            if (data && Number(data.count || 0) > Number(data.returned || 0)) {
+              setAlert('#financeSearchAlert', 'Showing the latest ' + data.returned + ' of ' + data.count + ' matches. Refine your search to narrow the results.', 'info');
+            }
+          })
+          .catch(function (err) {
+            setBusy(btn, false, null, 'Search');
+            setAlert('#financeSearchAlert', errorMessage(err), 'error');
+            var body = $('#financeSearchBody');
+            if (body) body.innerHTML = '<tr><td colspan="7"><div class="empty">' + esc(errorMessage(err)) + '</div></td></tr>';
+          });
+      });
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Parent chat                                                       */
+    /* ---------------------------------------------------------------- */
+    function financeChatTarget() {
+      return state.chatContacts.find(function (c) { return String(c.id) === String(state.chatTargetId); }) || null;
+    }
+
+    function updateFinanceChatState() {
+      var target = financeChatTarget();
+      var ready = Boolean(target) && !state.chatLoading;
+      var input = $('#financeChatInput');
+      if (input) input.disabled = !ready;
+      var btn = $('#financeChatSendBtn');
+      if (btn) btn.disabled = !ready;
+    }
+
+    function renderFinanceChat() {
+      var thread = $('#financeChatThread');
+      if (!thread) return;
+      var target = financeChatTarget();
+      if (!target) {
+        thread.innerHTML = '<div class="chat-empty">Select a parent to see messages.</div>';
+        updateFinanceChatState();
+        return;
+      }
+      if (!state.chatMessages.length) {
+        thread.innerHTML = '<div class="chat-empty">No messages yet.<br>Start a conversation with ' + esc(target.username || 'the parent') + ' about deposits, payments or statements.</div>';
+        updateFinanceChatState();
+        return;
+      }
+      thread.innerHTML = state.chatMessages.map(function (m) {
+        var mine = m.isSender === true;
+        return '<div class="bubble' + (mine ? ' me' : '') + '">' + esc(m.message) +
+          '<span class="bubble-meta">' + (mine ? 'You' : esc(String(target.username || 'Parent').split(' ')[0])) + ' · ' + esc(shortDateTime(m.timestamp)) + '</span></div>';
+      }).join('');
+      thread.scrollTop = thread.scrollHeight;
+      updateFinanceChatState();
+    }
+
+    function loadFinanceChat(contactId) {
+      if (!contactId) { state.chatMessages = []; renderFinanceChat(); return Promise.resolve(); }
+      state.chatLoading = true;
+      updateFinanceChatState();
+      return api('/api/chat/messages/' + encodeURIComponent(contactId)).then(function (messages) {
+        if (String(state.chatTargetId) !== String(contactId)) return;
+        state.chatMessages = Array.isArray(messages) ? messages : [];
+        state.chatLoading = false;
+        renderFinanceChat();
+      }).catch(function (err) {
+        state.chatLoading = false;
+        updateFinanceChatState();
+        toast(errorMessage(err), 'error');
+      });
+    }
+
+    function loadFinanceContacts() {
+      return api('/api/chat/contacts').then(function (contacts) {
+        state.chatContacts = Array.isArray(contacts) ? contacts : [];
+        var sel = $('#financeChatTarget');
+        if (!sel) return;
+        var current = state.chatTargetId || sel.value || '';
+        if (current && !state.chatContacts.some(function (c) { return String(c.id) === String(current); })) current = '';
+        state.chatTargetId = current || null;
+        sel.innerHTML = options(state.chatContacts.map(function (c) {
+          return { value: c.id, label: c.username + (c.phone_number ? ' · ' + c.phone_number : '') };
+        }), current, true, state.chatContacts.length ? 'Choose a parent...' : 'No approved parents at your school yet');
+        if (current) sel.value = current;
+      }).catch(function () { /* chat contacts are optional for finance tools */ });
+    }
+
+    var financeChatTargetSel = $('#financeChatTarget');
+    if (financeChatTargetSel) {
+      financeChatTargetSel.addEventListener('change', function () {
+        state.chatTargetId = financeChatTargetSel.value || null;
+        state.chatMessages = [];
+        renderFinanceChat();
+        loadFinanceChat(state.chatTargetId);
+      });
+    }
+
+    var financeChatForm = $('#financeChatForm');
+    if (financeChatForm) {
+      financeChatForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var target = financeChatTarget();
+        if (!target) { toast('Select a parent first.', 'error'); return; }
+        var input = $('#financeChatInput');
+        var message = String((input && input.value) || '').trim();
+        if (!message) { toast('Type a message before sending.', 'error'); return; }
+        var btn = $('#financeChatSendBtn');
+        setBusy(btn, true, 'Sending...');
+        api('/api/chat/messages', { method: 'POST', body: { receiverId: target.id, message: message } })
+          .then(function () {
+            setBusy(btn, false, null, 'Send');
+            if (input) input.value = '';
+            return loadFinanceChat(target.id);
+          })
+          .catch(function (err) {
+            setBusy(btn, false, null, 'Send');
+            toast(errorMessage(err), 'error');
+          });
+      });
+    }
+
+    var financeChatRefreshBtn = $('#financeChatRefreshBtn');
+    if (financeChatRefreshBtn) {
+      financeChatRefreshBtn.addEventListener('click', function () {
+        loadFinanceContacts().then(function () {
+          if (state.chatTargetId) return loadFinanceChat(state.chatTargetId);
+        }).then(function () { toast('Chat refreshed.', 'info'); });
+      });
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Report downloads                                                  */
+    /* ---------------------------------------------------------------- */
+    var finQuizCsv = $('#financeDownloadQuizCsvBtn');
+    if (finQuizCsv) {
+      finQuizCsv.addEventListener('click', function () {
+        if (!schoolCode) { toast('Your account has no school code assigned.', 'error'); return; }
+        downloadApi('/api/reports/school/' + encodeURIComponent(schoolCode) + '/quiz-report.csv', 'school-quiz-report.csv')
+          .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+          .catch(function (err) { toast(errorMessage(err), 'error'); });
+      });
+    }
+    var finStmtCsv = $('#financeDownloadStatementCsvBtn');
+    if (finStmtCsv) {
+      finStmtCsv.addEventListener('click', function () {
+        if (!schoolCode) { toast('Your account has no school code assigned.', 'error'); return; }
+        downloadApi('/api/reports/school/' + encodeURIComponent(schoolCode) + '/financial-statement.csv', 'school-financial-statement.csv')
+          .then(function (f) { toast('Downloaded ' + f + '.', 'success'); })
+          .catch(function (err) { toast(errorMessage(err), 'error'); });
+      });
+    }
+
     refreshFinance().then(function () {
+      loadFinanceContacts();
       checkPendingDeposit(students().map(function (s) { return s.id; }), function () {
         refreshFinance();
       });

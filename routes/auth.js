@@ -6,6 +6,7 @@ const env = require('../config/env');
 const sms = require('../smsService');
 const {
   publicUser,
+  sameValue,
   findUserByEmail,
   findUserByPhone,
   getUserById,
@@ -27,7 +28,9 @@ const {
   savePhoneVerification,
   getPhoneVerification,
   incrementPhoneVerificationAttempts,
-  deletePhoneVerification
+  deletePhoneVerification,
+  createParentLinkRequest,
+  createAdminAuditLog
 } = require('../supabase');
 const { signToken, requireAuth, requireRole, optionalAuth } = require('../middleware/auth');
 const { getSubscriptionGateState } = require('../subscriptionService');
@@ -399,6 +402,88 @@ router.post('/users/:id/reset-password', requireAuth, requireRole('ADMIN', 'SCHO
 /* ------------------------------------------------------------------ */
 /* GET /api/auth/schools (public, approved schools only)               */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* PUT /api/auth/profile (any signed-in user: own profile only)        */
+/* Users can update profile picture, phone number, email and name.     */
+/* Role, approval status, school and passwords cannot be changed here. */
+/* ------------------------------------------------------------------ */
+function validateAvatarValue(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return { value: null, error: null };
+  const raw = String(value);
+  if (raw.length > 400000) return { value: null, error: 'Profile picture is too large. Choose an image under 300 KB.' };
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) {
+    return { value: raw.replace(/\s+/g, ''), error: null };
+  }
+  if (/^https:\/\/[^\s"'<>]+$/i.test(raw) && raw.length <= 1000) {
+    return { value: raw, error: null };
+  }
+  return { value: null, error: 'Profile picture must be a PNG, JPG, WEBP or GIF image or a secure https image link.' };
+}
+
+function samePhoneNumber(a, b) {
+  const left = String(a || '').replace(/\D/g, '');
+  const right = String(b || '').replace(/\D/g, '');
+  return left === right;
+}
+
+router.put('/profile', requireAuth, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const protectedFields = ['role', 'approved', 'password', 'newPassword', 'password_hash', 'passwordHash',
+      'school_code', 'school_name', 'id', 'parent_id', 'created_at'];
+    for (let i = 0; i < protectedFields.length; i += 1) {
+      if (Object.prototype.hasOwnProperty.call(body, protectedFields[i])) {
+        return res.status(403).json({ message: 'You cannot change ' + protectedFields[i] + ' from profile settings.' });
+      }
+    }
+
+    const patch = {};
+    if (body.username !== undefined) {
+      const username = String(body.username || '').trim();
+      if (username.length < 2 || username.length > 100) {
+        return res.status(400).json({ message: 'Full name must be between 2 and 100 characters.' });
+      }
+      patch.username = username;
+    }
+    if (body.email !== undefined) {
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        return res.status(400).json({ message: 'Enter a valid email address.' });
+      }
+      const duplicate = await findUserByEmail(email);
+      if (duplicate && String(duplicate.id) !== String(req.user.id)) {
+        return res.status(400).json({ message: 'An account with that email already exists.' });
+      }
+      if (email !== String(req.user.email || '').toLowerCase()) patch.email = email;
+    }
+    const rawPhone = body.phone_number !== undefined ? body.phone_number : body.phoneNumber;
+    if (rawPhone !== undefined) {
+      let phone = null;
+      if (rawPhone !== null && String(rawPhone).trim() !== '') {
+        phone = normalizeUgandaPhone(rawPhone);
+        if (!phone) return res.status(400).json({ message: 'Enter a valid Ugandan phone number, e.g. 0700123456.' });
+      }
+      if (!samePhoneNumber(phone, req.user.phone_number)) {
+        patch.phone_number = phone;
+        patch.phone_verified = false;
+      }
+    }
+    if (body.avatar_url !== undefined) {
+      const avatar = validateAvatarValue(body.avatar_url);
+      if (avatar.error) return res.status(400).json({ message: avatar.error });
+      patch.avatar_url = avatar.value;
+    }
+
+    const updated = Object.keys(patch).length ? await updateUser(req.user.id, patch) : req.user;
+    return res.json({
+      message: Object.keys(patch).length ? 'Profile updated successfully.' : 'No profile changes were submitted.',
+      user: publicUser(updated || Object.assign({}, req.user, patch))
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.get('/schools', async function (req, res, next) {
   try {
     const schools = await listSchools();
@@ -438,6 +523,39 @@ router.post('/register', validateUserRegistration, async function (req, res, nex
       if (!phone) return res.status(400).json({ message: 'Enter a valid Ugandan phone number.' });
     }
 
+    /* Parents register together with the student they want to link. The
+     * student must already be registered at the same school with the same
+     * phone number and email. The link is created only after the school
+     * administrator approves the registration. */
+    let linkedStudent = null;
+    if (role === 'PARENT') {
+      if (!phone) {
+        return res.status(400).json({ message: 'Enter your own phone number so the school can send your approval status by SMS.' });
+      }
+      const rawStudentPhone = body.studentPhone !== undefined ? body.studentPhone
+        : (body.studentPhoneNumber !== undefined ? body.studentPhoneNumber : body.student_phone);
+      const rawStudentEmail = body.studentEmail !== undefined ? body.studentEmail : body.student_email;
+      const studentPhone = normalizeUgandaPhone(rawStudentPhone);
+      const studentEmail = String(rawStudentEmail || '').trim().toLowerCase();
+      if (!studentPhone) {
+        return res.status(400).json({ message: 'Enter the student\'s registered phone number, e.g. 0700123456.' });
+      }
+      if (!studentEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(studentEmail)) {
+        return res.status(400).json({ message: 'Enter the student\'s registered email address.' });
+      }
+      const byPhone = await findUserByPhone(studentPhone, school.code);
+      const byEmail = await findUserByEmail(studentEmail, school.code);
+      if (!byPhone || !byEmail || !sameValue(byPhone.id, byEmail.id)) {
+        return res.status(400).json({
+          message: 'No student at this school matches both that phone number and email address. Ask the school administrator to confirm the student\'s registration details first.'
+        });
+      }
+      if (String(byPhone.role || '').toUpperCase() !== 'STUDENT') {
+        return res.status(400).json({ message: 'The phone number and email you entered do not belong to a student account.' });
+      }
+      linkedStudent = byPhone;
+    }
+
     const user = await createUser({
       username: String(body.username || '').trim(),
       email: email,
@@ -451,8 +569,37 @@ router.post('/register', validateUserRegistration, async function (req, res, nex
       approved: false
     });
     await createWallet(user.id, 0, 0);
+
+    let linkRequest = null;
+    if (role === 'PARENT' && linkedStudent) {
+      linkRequest = await createParentLinkRequest({
+        parentId: user.id,
+        studentId: linkedStudent.id,
+        schoolCode: school.code
+      });
+      try {
+        await createAdminAuditLog({
+          actorId: null,
+          action: 'PARENT_REGISTRATION_REQUEST',
+          targetUserId: user.id,
+          details: { linkRequestId: linkRequest.id, studentId: linkedStudent.id, schoolCode: school.code }
+        });
+      } catch (auditErr) { /* audit is best-effort; registration still succeeds */ }
+    }
+
     return res.status(201).json({
-      message: 'Account created. A school administrator must approve it before you can sign in.',
+      message: role === 'PARENT'
+        ? 'Account created. Your registration and student link are waiting for school administrator approval, normally within 24 hours. Check your SMS for the approval status.'
+        : 'Account created. A school administrator must approve it before you can sign in, normally within 24 hours. Check your SMS for the approval status.',
+      requiresApproval: true,
+      approvalWindowHours: 24,
+      smsStatusCheck: true,
+      linkRequest: linkRequest ? {
+        id: linkRequest.id,
+        status: linkRequest.status,
+        student_id: linkedStudent.id,
+        student_name: linkedStudent.username
+      } : null,
       user: publicUser(user)
     });
   } catch (err) {

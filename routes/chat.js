@@ -1,16 +1,22 @@
 'use strict';
 
 /**
- * Parent <-> student family chat.
+ * Portal chat.
  *
- * Only linked parents and students can chat. Students may send at most
- * 2 messages per calendar day (UTC); the limit is enforced server-side.
+ * Allowed conversations:
+ *  - Linked parent <-> student (family chat).
+ *  - Parent <-> finance admin at the same school (payments questions).
+ *
+ * Students may send at most 2 messages per calendar day (UTC); the limit is
+ * enforced server-side. Parents and finance admins also have a per-account
+ * burst/day limit so a single account cannot flood the chat or the server.
  */
 
 const express = require('express');
 const {
   sameValue,
   getUserById,
+  listUsers,
   listChatMessages,
   createChatMessage,
   listChatMessagesBySenderSince
@@ -20,8 +26,38 @@ const { validateChatMessage } = require('../middleware/validation');
 
 const router = express.Router();
 
-const LINK_ERROR = 'You can only chat with your linked parent or child.';
+const LINK_ERROR = 'You can only chat with your linked child, your linked parent, or a finance admin at your school.';
 const STUDENT_DAILY_LIMIT = 2;
+
+/* Per-account flood guard: sliding window kept in process memory. */
+const BURST_WINDOW_MS = 60 * 1000;
+const BURST_LIMIT = 20;
+const DAILY_LIMIT = 300;
+const sendHistory = new Map();
+
+function checkSendRate(userId) {
+  const key = String(userId);
+  const now = Date.now();
+  const dayAgo = now - 24 * 60 * 60 * 1000;
+  const list = (sendHistory.get(key) || []).filter(function (t) { return t > dayAgo; });
+  const lastMinute = list.filter(function (t) { return t > now - BURST_WINDOW_MS; });
+  if (lastMinute.length >= BURST_LIMIT) {
+    const oldest = lastMinute[0];
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((oldest + BURST_WINDOW_MS - now) / 1000)) };
+  }
+  if (list.length >= DAILY_LIMIT) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((list[0] + 24 * 60 * 60 * 1000 - now) / 1000)) };
+  }
+  list.push(now);
+  sendHistory.set(key, list);
+  /* Opportunistically prune very old keys so the map cannot grow forever. */
+  if (sendHistory.size > 5000) {
+    sendHistory.forEach(function (stamps, k) {
+      if (!stamps.length || stamps[stamps.length - 1] <= dayAgo) sendHistory.delete(k);
+    });
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
+}
 
 function isLinked(caller, other) {
   if (!caller || !other) return false;
@@ -32,6 +68,13 @@ function isLinked(caller, other) {
   }
   if (callerRole === 'STUDENT' && otherRole === 'PARENT') {
     return sameValue(caller.parent_id, other.id);
+  }
+  const isFinancePair = (callerRole === 'PARENT' && otherRole === 'FINANCE_ADMIN') ||
+    (callerRole === 'FINANCE_ADMIN' && otherRole === 'PARENT');
+  if (isFinancePair) {
+    return Boolean(caller.school_code && other.school_code &&
+      sameValue(caller.school_code, other.school_code) &&
+      caller.approved !== false && other.approved !== false);
   }
   return false;
 }
@@ -61,6 +104,18 @@ function chatDto(msg, callerId) {
   };
 }
 
+function contactDto(user, extra) {
+  return Object.assign({
+    id: user.id,
+    username: user.username,
+    role: String(user.role || '').toUpperCase(),
+    phone_number: user.phone_number || null,
+    avatar_url: user.avatar_url || null,
+    class_name: user.class_name || null,
+    school_code: user.school_code || null
+  }, extra || {});
+}
+
 /* GET /api/chat/quota — remaining student messages for today */
 router.get('/quota', requireAuth, async function (req, res, next) {
   try {
@@ -70,6 +125,39 @@ router.get('/quota', requireAuth, async function (req, res, next) {
     }
     const quota = await studentQuota(req.user.id);
     return res.json(quota);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* GET /api/chat/contacts — people this account is allowed to chat with */
+router.get('/contacts', requireAuth, async function (req, res, next) {
+  try {
+    const role = String(req.user.role || '').toUpperCase();
+    const contacts = [];
+    if (role === 'PARENT') {
+      const schoolUsers = req.user.school_code ? await listUsers({ schoolCode: req.user.school_code }) : [];
+      schoolUsers.forEach(function (u) {
+        if (String(u.role || '').toUpperCase() === 'STUDENT' && sameValue(u.parent_id, req.user.id)) {
+          contacts.push(contactDto(u, { relationship: 'child' }));
+        } else if (String(u.role || '').toUpperCase() === 'FINANCE_ADMIN' && u.approved !== false) {
+          contacts.push(contactDto(u, { relationship: 'finance_admin' }));
+        }
+      });
+    } else if (role === 'STUDENT') {
+      if (req.user.parent_id) {
+        const parent = await getUserById(req.user.parent_id);
+        if (parent && String(parent.role || '').toUpperCase() === 'PARENT' && parent.approved !== false) {
+          contacts.push(contactDto(parent, { relationship: 'parent' }));
+        }
+      }
+    } else if (role === 'FINANCE_ADMIN') {
+      const parents = req.user.school_code ? await listUsers({ schoolCode: req.user.school_code, role: 'PARENT' }) : [];
+      parents.forEach(function (p) {
+        if (p.approved !== false) contacts.push(contactDto(p, { relationship: 'parent' }));
+      });
+    }
+    return res.json(contacts);
   } catch (err) {
     return next(err);
   }
@@ -107,6 +195,14 @@ router.post('/messages', requireAuth, validateChatMessage, async function (req, 
           remaining: 0
         });
       }
+    } else {
+      const rate = checkSendRate(req.user.id);
+      if (!rate.allowed) {
+        return res.status(429).json({
+          message: 'You are sending messages too quickly. Please wait ' + rate.retryAfterSeconds + ' seconds and try again.',
+          retryAfterSeconds: rate.retryAfterSeconds
+        });
+      }
     }
 
     const created = await createChatMessage({
@@ -132,3 +228,4 @@ router.post('/messages', requireAuth, validateChatMessage, async function (req, 
 
 module.exports = router;
 module.exports.STUDENT_DAILY_LIMIT = STUDENT_DAILY_LIMIT;
+module.exports.isLinked = isLinked;

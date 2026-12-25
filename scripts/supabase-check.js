@@ -1,86 +1,84 @@
 'use strict';
 
 /**
- * Safe Supabase connection and schema check.
+ * Safe Neon PostgreSQL connection and schema readiness check.
  *
  * Loads `.env` through config/env.js and never prints secret values.
  * Exit code 0 = connection + schema ready; 1 = not ready.
  */
 
 const env = require('../config/env');
+const { createPool } = require('../db');
 
-function describeKey(name, value) {
-  if (!value) return name + ': missing';
-  let format = 'unknown';
-  if (value.split('.').length === 3) format = 'legacy JWT';
-  else if (value.indexOf('sb_publishable_') === 0) format = 'publishable key';
-  else if (value.indexOf('sb_secret_') === 0) format = 'secret key';
-  return name + ': present (' + format + ', ' + value.length + ' chars)';
-}
+const CORE_TABLES = ['users', 'schools', 'wallets', 'transactions', 'payments', 'platform_settings'];
+const FEATURE_TABLES = [
+  'action_verifications', 'manual_deposit_grants', 'admin_edit_grants',
+  'manual_deposits', 'wallet_revocations', 'admin_audit_logs', 'parent_link_requests'
+];
 
 function hostOf(value) {
   try {
-    return new URL(value).host;
+    const parsed = new URL(value);
+    return parsed.host + parsed.pathname;
   } catch (e) {
     return '(invalid URL)';
   }
 }
 
-async function probe(url, headers, label) {
-  try {
-    const res = await fetch(url, { headers: headers, signal: AbortSignal.timeout(8000) });
-    const text = await res.text();
-    let code = '';
-    try {
-      const parsed = text ? JSON.parse(text) : null;
-      if (parsed && (parsed.code || parsed.message)) code = ' - ' + [parsed.code, parsed.message].filter(Boolean).join(': ');
-    } catch (e) { /* non-JSON body */ }
-    console.log(label + ': HTTP ' + res.status + code);
-    return res.ok;
-  } catch (err) {
-    console.log(label + ': FAILED - ' + ((err && err.name === 'TimeoutError') ? 'timeout' : ((err && err.message) || 'connection failed')));
-    return false;
-  }
-}
-
 async function main() {
-  console.log('Schoolar Hub UG - Supabase readiness check');
-  if (!env.SUPABASE_URL) {
-    console.log('SUPABASE_URL: missing');
-  } else {
-    console.log('SUPABASE_URL host: ' + hostOf(env.SUPABASE_URL));
-  }
-  console.log(describeKey('SUPABASE_ANON_KEY', env.SUPABASE_ANON_KEY));
-  console.log(describeKey('SUPABASE_SERVICE_ROLE_KEY', env.SUPABASE_SERVICE_ROLE_KEY));
+  console.log('Schoolar Hub UG - Neon PostgreSQL readiness check');
 
-  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) {
-    console.log('\nNOT READY: set SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY in .env.');
+  const isPlaceholder = /your[-_]|placeholder|example\.com|changeme/i.test(String(env.DATABASE_URL || ''));
+  if (!env.DATABASE_URL || isPlaceholder) {
+    console.log('DATABASE_URL: missing or placeholder');
+    console.log('\nNOT READY: set DATABASE_URL to your Neon pooled connection string in .env.');
     process.exitCode = 1;
     return;
   }
 
-  const key = env.SUPABASE_SERVICE_ROLE_KEY;
-  const headers = { apikey: key, Authorization: 'Bearer ' + key };
+  console.log('DATABASE_URL host: ' + hostOf(env.DATABASE_URL));
+  console.log('DATABASE_URL_UNPOOLED: ' + (env.DATABASE_URL_UNPOOLED ? 'present' : 'not set (optional; used by schema tooling)'));
 
-  const apiOk = await probe(env.SUPABASE_URL + '/rest/v1/', headers, 'Supabase REST API');
-  if (!apiOk) {
-    console.log('\nNOT READY: check that the Supabase project exists, is not paused, and the URL/keys match.');
-    process.exitCode = 1;
-    return;
+  const pool = createPool(env.DATABASE_URL);
+  try {
+    const ping = await pool.query('select current_database() as db, current_user as usr, version() as version');
+    const row = ping.rows[0] || {};
+    const versionLabel = String(row.version || '').split(' ').slice(0, 2).join(' ');
+    console.log('Connection: OK (' + versionLabel + ')');
+    console.log('Database: ' + (row.db || 'unknown'));
+
+    const tableCheck = await pool.query(
+      "select table_name from information_schema.tables where table_schema = 'public'"
+    );
+    const present = {};
+    tableCheck.rows.forEach(function (r) { present[r.table_name] = true; });
+
+    const missingCore = CORE_TABLES.filter(function (t) { return !present[t]; });
+    console.log('Core tables: ' + (missingCore.length ? ('MISSING ' + missingCore.join(', ')) : 'all present'));
+    const missingFeature = FEATURE_TABLES.filter(function (t) { return !present[t]; });
+    console.log('Feature tables: ' + (missingFeature.length ? ('MISSING ' + missingFeature.join(', ')) : 'all present'));
+
+    const fn = await pool.query(
+      "select exists(select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace " +
+      "where n.nspname = 'public' and p.proname = 'credit_nardopay_deposit') as present"
+    );
+    const fnPresent = Boolean(fn.rows[0] && fn.rows[0].present);
+    console.log('credit_nardopay_deposit function: ' + (fnPresent ? 'installed' : 'MISSING'));
+
+    const lockRow = await pool.query("select key from public.platform_settings where key = 'webapp_lock' limit 1");
+    console.log('platform_settings webapp_lock row: ' + (lockRow.rows.length ? 'present' : 'missing'));
+
+    if (missingCore.length || missingFeature.length || !fnPresent || !lockRow.rows.length) {
+      console.log('\nNOT READY: run `node scripts/apply-schema.js` (or psql -f supabase-schema.sql) against DATABASE_URL_UNPOOLED.');
+      process.exitCode = 1;
+      return;
+    }
+
+    console.log('\nREADY: Neon PostgreSQL is reachable and the Schoolar Hub UG schema is installed.');
+    console.log('Restart the server so live database helpers and the bootstrap admin can initialize.');
+  } finally {
+    try { await pool.end(); } catch (e) { /* ignore */ }
   }
-
-  const lockOk = await probe(env.SUPABASE_URL + '/rest/v1/platform_settings?select=key&limit=1', headers, 'platform_settings table');
-  const schoolsOk = await probe(env.SUPABASE_URL + '/rest/v1/schools?select=id&limit=1', headers, 'schools table');
-  const usersOk = await probe(env.SUPABASE_URL + '/rest/v1/users?select=id&limit=1', headers, 'users table');
-
-  if (!lockOk || !schoolsOk || !usersOk) {
-    console.log('\nNOT READY: run supabase-schema.sql in the Supabase SQL editor (or psql -f supabase-schema.sql).');
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log('\nREADY: Supabase REST API, keys and core schema tables are reachable.');
-  console.log('Restart the server so live database helpers and the bootstrap admin can initialize.');
 }
 
 main().catch(function (err) {

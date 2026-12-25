@@ -419,7 +419,9 @@ router.get('/attempts/:studentId', requireAuth, async function (req, res, next) 
           expires_at: (quiz && quiz.expires_at) || null
         };
       }
-      enriched.push(Object.assign({}, a, quizCache[quizKey]));
+      enriched.push(Object.assign({}, a, quizCache[quizKey], {
+        student_avatar_url: student.avatar_url || null
+      }));
     }
     return res.json(enriched);
   } catch (err) {
@@ -682,6 +684,7 @@ router.get('/quizzes/:id/analytics', requireAuth, async function (req, res, next
         student_id: attempt.student_id,
         student_name: (student && student.username) || ('Student #' + attempt.student_id),
         student_email: (student && student.email) || null,
+        student_avatar_url: (student && student.avatar_url) || null,
         class_name: attempt.class_name || (student && student.class_name) || null,
         score: round2(attempt.score_percentage || 0),
         correct_answers: Number(attempt.correct_answers || 0),
@@ -792,6 +795,7 @@ router.get('/quizzes/:id/leaderboard', requireAuth, async function (req, res, ne
       entries.push({
         student_id: attempt.student_id,
         student_name: (student && student.username) || ('Student #' + attempt.student_id),
+        student_avatar_url: (student && student.avatar_url) || null,
         class_name: attemptClass || null,
         score: round2(attempt.score_percentage || 0),
         correct_answers: Number(attempt.correct_answers || 0),

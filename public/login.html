@@ -101,6 +101,62 @@
           <button type="submit" class="auth-submit" id="loginSubmit">Sign in</button>
         </form>
 
+        <p class="auth-switch" id="authSwitchRow">
+          <span id="authSwitchText">New to Schoolar Hub UG?</span>
+          <button type="button" class="auth-text-link" id="showRegisterBtn">Create an account</button>
+        </p>
+
+        <form id="registerForm" class="auth-form" novalidate hidden>
+          <div class="auth-field">
+            <label for="regRole">Register as</label>
+            <select id="regRole" class="auth-input" name="role">
+              <option value="STUDENT">Student</option>
+              <option value="PARENT">Parent</option>
+              <option value="TEACHER">Teacher</option>
+            </select>
+          </div>
+          <div class="auth-field">
+            <label for="regUsername">Full name</label>
+            <input id="regUsername" class="auth-input" type="text" name="username" maxlength="100" autocomplete="name" placeholder="Your full name" required>
+          </div>
+          <div class="auth-field">
+            <label for="regEmail">Email address</label>
+            <input id="regEmail" class="auth-input" type="email" name="email" autocomplete="email" placeholder="you@school.ac.ug" required>
+          </div>
+          <div class="auth-field">
+            <label for="regPhone">Phone number</label>
+            <input id="regPhone" class="auth-input" type="tel" inputmode="tel" name="phoneNumber" autocomplete="tel" placeholder="e.g. 0700123456" required>
+            <span class="auth-help">Used for SMS approval updates and verification codes.</span>
+          </div>
+          <div class="auth-field">
+            <label for="regPassword">Password</label>
+            <input id="regPassword" class="auth-input" type="password" name="password" autocomplete="new-password" placeholder="At least 8 characters" required>
+          </div>
+          <div class="auth-field">
+            <label for="regSchoolCode">School code</label>
+            <input id="regSchoolCode" class="auth-input" type="text" name="schoolCode" autocomplete="off" maxlength="20" placeholder="e.g. SCH-001" required>
+            <span class="auth-help">Every account belongs to a school. Ask your school administrator for the school code.</span>
+          </div>
+          <div class="auth-field" id="regClassField">
+            <label for="regClassName">Class / stream</label>
+            <input id="regClassName" class="auth-input" type="text" name="className" maxlength="60" placeholder="e.g. S.1 East">
+          </div>
+          <div id="regStudentFields" hidden>
+            <div class="auth-field">
+              <label for="regStudentPhone">Student's registered phone number</label>
+              <input id="regStudentPhone" class="auth-input" type="tel" inputmode="tel" placeholder="Student's phone number on file">
+            </div>
+            <div class="auth-field">
+              <label for="regStudentEmail">Student's registered email</label>
+              <input id="regStudentEmail" class="auth-input" type="email" placeholder="student@school.ac.ug">
+            </div>
+            <span class="auth-help">Parents link to a student by entering the student's registered phone number and email. The school administrator approves the link, normally within 24 hours.</span>
+          </div>
+          <button type="submit" class="auth-submit" id="registerSubmit">Create account</button>
+          <p class="auth-help">After registering, your account waits for school administrator approval, normally within 24 hours. Check your SMS for the approval status.</p>
+          <p class="auth-switch"><button type="button" class="auth-text-link" id="backToLoginBtn">Already have an account? Sign in</button></p>
+        </form>
+
         <p class="auth-footnote">Protected by rate limiting, signed sessions and role-based access. Never share your password with anyone.</p>
 
         <nav class="auth-card-links" aria-label="Legal and policy pages">

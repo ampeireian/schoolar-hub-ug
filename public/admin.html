@@ -505,6 +505,62 @@
           </div>
         </section>
 
+        <section class="card mt-5" id="revoke-funds" aria-labelledby="revokeFundsTitle">
+          <div class="card-head">
+            <div>
+              <h2 id="revokeFundsTitle">Revoke student wallet funds</h2>
+              <p>Super admin only. Remove funds directly from a student's play or savings wallet. A reason is required and every revocation is logged permanently.</p>
+            </div>
+          </div>
+          <div id="revokeAlert" class="alert" role="alert" hidden></div>
+          <form id="revokeForm" class="stack-sm" novalidate>
+            <div class="field">
+              <label for="revokeStudent">Student</label>
+              <select id="revokeStudent" class="select">
+                <option value="">Choose a student...</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="revokeAmount">Amount (UGX)</label>
+                <input id="revokeAmount" class="input" type="number" inputmode="numeric" min="1" step="50" max="10000000" placeholder="e.g. 5000">
+              </div>
+              <div class="field">
+                <label for="revokeSource">Wallet</label>
+                <select id="revokeSource" class="select">
+                  <option value="PLAY">Play wallet</option>
+                  <option value="SAVINGS">Savings wallet</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="revokeReason">Reason for revocation</label>
+              <textarea id="revokeReason" class="input" rows="2" maxlength="500" placeholder="Required: explain why the funds are being revoked"></textarea>
+            </div>
+            <div class="row">
+              <button type="submit" class="btn outline-danger" id="revokeSubmitBtn">Revoke funds</button>
+            </div>
+          </form>
+          <div class="table-wrap mt-4">
+            <table class="table" style="min-width: 720px;">
+              <caption class="sr-only">Recent wallet fund revocations</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Student</th>
+                  <th scope="col">Wallet</th>
+                  <th scope="col" class="num">Amount</th>
+                  <th scope="col">Reason</th>
+                  <th scope="col">Revoked by</th>
+                </tr>
+              </thead>
+              <tbody id="revocationsBody">
+                <tr><td colspan="6"><div class="empty">Loading revocations…</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <p class="footer-note">Schoolar Hub UG · Super admin portal. Locking the platform is logged with your name and time.</p>
       </main>
     </div>

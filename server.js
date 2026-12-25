@@ -11,7 +11,7 @@ const env = require('./config/env');
 const { initSupabase, getSupabaseState } = require('./supabase');
 const sms = require('./smsService');
 const { logger, httpLogger } = require('./middleware/logger');
-const { apiLimiter, authLimiter, paymentLimiter, chatLimiter, quizLimiter, writeLimiter } = require('./middleware/security');
+const { apiLimiter, authLimiter, paymentLimiter, chatLimiter, quizLimiter, writeLimiter, parentLimiter } = require('./middleware/security');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const { requireAuth, requireRole } = require('./middleware/auth');
 const subscriptionGate = require('./middleware/subscriptionGate');
@@ -150,14 +150,14 @@ app.use(bodyParser.urlencoded({ extended: true, limit: '512kb' }));
 app.use(httpLogger());
 
 /* ------------------------------------------------------------------ */
-/* Health check (never probes Supabase per request)                    */
+/* Health check (never probes Neon per request; reflects startup state) */
 /* ------------------------------------------------------------------ */
 
 app.get('/api/health', function (req, res) {
   const state = getSupabaseState();
-  const databaseStatus = state.reachable ? 'up' : (state.configured ? 'fallback' : 'not-configured');
+  const databaseStatus = state.reachable ? 'up' : (state.configured ? 'unreachable' : 'not-configured');
   const nardoConfigured = nardoPayConfigured();
-  const nardoSubscriptionConfigured = nardoSubscriptionConfigured();
+  const subscriptionConfigured = nardoSubscriptionConfigured();
   const production = env.NODE_ENV === 'production';
   let healthStatus = 'healthy';
   if (production && !state.reachable) {
@@ -169,14 +169,18 @@ app.get('/api/health', function (req, res) {
     version: '1.0.0',
     timestamp: new Date().toISOString(),
     environment: env.NODE_ENV,
-    mode: state.reachable ? 'live' : (production ? 'in-memory-fallback' : 'in-memory'),
+    mode: state.reachable ? 'live' : (production ? 'unavailable' : 'in-memory'),
     checks: {
       database: {
         status: databaseStatus,
-        type: 'Supabase',
+        type: 'Neon PostgreSQL',
         message: state.reachable
-          ? 'Connected to Supabase'
-          : (state.configured ? 'Unreachable - serving from in-memory fallback store' : 'Not configured - serving from blank in-memory store')
+          ? 'Connected to Neon PostgreSQL'
+          : (state.configured
+            ? 'Unreachable - database operations are rejected until Neon PostgreSQL is reachable'
+            : (state.testMode
+              ? 'Test mode - live PostgreSQL is not touched; serving from blank in-memory store'
+              : 'Not configured - serving from blank in-memory store'))
       },
       nardoPay: {
         status: nardoConfigured ? 'configured' : 'not-configured',
@@ -184,7 +188,7 @@ app.get('/api/health', function (req, res) {
         mode: nardoConfigured ? 'live' : 'disabled'
       },
       subscription: {
-        status: nardoSubscriptionConfigured ? 'configured' : 'not-configured',
+        status: subscriptionConfigured ? 'configured' : 'not-configured',
         provider: 'NardoPay',
         amountUgx: env.SUBSCRIPTION_FEE_UGX,
         mode: 'parents-only-when-locked'
@@ -207,6 +211,8 @@ app.use('/api/payments', paymentLimiter);
 app.use('/api/chat', chatLimiter);
 app.use('/api/quiz', quizLimiter);
 app.use('/api/users', writeLimiter);
+/* Per-session flood guard for portal dashboards (parents, students, staff). */
+app.use(['/api/users', '/api/reports', '/api/chat', '/api/quiz', '/api/payments', '/api/dashboard'], parentLimiter);
 
 /* ------------------------------------------------------------------ */
 /* API routes                                                          */
@@ -350,7 +356,7 @@ function shutdown(signal) {
   shuttingDown = true;
 
   const message = 'Received ' + signal + ' - shutting down gracefully (mode: ' +
-    (getSupabaseState().reachable ? 'live database' : 'in-memory') + ')';
+    (getSupabaseState().reachable ? 'live Neon database' : 'in-memory') + ')';
   logger.info(message);
   if (isHostingRuntime()) console.error('[shutdown] ' + message);
 
@@ -380,6 +386,18 @@ function shutdown(signal) {
 process.once('SIGTERM', function () { shutdown('SIGTERM'); });
 process.once('SIGINT', function () { shutdown('SIGINT'); });
 
+/* Keep the process alive on stray async errors instead of crashing the
+ * portal for every user; the request that triggered it already received (or
+ * will receive) its own error response from the route error handler. */
+process.on('unhandledRejection', function (reason) {
+  const detail = (reason && reason.stack) || (reason && reason.message) || String(reason);
+  logger.error('Unhandled promise rejection: ' + detail);
+});
+process.on('uncaughtException', function (err) {
+  const detail = (err && err.stack) || (err && err.message) || String(err);
+  logger.error('Uncaught exception: ' + detail);
+});
+
 /**
  * Initialize Supabase and bind the HTTP listener.
  *
@@ -407,7 +425,7 @@ function start() {
           logStartup(
             env.APP_NAME + ' backend running on ' +
             listenLabel +
-            ' (mode: ' + (getSupabaseState().reachable ? 'live database' : 'in-memory') +
+            ' (mode: ' + (getSupabaseState().reachable ? 'live Neon database' : 'in-memory') +
             ', NardoPay: ' + (nardoPayConfigured() ? 'configured' : 'not-configured') +
             ', SMS: ' + sms.getMode() + ')'
           );

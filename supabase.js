@@ -5,18 +5,19 @@
  * -----------
  * Data-access layer for Schoolar Hub UG.
  *
- * Live mode (Supabase configured and reachable): every helper talks to
- * Postgres through the service-role client. If a live query fails, the error
- * is thrown to the caller — there is no silent in-memory fallback while a
- * live database is configured.
+ * Live mode (Neon PostgreSQL configured and reachable): every helper talks to
+ * Postgres through a node-postgres (`pg`) pool using DATABASE_URL. If a live
+ * query fails, the error is thrown to the caller — there is no silent
+ * in-memory fallback while a live database is configured.
  *
  * In-memory mode (blank in-memory store, bootstrapped with only the private
  * super administrator from `.env`) is used when:
- *  - Supabase is not configured (local development), or
+ *  - PostgreSQL is not configured (local development), or
  *  - the server is explicitly running in a test environment (`NODE_ENV=test`
- *    or `SMOKE_TEST=true`) so the smoke suite can run without a database.
+ *    or `SMOKE_TEST=true`) and no live database is reachable, so the smoke
+ *    suite can run without a database.
  * Production never falls back to memory: health reports degraded and data /
- * financial operations are rejected when Supabase is unavailable.
+ * financial operations are rejected when PostgreSQL is unavailable.
  *
  * Security notes:
  *  - Passwords are stored only as salted scrypt hashes (`password_hash`).
@@ -26,8 +27,8 @@
  */
 
 const crypto = require('crypto');
-const { createClient } = require('@supabase/supabase-js');
 const env = require('./config/env');
+const { createPool } = require('./db');
 
 const NODE_ENV_VALUE = String(env.NODE_ENV || '').trim().toLowerCase();
 const IS_PRODUCTION = NODE_ENV_VALUE === 'production';
@@ -35,25 +36,24 @@ const IS_TEST = NODE_ENV_VALUE === 'test' ||
   /^(1|true|yes)$/i.test(String(process.env.SMOKE_TEST || '').trim());
 
 function unavailableError(message) {
-  const err = new Error(message || 'Database unavailable. Financial operations require a live Supabase connection.');
+  const err = new Error(message || 'Database unavailable. Financial operations require a live PostgreSQL connection.');
   err.status = 503;
   err.code = 'DB_UNAVAILABLE';
   return err;
 }
 
-/* In-memory storage is allowed only when Supabase is not configured (local
+/* In-memory storage is allowed only when PostgreSQL is not configured (local
  * development) or when the server is explicitly in test/smoke mode. A
  * configured-but-unreachable database in production or normal development
  * must fail loudly instead of silently keeping money in RAM. */
 function memoryModeAllowed() {
   if (IS_PRODUCTION) return false;
   if (IS_TEST) return true;
-  return !hasRealSupabaseConfig();
+  return !hasRealDbConfig();
 }
 
-let supabaseReachable = false;
-let adminSupabase = null;
-let anonSupabase = null;
+let dbPool = null;
+let dbReachable = false;
 
 const FEE_CONFIG = Object.freeze({
   parentTermFeeUgx: 5000,
@@ -63,7 +63,10 @@ const FEE_CONFIG = Object.freeze({
 const COLLECTIONS = [
   'schools', 'users', 'wallets', 'subjects', 'quizzes', 'questions',
   'quiz_attempts', 'transactions', 'chat_messages', 'withdrawal_requests',
-  'payments', 'subscriptions', 'password_resets', 'phone_verifications'
+  'payments', 'subscriptions', 'password_resets', 'phone_verifications',
+  'action_verifications', 'manual_deposit_grants', 'admin_edit_grants',
+  'manual_deposits', 'wallet_revocations', 'admin_audit_logs',
+  'parent_link_requests'
 ];
 
 const memStore = {};
@@ -116,10 +119,6 @@ function pick(obj, keys) {
     if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined) out[key] = obj[key];
   });
   return out;
-}
-
-function dbError(error) {
-  if (error) throw error;
 }
 
 function nextId(seqKey, collectionName) {
@@ -203,6 +202,7 @@ function publicUser(user) {
     class_name: user.class_name || null,
     parent_id: user.parent_id === undefined || user.parent_id === '' ? null : user.parent_id,
     approved: user.approved !== false,
+    avatar_url: user.avatar_url || null,
     created_at: user.created_at || null
   };
 }
@@ -212,144 +212,191 @@ function normalizeUserRow(row) {
   const copy = Object.assign({}, row);
   copy.email = cleanEmail(copy.email);
   copy.phone_verified = copy.phone_verified === true;
+  copy.avatar_url = copy.avatar_url || null;
   if (copy.parent_id === '') copy.parent_id = null;
   return copy;
 }
 
 /* ------------------------------------------------------------------ */
-/* Supabase connection                                                 */
+/* PostgreSQL (Neon) connection                                        */
 /* ------------------------------------------------------------------ */
 
-function hasRealSupabaseConfig() {
-  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return false;
-  if (!/^https?:\/\//i.test(env.SUPABASE_URL)) return false;
-  const haystack = env.SUPABASE_URL + ' ' + env.SUPABASE_ANON_KEY;
-  if (/your[-_]|placeholder|example\.com|changeme/i.test(haystack)) return false;
+function hasRealDbConfig() {
+  const url = String(env.DATABASE_URL || '').trim();
+  if (!url) return false;
+  if (!/^postgres(ql)?:\/\//i.test(url)) return false;
+  if (/your[-_]|placeholder|example\.com|changeme/i.test(url)) return false;
   return true;
 }
 
-function createSupabaseClients() {
-  const fetchWithTimeout = function (input, init) {
-    const options = Object.assign({}, init || {});
-    if (!options.signal) options.signal = AbortSignal.timeout(6000);
-    return fetch(input, options);
-  };
-  const clientOptions = {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: fetchWithTimeout }
-  };
+/* Backwards-compatible alias used internally in a few places. */
+function hasRealSupabaseConfig() {
+  return hasRealDbConfig();
+}
+
+/* Convert JS values for pg parameters. JSONB columns receive JSON text via
+ * the column cast at query time when needed; arrays/objects are stringified. */
+function pgValue(value) {
+  if (value === undefined) return null;
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    return JSON.stringify(value);
+  }
+  return value;
+}
+
+function insertParts(table, data) {
+  const keys = Object.keys(data).filter(function (k) { return data[k] !== undefined; });
+  const cols = keys.map(function (k) { return '"' + k + '"'; }).join(', ');
+  const params = keys.map(function (k) { return pgValue(data[k]); });
+  const holders = keys.map(function (_, i) { return '$' + (i + 1); }).join(', ');
   return {
-    anon: createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, clientOptions),
-    admin: createClient(
-      env.SUPABASE_URL,
-      env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY,
-      clientOptions
-    )
+    sql: 'insert into public.' + table + ' (' + cols + ') values (' + holders + ') returning *',
+    params: params
   };
 }
 
-function supabaseProbeHeaders() {
-  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY;
+function updateParts(table, patch, whereCol, whereVal) {
+  const keys = Object.keys(patch).filter(function (k) { return patch[k] !== undefined; });
+  if (!keys.length) return null;
+  const params = keys.map(function (k) { return pgValue(patch[k]); });
+  params.push(whereVal);
   return {
-    apikey: serviceKey,
-    Authorization: 'Bearer ' + serviceKey
+    sql: 'update public.' + table + ' set ' +
+      keys.map(function (k, i) { return '"' + k + '" = $' + (i + 1); }).join(', ') +
+      ' where ' + whereCol + ' = $' + keys.length + ' returning *',
+    params: params
   };
+}
+
+function mapDbError(err) {
+  if (!err) return err;
+  if (err.code === '23505') {
+    if (!err.status) err.status = 409;
+    if (/users_email_school_idx|users_phone_school_idx/.test(String(err.constraint || ''))) {
+      err.message = 'An account with those details already exists.';
+    } else if (!err.status || err.status === 500) {
+      err.message = err.message || 'A record with these details already exists.';
+    }
+  } else if (err.code === '23503') {
+    if (!err.status) err.status = 400;
+  } else if (err.code === '23514') {
+    if (!err.status) err.status = 400;
+  } else if (err.code === '22P02') {
+    if (!err.status) err.status = 400;
+  }
+  return err;
+}
+
+async function runInsert(table, data) {
+  const q = insertParts(table, data);
+  const res = await dbPool.query(q.sql, q.params);
+  return res.rows[0] || null;
+}
+
+async function runUpdate(table, patch, whereCol, whereVal) {
+  const q = updateParts(table, patch, whereCol, whereVal);
+  if (!q) return null;
+  const res = await dbPool.query(q.sql, q.params);
+  return res.rows[0] || null;
 }
 
 /**
- * Lightweight connectivity probe. Used at startup and by the production health
- * check so `/api/health` reflects the current database availability instead of
- * a stale startup flag. Dev/test skips the per-request probe.
+ * Lightweight connectivity probe used by health checks.
  */
 async function probeSupabase(timeoutMs) {
-  if (!hasRealSupabaseConfig()) {
-    supabaseReachable = false;
+  /* Test mode never opens a connection to a configured live database. */
+  if (IS_TEST || !hasRealDbConfig()) {
+    dbReachable = false;
     return false;
   }
   try {
-    if (!adminSupabase || !anonSupabase) {
-      const clients = createSupabaseClients();
-      adminSupabase = clients.admin;
-      anonSupabase = clients.anon;
-    }
-    const probe = await fetch(env.SUPABASE_URL + '/rest/v1/platform_settings?select=key&limit=1', {
-      headers: supabaseProbeHeaders(),
-      signal: AbortSignal.timeout(Math.max(500, Number(timeoutMs) || 2500))
+    if (!dbPool) dbPool = createPool(env.DATABASE_URL);
+    const ms = Math.max(500, Number(timeoutMs) || 2500);
+    let timer = null;
+    const timeout = new Promise(function (_, reject) {
+      timer = setTimeout(function () { reject(new Error('probe timeout')); }, ms);
     });
-    if (!probe.ok) {
-      supabaseReachable = false;
-      return false;
+    try {
+      await Promise.race([dbPool.query('select 1'), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    supabaseReachable = true;
+    dbReachable = true;
     return true;
   } catch (err) {
-    supabaseReachable = false;
+    dbReachable = false;
     return false;
   }
 }
 
 async function initSupabase() {
-  supabaseReachable = false;
-  adminSupabase = null;
-  anonSupabase = null;
+  dbReachable = false;
+  if (dbPool) {
+    try { await dbPool.end(); } catch (e) { /* ignore */ }
+    dbPool = null;
+  }
 
-  if (!hasRealSupabaseConfig()) {
-    console.log('Supabase not configured. Using blank in-memory store.');
+  /* Explicit test mode always uses the blank in-memory store so the smoke
+   * suite can never read, modify or pollute a configured live database. */
+  if (IS_TEST) {
+    console.log('Test mode: using blank in-memory store (live PostgreSQL is not touched).');
+    await bootstrapPlatformAdmin();
+    return false;
+  }
+
+  if (!hasRealDbConfig()) {
+    console.log('PostgreSQL (Neon) not configured. Using blank in-memory store.');
     await bootstrapPlatformAdmin();
     return false;
   }
 
   try {
-    const clients = createSupabaseClients();
-    anonSupabase = clients.anon;
-    adminSupabase = clients.admin;
-
-    const probe = await fetch(env.SUPABASE_URL + '/rest/v1/', {
-      headers: supabaseProbeHeaders(),
-      signal: AbortSignal.timeout(1800)
+    dbPool = createPool(env.DATABASE_URL);
+    dbPool.on('error', function (err) {
+      console.error('[db] Idle client error: ' + ((err && err.message) || err));
     });
-    if (probe.status === 401 || probe.status === 403) {
-      throw new Error('Supabase rejected the API key (HTTP ' + probe.status + '). Check the project URL and keys.');
-    }
-    if (!probe.ok) throw new Error('Supabase probe returned HTTP ' + probe.status);
 
-    const schemaProbe = await fetch(env.SUPABASE_URL + '/rest/v1/platform_settings?select=key&limit=1', {
-      headers: supabaseProbeHeaders(),
-      signal: AbortSignal.timeout(1800)
-    });
-    if (!schemaProbe.ok) {
-      throw new Error('Supabase schema not ready (HTTP ' + schemaProbe.status + '). Run supabase-schema.sql in the SQL editor.');
+    await dbPool.query('select 1');
+    const schemaProbe = await dbPool.query(
+      "select key from public.platform_settings where key = 'webapp_lock' limit 1"
+    );
+    if (!schemaProbe.rows.length) {
+      throw new Error('Neon schema not initialised. Run supabase-schema.sql (or node scripts/apply-schema.js).');
     }
 
-    supabaseReachable = true;
-    console.log('Supabase reachable. Live database helpers enabled.');
+    dbReachable = true;
+    console.log('Neon PostgreSQL reachable. Live database helpers enabled.');
     await bootstrapPlatformAdmin();
     return true;
   } catch (err) {
-    const detail = err && err.name === 'TimeoutError' ? 'probe timeout' : ((err && err.message) || 'connection failed');
+    const detail = (err && err.name === 'TimeoutError') ? 'probe timeout' : ((err && err.message) || 'connection failed');
     const consequence = memoryModeAllowed()
       ? 'Using blank in-memory store.'
-      : 'Database operations will be rejected until Supabase is reachable.';
-    console.warn('Supabase unreachable (' + detail + '). ' + consequence);
-    supabaseReachable = false;
-    adminSupabase = null;
-    anonSupabase = null;
+      : 'Database operations will be rejected until Neon PostgreSQL is reachable.';
+    console.warn('Neon PostgreSQL unreachable (' + detail + '). ' + consequence);
+    dbReachable = false;
+    if (dbPool) {
+      try { await dbPool.end(); } catch (e) { /* ignore */ }
+      dbPool = null;
+    }
     await bootstrapPlatformAdmin();
     return false;
   }
 }
 
 function getSupabaseState() {
+  /* In explicit test mode the configured live database is intentionally
+   * ignored, so health honestly reports the blank in-memory store. */
   return {
-    configured: Boolean(hasRealSupabaseConfig()),
-    reachable: supabaseReachable,
-    adminSupabase: adminSupabase,
-    anonSupabase: anonSupabase
+    configured: IS_TEST ? false : Boolean(hasRealDbConfig()),
+    reachable: dbReachable,
+    type: 'PostgreSQL (Neon)',
+    testMode: IS_TEST
   };
 }
 
 /**
- * Run a live query when Supabase is reachable.
+ * Run a live query when PostgreSQL is reachable.
  * - Live database configured and reachable: run the query; any error is thrown
  *   to the caller (no silent memory fallback / split-brain).
  * - In-memory mode allowed (unconfigured dev or explicit test env): use the
@@ -357,16 +404,20 @@ function getSupabaseState() {
  * - Otherwise (production or configured-but-unreachable): reject with 503.
  */
 async function withLive(liveFn, memoryFn) {
-  if (supabaseReachable && adminSupabase) {
-    return liveFn(adminSupabase);
+  if (dbReachable && dbPool) {
+    try {
+      return await liveFn(dbPool);
+    } catch (err) {
+      throw mapDbError(err);
+    }
   }
   if (memoryModeAllowed()) {
     return memoryFn();
   }
   throw unavailableError('Database unavailable: ' + (
-    hasRealSupabaseConfig()
-      ? 'Supabase is not reachable right now.'
-      : 'Supabase is not configured.'
+    hasRealDbConfig()
+      ? 'PostgreSQL is not reachable right now.'
+      : 'PostgreSQL is not configured.'
   ));
 }
 
@@ -423,20 +474,19 @@ async function bootstrapPlatformAdmin() {
 /* ------------------------------------------------------------------ */
 
 async function listSchools() {
-  return withLive(async function (sb) {
-    const result = await sb.from('schools').select('*').order('id', { ascending: true });
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.schools order by id asc');
+    return result.rows;
   }, async function () {
     return clone(memStore.schools);
   });
 }
 
 async function getSchoolById(id) {
-  return withLive(async function (sb) {
-    const result = await sb.from('schools').select('*').eq('id', id).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  if (id === null || id === undefined || id === '') return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.schools where id = $1 limit 1', [id]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.schools.find(function (s) { return sameValue(s.id, id); });
     return row ? clone(row) : null;
@@ -446,10 +496,9 @@ async function getSchoolById(id) {
 async function getSchoolByCode(code) {
   const normalized = String(code || '').trim().toUpperCase();
   if (!normalized) return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('schools').select('*').eq('code', normalized).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.schools where upper(code) = $1 limit 1', [normalized]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.schools.find(function (s) { return String(s.code || '').toUpperCase() === normalized; });
     return row ? clone(row) : null;
@@ -457,13 +506,11 @@ async function getSchoolByCode(code) {
 }
 
 async function createSchool(data) {
-  return withLive(async function (sb) {
+  return withLive(async function (pool) {
     const payload = pick(Object.assign({}, data, { approved: data.approved === true, created_at: data.created_at || nowIso() }),
       ['name', 'code', 'owner_user_id', 'approved', 'created_at']);
     payload.code = String(payload.code || '').toUpperCase();
-    const result = await sb.from('schools').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+    return runInsert('schools', payload);
   }, async function () {
     const row = {
       id: nextId('schools', 'schools'),
@@ -481,12 +528,16 @@ async function createSchool(data) {
 async function updateSchool(schoolCode, patch) {
   const normalized = String(schoolCode || '').trim().toUpperCase();
   const allowed = ['name', 'code', 'owner_user_id', 'approved'];
-  return withLive(async function (sb) {
+  return withLive(async function (pool) {
     const payload = pick(patch, allowed);
     if (payload.code) payload.code = String(payload.code).trim().toUpperCase();
-    const result = await sb.from('schools').update(payload).eq('code', normalized).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+    const q = updateParts('schools', payload, 'upper(code)', normalized);
+    if (!q) {
+      const cur = await pool.query('select * from public.schools where upper(code) = $1 limit 1', [normalized]);
+      return cur.rows[0] || null;
+    }
+    const result = await pool.query(q.sql, q.params);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.schools.find(function (s) { return String(s.code || '').toUpperCase() === normalized; });
     if (!row) return null;
@@ -501,13 +552,20 @@ async function updateSchool(schoolCode, patch) {
 
 async function listUsers(filters) {
   const f = filters || {};
-  return withLive(async function (sb) {
-    let query = sb.from('users').select('*').order('id', { ascending: true });
-    if (f.role) query = query.eq('role', String(f.role).toUpperCase());
-    if (f.schoolCode) query = query.eq('school_code', String(f.schoolCode).toUpperCase());
-    const result = await query;
-    dbError(result.error);
-    return (result.data || []).map(normalizeUserRow);
+  return withLive(async function (pool) {
+    const clauses = [];
+    const params = [];
+    if (f.role) {
+      params.push(String(f.role).toUpperCase());
+      clauses.push('role = $' + params.length);
+    }
+    if (f.schoolCode) {
+      params.push(String(f.schoolCode).toUpperCase());
+      clauses.push('upper(school_code) = $' + params.length);
+    }
+    const where = clauses.length ? (' where ' + clauses.join(' and ')) : '';
+    const result = await pool.query('select * from public.users' + where + ' order by id asc', params);
+    return result.rows.map(normalizeUserRow);
   }, async function () {
     return memStore.users.filter(function (u) {
       if (f.role && !sameValue(String(u.role).toUpperCase(), String(f.role).toUpperCase())) return false;
@@ -521,12 +579,16 @@ async function findUserByEmail(email, schoolCode) {
   const clean = cleanEmail(email);
   if (!clean) return null;
   const normalizedSchool = schoolCode ? String(schoolCode).trim().toUpperCase() : null;
-  return withLive(async function (sb) {
-    let query = sb.from('users').select('*').ilike('email', clean);
-    if (normalizedSchool) query = query.eq('school_code', normalizedSchool);
-    const result = await query.order('id', { ascending: true }).limit(1);
-    dbError(result.error);
-    return normalizeUserRow((result.data && result.data[0]) || null);
+  return withLive(async function (pool) {
+    const params = [clean];
+    let sql = 'select * from public.users where lower(email) = $1';
+    if (normalizedSchool) {
+      params.push(normalizedSchool);
+      sql += ' and upper(school_code) = $2';
+    }
+    sql += ' order by id asc limit 1';
+    const result = await pool.query(sql, params);
+    return normalizeUserRow(result.rows[0] || null);
   }, async function () {
     const row = memStore.users.find(function (u) {
       if (cleanEmail(u.email) !== clean) return false;
@@ -541,12 +603,16 @@ async function findUserByPhone(phone, schoolCode) {
   const clean = String(phone || '').trim();
   if (!clean) return null;
   const normalizedSchool = schoolCode ? String(schoolCode).trim().toUpperCase() : null;
-  return withLive(async function (sb) {
-    let query = sb.from('users').select('*').eq('phone_number', clean);
-    if (normalizedSchool) query = query.eq('school_code', normalizedSchool);
-    const result = await query.order('id', { ascending: true }).limit(1);
-    dbError(result.error);
-    return normalizeUserRow((result.data && result.data[0]) || null);
+  return withLive(async function (pool) {
+    const params = [clean];
+    let sql = 'select * from public.users where phone_number = $1';
+    if (normalizedSchool) {
+      params.push(normalizedSchool);
+      sql += ' and upper(school_code) = $2';
+    }
+    sql += ' order by id asc limit 1';
+    const result = await pool.query(sql, params);
+    return normalizeUserRow(result.rows[0] || null);
   }, async function () {
     const row = memStore.users.find(function (u) {
       if (String(u.phone_number || '') !== clean) return false;
@@ -559,10 +625,9 @@ async function findUserByPhone(phone, schoolCode) {
 
 async function getUserById(id) {
   if (id === null || id === undefined || id === '') return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('users').select('*').eq('id', id).maybeSingle();
-    dbError(result.error);
-    return normalizeUserRow(result.data || null);
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.users where id = $1 limit 1', [id]);
+    return normalizeUserRow(result.rows[0] || null);
   }, async function () {
     const row = memStore.users.find(function (u) { return sameValue(u.id, id); });
     return row ? clone(normalizeUserRow(row)) : null;
@@ -571,10 +636,9 @@ async function getUserById(id) {
 
 async function getUserByAuthId(authId) {
   if (!authId) return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('users').select('*').eq('auth_id', authId).limit(1);
-    dbError(result.error);
-    return normalizeUserRow((result.data && result.data[0]) || null);
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.users where auth_id = $1 limit 1', [String(authId)]);
+    return normalizeUserRow(result.rows[0] || null);
   }, async function () {
     const row = memStore.users.find(function (u) { return sameValue(u.auth_id, authId); });
     return row ? clone(normalizeUserRow(row)) : null;
@@ -589,7 +653,7 @@ async function createUser(data) {
     throw err;
   }
   const passwordHash = hashPassword(plain);
-  return withLive(async function (sb) {
+  return withLive(async function () {
     const payload = pick({
       auth_id: data.auth_id || null,
       username: String(data.username || '').trim(),
@@ -603,12 +667,12 @@ async function createUser(data) {
       class_name: data.class_name || null,
       parent_id: data.parent_id === undefined || data.parent_id === '' ? null : data.parent_id,
       approved: data.approved !== false,
+      avatar_url: data.avatar_url || null,
       created_at: data.created_at || nowIso()
     }, ['auth_id', 'username', 'role', 'email', 'password_hash', 'phone_number', 'phone_verified', 'school_name',
-      'school_code', 'class_name', 'parent_id', 'approved', 'created_at']);
-    const result = await sb.from('users').insert(payload).select().single();
-    dbError(result.error);
-    return normalizeUserRow(result.data);
+      'school_code', 'class_name', 'parent_id', 'approved', 'avatar_url', 'created_at']);
+    const row = await runInsert('users', payload);
+    return normalizeUserRow(row);
   }, async function () {
     const id = nextId('users', 'users');
     const row = {
@@ -625,6 +689,7 @@ async function createUser(data) {
       class_name: data.class_name || null,
       parent_id: data.parent_id === undefined || data.parent_id === '' ? null : data.parent_id,
       approved: data.approved !== false,
+      avatar_url: data.avatar_url || null,
       created_at: data.created_at || nowIso()
     };
     memStore.users.push(row);
@@ -634,7 +699,7 @@ async function createUser(data) {
 
 async function updateUser(id, patch) {
   const cleanPatch = pick(patch || {}, ['username', 'role', 'email', 'phone_number', 'phone_verified', 'school_name', 'school_code',
-    'class_name', 'parent_id', 'approved', 'auth_id', 'password_hash']);
+    'class_name', 'parent_id', 'approved', 'auth_id', 'password_hash', 'avatar_url']);
   if (cleanPatch.email !== undefined) cleanPatch.email = cleanEmail(cleanPatch.email);
   if (cleanPatch.role !== undefined) cleanPatch.role = String(cleanPatch.role).toUpperCase();
   if (cleanPatch.school_code !== undefined && cleanPatch.school_code !== null) {
@@ -642,10 +707,9 @@ async function updateUser(id, patch) {
   }
   if (cleanPatch.parent_id === '') cleanPatch.parent_id = null;
 
-  return withLive(async function (sb) {
-    const result = await sb.from('users').update(cleanPatch).eq('id', id).select().maybeSingle();
-    dbError(result.error);
-    return normalizeUserRow(result.data || null);
+  return withLive(async function () {
+    const row = await runUpdate('users', cleanPatch, 'id', id);
+    return normalizeUserRow(row);
   }, async function () {
     const row = memStore.users.find(function (u) { return sameValue(u.id, id); });
     if (!row) return null;
@@ -659,25 +723,22 @@ async function updateUserPassword(id, newPassword) {
   const target = await getUserById(id);
   if (!target) return false;
   const passwordHash = hashPassword(newPassword);
-
-  if (supabaseReachable && adminSupabase) {
-    try {
-      if (target.auth_id && adminSupabase.auth && adminSupabase.auth.admin) {
-        await adminSupabase.auth.admin.updateUserById(target.auth_id, { password: newPassword });
-      }
-      const result = await adminSupabase.from('users').update({ password_hash: passwordHash }).eq('id', target.id);
-      dbError(result.error);
-    } catch (err) {
-      console.warn('[supabase] password update on live DB failed, updating memory fallback:', (err && err.message) || err);
+  return withLive(async function (pool) {
+    const res = await pool.query('update public.users set password_hash = $1 where id = $2 returning id', [passwordHash, target.id]);
+    if (!res.rows.length) {
+      const err = new Error('User not found.');
+      err.status = 404;
+      throw err;
     }
-  }
-
-  const row = memStore.users.find(function (u) { return sameValue(u.id, target.id); });
-  if (row) {
-    row.password_hash = passwordHash;
-    delete row.password;
-  }
-  return true;
+    return true;
+  }, async function () {
+    const row = memStore.users.find(function (u) { return sameValue(u.id, target.id); });
+    if (row) {
+      row.password_hash = passwordHash;
+      delete row.password;
+    }
+    return true;
+  });
 }
 
 async function linkParentToStudent(studentId, parentId, schoolCode) {
@@ -697,10 +758,9 @@ async function unlinkParentFromStudent(studentId) {
 /* ------------------------------------------------------------------ */
 
 async function getWalletByUserId(userId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('wallets').select('*').eq('user_id', userId).limit(1);
-    dbError(result.error);
-    return (result.data && result.data[0]) || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.wallets where user_id = $1 limit 1', [userId]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.wallets.find(function (w) { return sameValue(w.user_id, userId); });
     return row ? clone(row) : null;
@@ -708,10 +768,9 @@ async function getWalletByUserId(userId) {
 }
 
 async function getWalletById(walletId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('wallets').select('*').eq('id', walletId).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.wallets where id = $1 limit 1', [walletId]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.wallets.find(function (w) { return sameValue(w.id, walletId); });
     return row ? clone(row) : null;
@@ -721,16 +780,18 @@ async function getWalletById(walletId) {
 async function createWallet(userId, playBalance, savingsBalance) {
   const existing = await getWalletByUserId(userId);
   if (existing) return existing;
-  return withLive(async function (sb) {
+  return withLive(async function (pool) {
     const payload = {
       user_id: userId,
       play_balance: round2(playBalance || 0),
       savings_balance: round2(savingsBalance || 0),
       created_at: nowIso()
     };
-    const result = await sb.from('wallets').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+    const ins = insertParts('wallets', payload);
+    const result = await pool.query(ins.sql + ' on conflict (user_id) do nothing', ins.params);
+    if (result.rows[0]) return result.rows[0];
+    const again = await pool.query('select * from public.wallets where user_id = $1 limit 1', [userId]);
+    return again.rows[0] || null;
   }, async function () {
     const row = {
       id: nextId('wallets', 'wallets'),
@@ -754,10 +815,9 @@ async function updateWallet(walletId, patch) {
   const cleanPatch = pick(patch || {}, ['play_balance', 'savings_balance']);
   if (cleanPatch.play_balance !== undefined) cleanPatch.play_balance = round2(cleanPatch.play_balance);
   if (cleanPatch.savings_balance !== undefined) cleanPatch.savings_balance = round2(cleanPatch.savings_balance);
-  return withLive(async function (sb) {
-    const result = await sb.from('wallets').update(cleanPatch).eq('id', walletId).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function () {
+    const row = await runUpdate('wallets', cleanPatch, 'id', walletId);
+    return row || null;
   }, async function () {
     const row = memStore.wallets.find(function (w) { return sameValue(w.id, walletId); });
     if (!row) return null;
@@ -772,12 +832,11 @@ async function updateWallet(walletId, patch) {
 
 async function listSubjects(schoolCode) {
   const code = schoolCode ? String(schoolCode).trim().toUpperCase() : null;
-  return withLive(async function (sb) {
-    let query = sb.from('subjects').select('*').order('id', { ascending: true });
-    if (code) query = query.eq('school_code', code);
-    const result = await query;
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = code
+      ? await pool.query('select * from public.subjects where upper(school_code) = $1 order by id asc', [code])
+      : await pool.query('select * from public.subjects order by id asc');
+    return result.rows;
   }, async function () {
     return clone(memStore.subjects.filter(function (s) {
       return !code || sameValue(s.school_code, code);
@@ -787,10 +846,9 @@ async function listSubjects(schoolCode) {
 
 async function getSubjectById(id) {
   if (id === null || id === undefined || id === '') return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('subjects').select('*').eq('id', id).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.subjects where id = $1 limit 1', [id]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.subjects.find(function (s) { return sameValue(s.id, id); });
     return row ? clone(row) : null;
@@ -805,10 +863,10 @@ async function createSubject(data) {
     time_limit_seconds: data.time_limit_seconds === undefined ? null : data.time_limit_seconds,
     created_at: data.created_at || nowIso()
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('subjects').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('subjects', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('subjects', 'subjects') }, payload);
     memStore.subjects.push(row);
@@ -818,12 +876,11 @@ async function createSubject(data) {
 
 async function listQuizzes(schoolCode) {
   const code = schoolCode ? String(schoolCode).trim().toUpperCase() : null;
-  return withLive(async function (sb) {
-    let query = sb.from('quizzes').select('*').order('id', { ascending: false });
-    if (code) query = query.eq('school_code', code);
-    const result = await query;
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = code
+      ? await pool.query('select * from public.quizzes where upper(school_code) = $1 order by id desc', [code])
+      : await pool.query('select * from public.quizzes order by id desc');
+    return result.rows;
   }, async function () {
     return clone(memStore.quizzes.filter(function (q) {
       return !code || sameValue(q.school_code, code);
@@ -833,10 +890,9 @@ async function listQuizzes(schoolCode) {
 
 async function getQuizById(id) {
   if (id === null || id === undefined || id === '') return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('quizzes').select('*').eq('id', id).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.quizzes where id = $1 limit 1', [id]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.quizzes.find(function (q) { return sameValue(q.id, id); });
     return row ? clone(row) : null;
@@ -868,10 +924,17 @@ async function createQuiz(data) {
     expires_at: data.expires_at || null,
     created_at: data.created_at || nowIso()
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('quizzes').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('quizzes', payload);
+    /* target_classes is jsonb; JSON text is passed, so cast the placeholder. */
+    const idx = Object.keys(payload).indexOf('target_classes');
+    let finalSql = ins.sql;
+    if (idx !== -1) {
+      const holder = '$' + (idx + 1);
+      finalSql = finalSql.replace('values (', 'values (').replace(holder, holder + '::jsonb');
+    }
+    const result = await pool.query(finalSql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('quizzes', 'quizzes') }, payload);
     memStore.quizzes.push(row);
@@ -880,10 +943,11 @@ async function createQuiz(data) {
 }
 
 async function getQuestionsByQuizId(quizId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('questions').select('*').eq('quiz_id', quizId).order('order_index', { ascending: true }).order('id', { ascending: true });
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.questions where quiz_id = $1 order by order_index asc, id asc', [quizId]
+    );
+    return result.rows;
   }, async function () {
     return clone(memStore.questions.filter(function (q) { return sameValue(q.quiz_id, quizId); })
       .sort(function (a, b) {
@@ -913,10 +977,24 @@ async function createQuestions(quizId, questions) {
     };
   });
 
-  return withLive(async function (sb) {
-    const result = await sb.from('questions').insert(rows).select();
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      const saved = [];
+      for (let i = 0; i < rows.length; i += 1) {
+        const ins = insertParts('questions', rows[i]);
+        const res = await client.query(ins.sql, ins.params);
+        if (res.rows[0]) saved.push(res.rows[0]);
+      }
+      await client.query('commit');
+      return saved;
+    } catch (err) {
+      await client.query('rollback').catch(function () { return null; });
+      throw err;
+    } finally {
+      client.release();
+    }
   }, async function () {
     const saved = rows.map(function (row) {
       const full = Object.assign({ id: nextId('questions', 'questions') }, row);
@@ -940,10 +1018,9 @@ function sortNewestFirst(a, b) {
 
 async function getAttemptById(id) {
   if (id === null || id === undefined || id === '') return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('quiz_attempts').select('*').eq('id', id).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.quiz_attempts where id = $1 limit 1', [id]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.quiz_attempts.find(function (a) { return sameValue(a.id, id); });
     return row ? clone(row) : null;
@@ -951,20 +1028,18 @@ async function getAttemptById(id) {
 }
 
 async function listAttemptsByStudent(studentId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('quiz_attempts').select('*').eq('student_id', studentId).order('id', { ascending: false });
-    dbError(result.error);
-    return (result.data || []).slice().sort(sortNewestFirst);
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.quiz_attempts where student_id = $1 order by id desc', [studentId]);
+    return result.rows.slice().sort(sortNewestFirst);
   }, async function () {
     return clone(memStore.quiz_attempts.filter(function (a) { return sameValue(a.student_id, studentId); }).sort(sortNewestFirst));
   });
 }
 
 async function listAllAttempts() {
-  return withLive(async function (sb) {
-    const result = await sb.from('quiz_attempts').select('*').order('id', { ascending: false });
-    dbError(result.error);
-    return (result.data || []).slice().sort(sortNewestFirst);
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.quiz_attempts order by id desc');
+    return result.rows.slice().sort(sortNewestFirst);
   }, async function () {
     return clone(memStore.quiz_attempts.slice().sort(sortNewestFirst));
   });
@@ -990,10 +1065,10 @@ async function createAttempt(data) {
     started_at: data.started_at || data.timestamp || nowIso(),
     class_name: data.class_name || null
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('quiz_attempts').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('quiz_attempts', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('quiz_attempts', 'quiz_attempts') }, payload);
     memStore.quiz_attempts.push(row);
@@ -1005,10 +1080,14 @@ async function updateAttempt(id, patch) {
   const cleanPatch = pick(patch || {}, ['answers', 'question_times', 'correct_answers', 'total_questions',
     'score_percentage', 'status', 'payout', 'dev_fee', 'multiplier', 'savings_redirected',
     'new_play_balance', 'new_savings_balance', 'graded_at', 'started_at']);
-  return withLive(async function (sb) {
-    const result = await sb.from('quiz_attempts').update(cleanPatch).eq('id', id).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const q = updateParts('quiz_attempts', cleanPatch, 'id', id);
+    if (!q) return null;
+    /* answers and question_times are jsonb columns: cast their placeholders. */
+    q.sql = q.sql.replace(/"answers" = \$(\d+)/, function (m, n) { return '"answers" = $' + n + '::jsonb'; });
+    q.sql = q.sql.replace(/"question_times" = \$(\d+)/, function (m, n) { return '"question_times" = $' + n + '::jsonb'; });
+    const result = await pool.query(q.sql, q.params);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.quiz_attempts.find(function (a) { return sameValue(a.id, id); });
     if (!row) return null;
@@ -1018,10 +1097,9 @@ async function updateAttempt(id, patch) {
 }
 
 async function listAttemptsByQuiz(quizId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('quiz_attempts').select('*').eq('quiz_id', quizId).order('id', { ascending: false });
-    dbError(result.error);
-    return clone((result.data || []).slice().sort(sortNewestFirst));
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.quiz_attempts where quiz_id = $1 order by id desc', [quizId]);
+    return result.rows.slice().sort(sortNewestFirst);
   }, async function () {
     return clone(memStore.quiz_attempts.filter(function (a) { return sameValue(a.quiz_id, quizId); }).sort(sortNewestFirst));
   });
@@ -1041,10 +1119,10 @@ async function createTransaction(data) {
     reference_text: data.reference_text || null,
     timestamp: data.timestamp || nowIso()
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('transactions').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('transactions', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('transactions', 'transactions') }, payload);
     memStore.transactions.push(row);
@@ -1053,10 +1131,9 @@ async function createTransaction(data) {
 }
 
 async function listTransactionsByWalletId(walletId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('transactions').select('*').eq('wallet_id', walletId).order('id', { ascending: false });
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.transactions where wallet_id = $1 order by id desc', [walletId]);
+    return result.rows;
   }, async function () {
     return clone(memStore.transactions.filter(function (t) { return sameValue(t.wallet_id, walletId); }).sort(sortNewestFirst));
   });
@@ -1069,10 +1146,9 @@ async function listTransactionsByUserId(userId) {
 }
 
 async function listAllTransactions() {
-  return withLive(async function (sb) {
-    const result = await sb.from('transactions').select('*').order('id', { ascending: false });
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.transactions order by id desc');
+    return result.rows;
   }, async function () {
     return clone(memStore.transactions.slice().sort(sortNewestFirst));
   });
@@ -1089,10 +1165,10 @@ async function createChatMessage(data) {
     message: String(data.message || '').trim(),
     timestamp: data.timestamp || nowIso()
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('chat_messages').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('chat_messages', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('chat_messages', 'chat_messages') }, payload);
     memStore.chat_messages.push(row);
@@ -1101,18 +1177,17 @@ async function createChatMessage(data) {
 }
 
 async function listChatMessages(userA, userB) {
-  const both = function (m) {
-    return (sameValue(m.sender_id, userA) && sameValue(m.receiver_id, userB)) ||
-      (sameValue(m.sender_id, userB) && sameValue(m.receiver_id, userA));
-  };
-  return withLive(async function (sb) {
-    const result = await sb.from('chat_messages').select('*').or(
-      'and(sender_id.eq.' + userA + ',receiver_id.eq.' + userB + '),and(sender_id.eq.' + userB + ',receiver_id.eq.' + userA + ')'
-    ).order('id', { ascending: true });
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.chat_messages where (sender_id = $1 and receiver_id = $2) or (sender_id = $2 and receiver_id = $1) order by id asc',
+      [userA, userB]
+    );
+    return result.rows;
   }, async function () {
-    return clone(memStore.chat_messages.filter(both).sort(function (a, b) {
+    return clone(memStore.chat_messages.filter(function (m) {
+      return (sameValue(m.sender_id, userA) && sameValue(m.receiver_id, userB)) ||
+        (sameValue(m.sender_id, userB) && sameValue(m.receiver_id, userA));
+    }).sort(function (a, b) {
       const ta = new Date(a.timestamp || 0).getTime();
       const tb = new Date(b.timestamp || 0).getTime();
       if (ta !== tb) return ta - tb;
@@ -1123,10 +1198,12 @@ async function listChatMessages(userA, userB) {
 
 async function listChatMessagesBySenderSince(senderId, sinceIso) {
   const since = new Date(sinceIso || 0).getTime();
-  return withLive(async function (sb) {
-    const result = await sb.from('chat_messages').select('*').eq('sender_id', senderId).gte('timestamp', sinceIso);
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.chat_messages where sender_id = $1 and "timestamp" >= $2 order by id asc',
+      [senderId, sinceIso]
+    );
+    return result.rows;
   }, async function () {
     return clone(memStore.chat_messages.filter(function (m) {
       return sameValue(m.sender_id, senderId) && new Date(m.timestamp || 0).getTime() >= since;
@@ -1152,17 +1229,17 @@ async function createWithdrawalRequest(data) {
     school_code: data.school_code || null,
     payout_phone: data.payout_phone || null,
     payout_reference: data.payout_reference || null,
-    payout_mode: data.payout_mode || null,
+    payout_mode: data.payout_mode || 'manual',
     reviewed_at: data.reviewed_at || null,
     reviewer_id: data.reviewer_id === undefined ? null : data.reviewer_id,
     reviewer_note: data.reviewer_note || null,
     paid_at: data.paid_at || null,
     created_at: data.created_at || nowIso()
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('withdrawal_requests').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('withdrawal_requests', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('withdrawal_requests', 'withdrawal_requests') }, payload);
     memStore.withdrawal_requests.push(row);
@@ -1172,14 +1249,29 @@ async function createWithdrawalRequest(data) {
 
 async function getWithdrawalRequests(filters) {
   const f = filters || {};
-  return withLive(async function (sb) {
-    let query = sb.from('withdrawal_requests').select('*').order('id', { ascending: false });
-    if (f.studentId !== undefined) query = query.eq('student_id', f.studentId);
-    if (f.schoolCode) query = query.eq('school_code', String(f.schoolCode).toUpperCase());
-    if (f.status) query = query.eq('status', String(f.status).toUpperCase());
-    const result = await query;
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const clauses = [];
+    const params = [];
+    if (f.studentId !== undefined) {
+      params.push(f.studentId);
+      clauses.push('student_id = $' + params.length);
+    }
+    if (Array.isArray(f.studentIds)) {
+      if (!f.studentIds.length) return [];
+      params.push(f.studentIds);
+      clauses.push('student_id = any($' + params.length + '::bigint[])');
+    }
+    if (f.schoolCode) {
+      params.push(String(f.schoolCode).toUpperCase());
+      clauses.push('upper(school_code) = $' + params.length);
+    }
+    if (f.status) {
+      params.push(String(f.status).toUpperCase());
+      clauses.push('upper(status) = $' + params.length);
+    }
+    const where = clauses.length ? (' where ' + clauses.join(' and ')) : '';
+    const result = await pool.query('select * from public.withdrawal_requests' + where + ' order by id desc', params);
+    return result.rows;
   }, async function () {
     const ids = Array.isArray(f.studentIds) ? f.studentIds.map(String) : null;
     return clone(memStore.withdrawal_requests.filter(function (r) {
@@ -1194,10 +1286,9 @@ async function getWithdrawalRequests(filters) {
 
 async function getWithdrawalRequestById(id) {
   if (id === null || id === undefined || id === '') return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('withdrawal_requests').select('*').eq('id', id).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.withdrawal_requests where id = $1 limit 1', [id]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.withdrawal_requests.find(function (r) { return sameValue(r.id, id); });
     return row ? clone(row) : null;
@@ -1208,10 +1299,9 @@ async function updateWithdrawalRequest(id, patch) {
   const cleanPatch = pick(patch || {}, ['fee', 'net_amount', 'source', 'reason', 'status', 'payout_phone',
     'payout_reference', 'payout_mode', 'reviewed_at', 'reviewer_id', 'reviewer_note', 'paid_at',
     'teacher_phone', 'student_name']);
-  return withLive(async function (sb) {
-    const result = await sb.from('withdrawal_requests').update(cleanPatch).eq('id', id).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function () {
+    const row = await runUpdate('withdrawal_requests', cleanPatch, 'id', id);
+    return row || null;
   }, async function () {
     const row = memStore.withdrawal_requests.find(function (r) { return sameValue(r.id, id); });
     if (!row) return null;
@@ -1244,10 +1334,10 @@ async function createPayment(data) {
     created_at: data.created_at || nowIso(),
     completed_at: data.completed_at || null
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('payments').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('payments', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('payments', 'payments') }, payload);
     memStore.payments.push(row);
@@ -1258,10 +1348,9 @@ async function createPayment(data) {
 async function getPaymentByReference(referenceId) {
   const ref = String(referenceId || '').trim();
   if (!ref) return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('payments').select('*').eq('reference_id', ref).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payments where reference_id = $1 limit 1', [ref]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.payments.find(function (p) { return String(p.reference_id) === ref; });
     return row ? clone(row) : null;
@@ -1272,18 +1361,26 @@ async function updatePaymentByReference(referenceId, patch) {
   const ref = String(referenceId || '').trim();
   const cleanPatch = pick(patch || {}, [
     'status', 'credited', 'completed_at', 'fee', 'net_amount', 'currency',
-    'provider_link_id', 'provider_link_code', 'provider_reference'
+    'provider_link_id', 'provider_link_code', 'provider_reference', 'phone'
   ]);
   if (cleanPatch.status) cleanPatch.status = String(cleanPatch.status).toUpperCase();
-  return withLive(async function (sb) {
-    const result = await sb.from('payments').update(cleanPatch).eq('reference_id', ref).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function () {
+    const row = await runUpdate('payments', cleanPatch, 'reference_id', ref);
+    return row || null;
   }, async function () {
     const row = memStore.payments.find(function (p) { return String(p.reference_id) === ref; });
     if (!row) return null;
     Object.assign(row, cleanPatch);
     return clone(row);
+  });
+}
+
+async function listAllPayments() {
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payments order by id desc');
+    return result.rows;
+  }, async function () {
+    return clone(memStore.payments.slice().sort(function (a, b) { return Number(b.id) - Number(a.id); }));
   });
 }
 
@@ -1306,10 +1403,10 @@ async function createSubscription(data) {
     expires_at: data.expires_at || null,
     created_at: data.created_at || nowIso()
   };
-  return withLive(async function (sb) {
-    const result = await sb.from('subscriptions').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('subscriptions', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('subscriptions', 'subscriptions') }, payload);
     memStore.subscriptions.push(row);
@@ -1320,10 +1417,9 @@ async function createSubscription(data) {
 async function getSubscriptionByReference(referenceId) {
   const ref = String(referenceId || '').trim();
   if (!ref) return null;
-  return withLive(async function (sb) {
-    const result = await sb.from('subscriptions').select('*').eq('reference_id', ref).maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.subscriptions where reference_id = $1 limit 1', [ref]);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.subscriptions.find(function (s) { return String(s.reference_id) === ref; });
     return row ? clone(row) : null;
@@ -1336,10 +1432,9 @@ async function updateSubscriptionByReference(referenceId, patch) {
     'status', 'provider_reference', 'term', 'paid_at', 'expires_at'
   ]);
   if (cleanPatch.status) cleanPatch.status = String(cleanPatch.status).toUpperCase();
-  return withLive(async function (sb) {
-    const result = await sb.from('subscriptions').update(cleanPatch).eq('reference_id', ref).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function () {
+    const row = await runUpdate('subscriptions', cleanPatch, 'reference_id', ref);
+    return row || null;
   }, async function () {
     const row = memStore.subscriptions.find(function (s) { return String(s.reference_id) === ref; });
     if (!row) return null;
@@ -1352,17 +1447,12 @@ async function getActiveSubscriptionForParent(parentUserId, atIso) {
   const parentId = parentUserId;
   if (parentId === null || parentId === undefined || parentId === '') return null;
   const now = atIso || nowIso();
-  return withLive(async function (sb) {
-    const result = await sb.from('subscriptions')
-      .select('*')
-      .eq('parent_user_id', parentId)
-      .eq('status', 'PAID')
-      .gt('expires_at', now)
-      .order('expires_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      "select * from public.subscriptions where parent_user_id = $1 and upper(status) = 'PAID' and expires_at > $2 order by expires_at desc limit 1",
+      [parentId, now]
+    );
+    return result.rows[0] || null;
   }, async function () {
     const rows = memStore.subscriptions.filter(function (s) {
       return sameValue(s.parent_user_id, parentId) &&
@@ -1376,13 +1466,11 @@ async function getActiveSubscriptionForParent(parentUserId, atIso) {
 async function listSubscriptionsByParent(parentUserId) {
   const parentId = parentUserId;
   if (parentId === null || parentId === undefined || parentId === '') return [];
-  return withLive(async function (sb) {
-    const result = await sb.from('subscriptions')
-      .select('*')
-      .eq('parent_user_id', parentId)
-      .order('created_at', { ascending: false });
-    dbError(result.error);
-    return result.data || [];
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.subscriptions where parent_user_id = $1 order by created_at desc', [parentId]
+    );
+    return result.rows;
   }, async function () {
     return clone(memStore.subscriptions.filter(function (s) {
       return sameValue(s.parent_user_id, parentId);
@@ -1408,10 +1496,10 @@ async function savePasswordReset(email, schoolCode, codeHash, expiresAt) {
     created_at: nowIso()
   };
   await deletePasswordReset(email, schoolCode);
-  return withLive(async function (sb) {
-    const result = await sb.from('password_resets').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('password_resets', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('password_resets', 'password_resets'), key: resetKey(email, schoolCode) }, payload);
     memStore.password_resets.push(row);
@@ -1421,13 +1509,18 @@ async function savePasswordReset(email, schoolCode, codeHash, expiresAt) {
 
 async function getPasswordReset(email, schoolCode) {
   const key = resetKey(email, schoolCode);
-  return withLive(async function (sb) {
-    let query = sb.from('password_resets').select('*').ilike('email', cleanEmail(email));
-    if (schoolCode) query = query.eq('school_code', String(schoolCode).trim().toUpperCase());
-    else query = query.is('school_code', null);
-    const result = await query.order('id', { ascending: false }).limit(1);
-    dbError(result.error);
-    return (result.data && result.data[0]) || null;
+  return withLive(async function (pool) {
+    const params = [cleanEmail(email)];
+    let sql = 'select * from public.password_resets where lower(email) = $1';
+    if (schoolCode) {
+      params.push(String(schoolCode).trim().toUpperCase());
+      sql += ' and upper(school_code) = $2';
+    } else {
+      sql += ' and school_code is null';
+    }
+    sql += ' order by id desc limit 1';
+    const result = await pool.query(sql, params);
+    return result.rows[0] || null;
   }, async function () {
     const row = memStore.password_resets.find(function (r) { return r.key === key; });
     return row ? clone(row) : null;
@@ -1436,12 +1529,10 @@ async function getPasswordReset(email, schoolCode) {
 
 async function incrementPasswordResetAttempts(email, schoolCode) {
   const key = resetKey(email, schoolCode);
-  return withLive(async function (sb) {
+  return withLive(async function () {
     const existing = await getPasswordReset(email, schoolCode);
     if (!existing) return null;
-    const result = await sb.from('password_resets').update({ attempts: Number(existing.attempts || 0) + 1 }).eq('id', existing.id).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+    return runUpdate('password_resets', { attempts: Number(existing.attempts || 0) + 1 }, 'id', existing.id);
   }, async function () {
     const row = memStore.password_resets.find(function (r) { return r.key === key; });
     if (!row) return null;
@@ -1452,12 +1543,16 @@ async function incrementPasswordResetAttempts(email, schoolCode) {
 
 async function deletePasswordReset(email, schoolCode) {
   const key = resetKey(email, schoolCode);
-  return withLive(async function (sb) {
-    let query = sb.from('password_resets').delete().ilike('email', cleanEmail(email));
-    if (schoolCode) query = query.eq('school_code', String(schoolCode).trim().toUpperCase());
-    else query = query.is('school_code', null);
-    const result = await query;
-    dbError(result.error);
+  return withLive(async function (pool) {
+    const params = [cleanEmail(email)];
+    let sql = 'delete from public.password_resets where lower(email) = $1';
+    if (schoolCode) {
+      params.push(String(schoolCode).trim().toUpperCase());
+      sql += ' and upper(school_code) = $2';
+    } else {
+      sql += ' and school_code is null';
+    }
+    await pool.query(sql, params);
     return true;
   }, async function () {
     const before = memStore.password_resets.length;
@@ -1470,10 +1565,6 @@ async function deletePasswordReset(email, schoolCode) {
 /* Phone verification codes                                             */
 /* ------------------------------------------------------------------ */
 
-function phoneVerificationKey(userId) {
-  return String(userId);
-}
-
 async function savePhoneVerification(userId, phoneNumber, codeHash, expiresAt) {
   const payload = {
     user_id: userId,
@@ -1484,10 +1575,10 @@ async function savePhoneVerification(userId, phoneNumber, codeHash, expiresAt) {
     created_at: nowIso()
   };
   await deletePhoneVerification(userId);
-  return withLive(async function (sb) {
-    const result = await sb.from('phone_verifications').insert(payload).select().single();
-    dbError(result.error);
-    return result.data;
+  return withLive(async function (pool) {
+    const ins = insertParts('phone_verifications', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
   }, async function () {
     const row = Object.assign({ id: nextId('phone_verifications', 'phone_verifications') }, payload);
     memStore.phone_verifications.push(row);
@@ -1496,34 +1587,29 @@ async function savePhoneVerification(userId, phoneNumber, codeHash, expiresAt) {
 }
 
 async function getPhoneVerification(userId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('phone_verifications').select('*').eq('user_id', userId)
-      .order('id', { ascending: false }).limit(1);
-    dbError(result.error);
-    return (result.data && result.data[0]) || null;
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.phone_verifications where user_id = $1 order by id desc limit 1', [userId]
+    );
+    return result.rows[0] || null;
   }, async function () {
-    const key = phoneVerificationKey(userId);
     let found = null;
     memStore.phone_verifications.forEach(function (r) {
-      if (phoneVerificationKey(r.user_id) === key) found = r;
+      if (sameValue(r.user_id, userId)) found = r;
     });
     return found ? clone(found) : null;
   });
 }
 
 async function incrementPhoneVerificationAttempts(userId) {
-  return withLive(async function (sb) {
+  return withLive(async function () {
     const existing = await getPhoneVerification(userId);
     if (!existing) return null;
-    const result = await sb.from('phone_verifications')
-      .update({ attempts: Number(existing.attempts || 0) + 1 }).eq('id', existing.id).select().maybeSingle();
-    dbError(result.error);
-    return result.data || null;
+    return runUpdate('phone_verifications', { attempts: Number(existing.attempts || 0) + 1 }, 'id', existing.id);
   }, async function () {
-    const key = phoneVerificationKey(userId);
     let row = null;
     memStore.phone_verifications.forEach(function (r) {
-      if (phoneVerificationKey(r.user_id) === key) row = r;
+      if (sameValue(r.user_id, userId)) row = r;
     });
     if (!row) return null;
     row.attempts = Number(row.attempts || 0) + 1;
@@ -1532,15 +1618,13 @@ async function incrementPhoneVerificationAttempts(userId) {
 }
 
 async function deletePhoneVerification(userId) {
-  return withLive(async function (sb) {
-    const result = await sb.from('phone_verifications').delete().eq('user_id', userId);
-    dbError(result.error);
+  return withLive(async function (pool) {
+    await pool.query('delete from public.phone_verifications where user_id = $1', [userId]);
     return true;
   }, async function () {
-    const key = phoneVerificationKey(userId);
     const before = memStore.phone_verifications.length;
     memStore.phone_verifications = memStore.phone_verifications.filter(function (r) {
-      return phoneVerificationKey(r.user_id) !== key;
+      return !sameValue(r.user_id, userId);
     });
     return memStore.phone_verifications.length !== before;
   });
@@ -1551,11 +1635,10 @@ async function deletePhoneVerification(userId) {
 /* ------------------------------------------------------------------ */
 
 async function getLockState() {
-  return withLive(async function (sb) {
-    const result = await sb.from('platform_settings').select('value').eq('key', 'webapp_lock').maybeSingle();
-    dbError(result.error);
-    if (!result.data || !result.data.value) return clone(memLockState);
-    return Object.assign(clone(memLockState), result.data.value);
+  return withLive(async function (pool) {
+    const result = await pool.query("select value from public.platform_settings where key = 'webapp_lock' limit 1");
+    if (!result.rows.length || !result.rows[0].value) return clone(memLockState);
+    return Object.assign(clone(memLockState), result.rows[0].value);
   }, async function () {
     return clone(memLockState);
   });
@@ -1563,207 +1646,87 @@ async function getLockState() {
 
 async function setLockState(patch) {
   const next = Object.assign({}, memLockState, patch || {});
-  if (supabaseReachable && adminSupabase) {
-    const result = await adminSupabase.from('platform_settings').upsert({
-      key: 'webapp_lock', value: next, updated_at: nowIso()
-    });
-    dbError(result.error);
+  return withLive(async function (pool) {
+    await pool.query(
+      "insert into public.platform_settings (key, value, updated_at) values ('webapp_lock', $1::jsonb, now()) " +
+      'on conflict (key) do update set value = excluded.value, updated_at = now()',
+      [JSON.stringify(next)]
+    );
+    memLockState = clone(next);
+    return clone(memLockState);
+  }, async function () {
     memLockState = next;
     return clone(memLockState);
-  }
-  if (!memoryModeAllowed()) {
-    throw unavailableError('Database unavailable: platform lock state requires a live Supabase connection.');
-  }
-  memLockState = next;
-  return clone(memLockState);
+  });
 }
 
 /* ------------------------------------------------------------------ */
 /* Robust payment crediting (live Postgres + non-production memory)     */
 /* ------------------------------------------------------------------ */
 
-/*
- * Live helpers operate on the service-role client directly and let every
- * error reach the caller. Nothing here falls back to memory. Wallet balance
- * changes use optimistic compare-and-swap (read → conditional update) so
- * concurrent credits cannot overwrite each other.
- */
-
-async function fetchPaymentLive(sb, ref) {
-  const { data, error } = await sb.from('payments').select('*').eq('reference_id', ref).limit(1);
-  if (error) throw error;
-  return (data && data[0]) || null;
+function isMissingFunctionError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const message = String(error.message || '');
+  return code === '42883' || /function .* does not exist/i.test(message);
 }
 
-async function fetchWalletByIdLive(sb, walletId) {
-  const { data, error } = await sb.from('wallets').select('*').eq('id', walletId).maybeSingle();
-  if (error) throw error;
-  return data || null;
-}
-
-async function fetchWalletByUserIdLive(sb, userId) {
-  const { data, error } = await sb.from('wallets').select('*').eq('user_id', userId).limit(1);
-  if (error) throw error;
-  return (data && data[0]) || null;
-}
-
-async function ensureWalletLive(sb, userId) {
-  let wallet = await fetchWalletByUserIdLive(sb, userId);
-  if (wallet) return wallet;
-  const ins = await sb.from('wallets')
-    .insert({ user_id: userId, play_balance: 0, savings_balance: 0 })
-    .select();
-  if (ins.error) {
-    if (String(ins.error.code || '') !== '23505') throw ins.error;
-  } else if (ins.data && ins.data[0]) {
-    return ins.data[0];
-  }
-  wallet = await fetchWalletByUserIdLive(sb, userId);
-  if (!wallet) throw new Error('Wallet could not be created for user ' + userId);
-  return wallet;
-}
-
-async function adjustWalletBalanceLive(sb, walletId, field, delta) {
-  const column = field === 'savings_balance' ? 'savings_balance' : 'play_balance';
-  const deltaRounded = round2(delta);
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const { data: wallet, error } = await sb.from('wallets').select('*').eq('id', walletId).maybeSingle();
-    if (error) throw error;
-    if (!wallet) throw new Error('Wallet not found: ' + walletId);
-    const currentRaw = wallet[column];
-    const current = round2(toNumber(currentRaw));
-    const next = round2(current + deltaRounded);
-    const patch = {};
-    patch[column] = next;
-    const upd = await sb.from('wallets')
-      .update(patch)
-      .eq('id', walletId)
-      .eq(column, currentRaw)
-      .select();
-    if (upd.error) throw upd.error;
-    if (upd.data && upd.data[0]) {
-      return { wallet: upd.data[0], previousBalance: current, newBalance: next };
-    }
-  }
-  const err = new Error('Wallet balance changed concurrently; please retry.');
-  err.status = 503;
-  throw err;
-}
-
-async function rollbackWalletBalanceLive(sb, walletId, field, delta) {
+async function creditDeveloperFeeLive(pool, feeAmount, description, reference) {
+  const fee = round2(feeAmount);
+  const ref = String(reference || '');
+  const client = await pool.connect();
   try {
-    await adjustWalletBalanceLive(sb, walletId, field, -delta);
-    return true;
-  } catch (err) {
-    return false;
-  }
-}
-
-async function fetchDepositTransactionsLive(sb, walletId, ref) {
-  const { data, error } = await sb.from('transactions')
-    .select('*')
-    .eq('wallet_id', walletId)
-    .eq('trans_type', 'DEPOSIT')
-    .eq('reference_text', ref)
-    .limit(1);
-  if (error) throw error;
-  return data || [];
-}
-
-async function hasDevFeeLedgerLive(sb, walletId, ref) {
-  const { data, error } = await sb.from('transactions')
-    .select('id')
-    .eq('wallet_id', walletId)
-    .eq('trans_type', 'DEV_FEE')
-    .eq('reference_text', ref)
-    .limit(1);
-  if (error) throw error;
-  return Boolean(data && data.length);
-}
-
-async function getPlatformWalletLive(sb) {
-  const { data, error } = await sb.from('users')
-    .select('id')
-    .eq('role', 'ADMIN')
-    .order('id', { ascending: true })
-    .limit(1);
-  if (error) throw error;
-  if (!data || !data[0]) {
-    const err = new Error('Platform wallet is not configured: no admin user found.');
-    err.status = 500;
-    throw err;
-  }
-  return ensureWalletLive(sb, data[0].id);
-}
-
-async function getPlatformWallet() {
-  if (IS_PRODUCTION && !(supabaseReachable && adminSupabase)) {
-    throw unavailableError('Database unavailable: platform wallet requires a live Supabase connection.');
-  }
-  if (!IS_PRODUCTION && !(supabaseReachable && adminSupabase)) {
-    const admin = memStore.users.find(function (u) {
-      return String(u.role || '').toUpperCase() === 'ADMIN';
-    });
-    if (!admin) {
-      const err = new Error('Platform wallet is not configured.');
+    await client.query('begin');
+    if (ref) await client.query('select pg_advisory_xact_lock(hashtext($1))', ['dev-fee:' + ref]);
+    const admin = await client.query("select id from public.users where upper(role) = 'ADMIN' order by id asc limit 1");
+    if (!admin.rows.length) {
+      const err = new Error('Platform wallet is not configured: no admin user found.');
       err.status = 500;
       throw err;
     }
-    let wallet = memStore.wallets.find(function (w) { return sameValue(w.user_id, admin.id); });
-    if (!wallet) {
-      wallet = {
-        id: nextId('wallets', 'wallets'),
-        user_id: admin.id,
-        play_balance: 0,
-        savings_balance: 0,
-        created_at: nowIso()
-      };
-      memStore.wallets.push(wallet);
+    const adminId = admin.rows[0].id;
+    await client.query(
+      'insert into public.wallets (user_id, play_balance, savings_balance) values ($1, 0, 0) on conflict (user_id) do nothing',
+      [adminId]
+    );
+    let wallet = (await client.query('select * from public.wallets where user_id = $1 for update', [adminId])).rows[0];
+    if (!(fee > 0)) {
+      await client.query('commit');
+      return { wallet: wallet, credited: 0, duplicate: false, newBalance: round2(wallet.play_balance) };
     }
-    return clone(wallet);
-  }
-  return getPlatformWalletLive(adminSupabase);
-}
-
-async function creditDeveloperFeeLive(sb, feeAmount, description, reference) {
-  const fee = round2(feeAmount);
-  const ref = String(reference || '');
-  if (!(fee > 0)) {
-    const wallet = await getPlatformWalletLive(sb);
-    return { wallet: wallet, credited: 0, duplicate: false, newBalance: round2(wallet.play_balance) };
-  }
-  const wallet = await getPlatformWalletLive(sb);
-  if (ref && await hasDevFeeLedgerLive(sb, wallet.id, ref)) {
-    return { wallet: wallet, credited: 0, duplicate: true, newBalance: round2(wallet.play_balance) };
-  }
-  const adjusted = await adjustWalletBalanceLive(sb, wallet.id, 'play_balance', fee);
-  const ins = await sb.from('transactions').insert({
-    wallet_id: wallet.id,
-    trans_type: 'DEV_FEE',
-    amount: fee,
-    balance_after: adjusted.newBalance,
-    description: description || ('Developer fee (' + FEE_CONFIG.developerFeePercent + '%)'),
-    reference_text: ref || null
-  }).select();
-  if (ins.error) {
-    await rollbackWalletBalanceLive(sb, wallet.id, 'play_balance', fee);
-    if (String(ins.error.code || '') === '23505' && ref && await hasDevFeeLedgerLive(sb, wallet.id, ref)) {
-      const currentWallet = await fetchWalletByIdLive(sb, wallet.id);
-      return {
-        wallet: currentWallet || wallet,
-        credited: 0,
-        duplicate: true,
-        newBalance: round2((currentWallet || wallet).play_balance)
-      };
+    if (ref) {
+      const dup = await client.query(
+        "select id from public.transactions where wallet_id = $1 and trans_type = 'DEV_FEE' and reference_text = $2 limit 1",
+        [wallet.id, ref]
+      );
+      if (dup.rows.length) {
+        await client.query('commit');
+        return { wallet: wallet, credited: 0, duplicate: true, newBalance: round2(wallet.play_balance) };
+      }
     }
-    throw ins.error;
+    const next = round2(toNumber(wallet.play_balance) + fee);
+    wallet = (await client.query('update public.wallets set play_balance = $1 where id = $2 returning *', [next, wallet.id])).rows[0];
+    await client.query(
+      "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'DEV_FEE', $2, $3, $4, $5)",
+      [
+        wallet.id, fee, next,
+        description || ('Developer fee (' + FEE_CONFIG.developerFeePercent + '%)'),
+        ref || null
+      ]
+    );
+    await client.query('commit');
+    return {
+      wallet: Object.assign({}, wallet, { play_balance: next }),
+      credited: fee,
+      duplicate: false,
+      newBalance: next
+    };
+  } catch (err) {
+    await client.query('rollback').catch(function () { return null; });
+    throw mapDbError(err);
+  } finally {
+    client.release();
   }
-  return {
-    wallet: Object.assign({}, adjusted.wallet, { play_balance: adjusted.newBalance }),
-    credited: fee,
-    duplicate: false,
-    newBalance: adjusted.newBalance
-  };
 }
 
 function creditDeveloperFeeMemory(fee, description, ref) {
@@ -1815,6 +1778,45 @@ function creditDeveloperFeeMemory(fee, description, ref) {
   });
 }
 
+async function getPlatformWalletLive(pool) {
+  const admin = await pool.query("select id from public.users where upper(role) = 'ADMIN' order by id asc limit 1");
+  if (!admin.rows.length) {
+    const err = new Error('Platform wallet is not configured: no admin user found.');
+    err.status = 500;
+    throw err;
+  }
+  const adminId = admin.rows[0].id;
+  await pool.query(
+    'insert into public.wallets (user_id, play_balance, savings_balance) values ($1, 0, 0) on conflict (user_id) do nothing',
+    [adminId]
+  );
+  const wallet = await pool.query('select * from public.wallets where user_id = $1 limit 1', [adminId]);
+  return wallet.rows[0];
+}
+
+function getPlatformWalletMemory() {
+  const admin = memStore.users.find(function (u) {
+    return String(u.role || '').toUpperCase() === 'ADMIN';
+  });
+  if (!admin) {
+    const err = new Error('Platform wallet is not configured.');
+    err.status = 500;
+    throw err;
+  }
+  let wallet = memStore.wallets.find(function (w) { return sameValue(w.user_id, admin.id); });
+  if (!wallet) {
+    wallet = {
+      id: nextId('wallets', 'wallets'),
+      user_id: admin.id,
+      play_balance: 0,
+      savings_balance: 0,
+      created_at: nowIso()
+    };
+    memStore.wallets.push(wallet);
+  }
+  return clone(wallet);
+}
+
 /** Credit the 8% developer fee into the platform wallet.
  * Idempotent on reference for DEV_FEE ledger entries. In production it
  * requires a live database and never silently credits an in-memory store.
@@ -1822,14 +1824,20 @@ function creditDeveloperFeeMemory(fee, description, ref) {
 async function creditDeveloperFee(feeAmount, description, reference) {
   const fee = round2(feeAmount);
   const ref = String(reference || '');
-  if (IS_PRODUCTION && !(supabaseReachable && adminSupabase)) {
-    throw unavailableError('Database unavailable: developer fee credit requires a live Supabase connection.');
-  }
-  if (!IS_PRODUCTION && !(supabaseReachable && adminSupabase)) {
+  return withLive(async function (pool) {
+    return withLock('platform-fee', function () {
+      return creditDeveloperFeeLive(pool, fee, description, ref);
+    });
+  }, async function () {
     return creditDeveloperFeeMemory(fee, description, ref);
-  }
-  return withLock('platform-fee', function () {
-    return creditDeveloperFeeLive(adminSupabase, fee, description, ref);
+  });
+}
+
+async function getPlatformWallet() {
+  return withLive(async function (pool) {
+    return getPlatformWalletLive(pool);
+  }, async function () {
+    return getPlatformWalletMemory();
   });
 }
 
@@ -1839,32 +1847,112 @@ function withLockDb(name, fn) {
   return Promise.resolve().then(function () { return fn(); });
 }
 
-function isMissingRpcError(error) {
-  if (!error) return false;
-  const code = String(error.code || '');
-  const message = String(error.message || '');
-  return code === 'PGRST202' || code === '404' || code === '42883' ||
-    /could not find the function|function .* does not exist|in the schema cache/i.test(message);
+async function creditDepositFallbackLive(pool, ref) {
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    await client.query('select pg_advisory_xact_lock(hashtext($1))', ['deposit:' + ref]);
+    const pr = await client.query('select * from public.payments where reference_id = $1 for update', [ref]);
+    if (!pr.rows.length) {
+      const err = new Error('Payment record not found.');
+      err.status = 404;
+      throw err;
+    }
+    const payment = pr.rows[0];
+    await client.query(
+      'insert into public.wallets (user_id, play_balance, savings_balance) values ($1, 0, 0) on conflict (user_id) do nothing',
+      [payment.target_user_id]
+    );
+    let wallet = (await client.query('select * from public.wallets where user_id = $1 for update', [payment.target_user_id])).rows[0];
+
+    if (payment.credited === true) {
+      await client.query('commit');
+      return { wallet: wallet, credited: false, duplicate: true, newBalance: round2(wallet.play_balance) };
+    }
+    if (String(payment.status || '').toUpperCase() === 'FAILED') {
+      await client.query('commit');
+      return { wallet: wallet, credited: false, duplicate: false, failed: true, newBalance: round2(wallet.play_balance) };
+    }
+
+    const gross = round2(payment.amount);
+    const fee = round2(payment.fee || 0);
+    const net = round2(payment.net_amount !== undefined && payment.net_amount !== null ? payment.net_amount : gross - fee);
+    if (!(net > 0)) throw new Error('Deposit net amount must be positive.');
+    const currency = String(payment.currency || 'UGX').toUpperCase();
+
+    const existing = await client.query(
+      "select id from public.transactions where wallet_id = $1 and trans_type = 'DEPOSIT' and reference_text = $2 limit 1",
+      [wallet.id, ref]
+    );
+    const already = existing.rows.length > 0;
+    if (!already) {
+      const next = round2(toNumber(wallet.play_balance) + net);
+      wallet = (await client.query('update public.wallets set play_balance = $1 where id = $2 returning *', [next, wallet.id])).rows[0];
+      await client.query(
+        "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'DEPOSIT', $2, $3, $4, $5)",
+        [
+          wallet.id, net, next,
+          'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
+            (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : ''),
+          ref
+        ]
+      );
+    }
+
+    if (fee > 0) {
+      const admin = await client.query("select id from public.users where upper(role) = 'ADMIN' order by id asc limit 1");
+      if (admin.rows.length) {
+        const adminId = admin.rows[0].id;
+        await client.query(
+          'insert into public.wallets (user_id, play_balance, savings_balance) values ($1, 0, 0) on conflict (user_id) do nothing',
+          [adminId]
+        );
+        const pw = (await client.query('select * from public.wallets where user_id = $1 for update', [adminId])).rows[0];
+        const feeRef = 'DEP-FEE-' + ref;
+        const existingFee = await client.query(
+          "select id from public.transactions where wallet_id = $1 and trans_type = 'DEV_FEE' and reference_text = $2 limit 1",
+          [pw.id, feeRef]
+        );
+        if (!existingFee.rows.length) {
+          const pNext = round2(toNumber(pw.play_balance) + fee);
+          await client.query('update public.wallets set play_balance = $1 where id = $2', [pNext, pw.id]);
+          await client.query(
+            "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'DEV_FEE', $2, $3, $4, $5)",
+            [pw.id, fee, pNext, 'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on NardoPay deposit #' + ref, feeRef]
+          );
+        }
+      }
+    }
+
+    await client.query(
+      "update public.payments set status = 'SUCCESSFUL', credited = true, fee = $2, net_amount = $3, completed_at = now() where reference_id = $1",
+      [ref, fee, net]
+    );
+    await client.query('commit');
+    return {
+      wallet: wallet,
+      credited: !already,
+      duplicate: already,
+      newBalance: round2(wallet.play_balance)
+    };
+  } catch (err) {
+    await client.query('rollback').catch(function () { return null; });
+    throw mapDbError(err);
+  } finally {
+    client.release();
+  }
 }
 
-async function liveCreditDepositOnce(ref) {
-  const sb = adminSupabase;
-  if (!sb) throw unavailableError('Database unavailable: cannot credit deposit.');
-
-  /* Preferred path: one atomic PostgreSQL transaction that locks the payment
-   * row, credits the wallet, writes the ledger entries and marks the payment
-   * credited. Returns an error only when the function is absent so existing
-   * databases that have not yet run the SQL migration still work. */
+async function liveCreditDepositOnce(pool, ref) {
   let rpcData = null;
   let rpcError = null;
   try {
-    const res = await sb.rpc('credit_nardopay_deposit', { p_reference: ref });
-    rpcData = res && res.data;
-    rpcError = res && res.error;
-  } catch (rpcCallErr) {
-    rpcError = rpcCallErr;
+    const res = await pool.query('select public.credit_nardopay_deposit($1) as result', [ref]);
+    rpcData = res.rows[0] && res.rows[0].result;
+  } catch (err) {
+    rpcError = err;
   }
-  if (rpcError && !isMissingRpcError(rpcError)) throw rpcError;
+  if (rpcError && !isMissingFunctionError(rpcError)) throw rpcError;
   if (!rpcError) {
     if (!rpcData || typeof rpcData !== 'object') {
       throw new Error('Unexpected response from credit_nardopay_deposit.');
@@ -1895,163 +1983,7 @@ async function liveCreditDepositOnce(ref) {
       newBalance: newBalance
     };
   }
-
-  /* Fallback for databases without the SQL function: claim the payment row
-   * with a conditional update (only one worker can win), then credit the
-   * wallet with CAS updates and idempotent ledger checks. Any failure reverts
-   * the claim so the webhook can be retried safely. */
-  const leaseMs = 120000;
-  const claimStamp = new Date().toISOString();
-  const leaseIso = new Date(Date.now() - leaseMs).toISOString();
-
-  const initial = await fetchPaymentLive(sb, ref);
-  if (!initial) {
-    const err = new Error('Payment record not found.');
-    err.status = 404;
-    throw err;
-  }
-  if (initial.credited === true) {
-    const existingWallet = await fetchWalletByUserIdLive(sb, initial.target_user_id);
-    return {
-      wallet: existingWallet || {},
-      credited: false,
-      duplicate: true,
-      newBalance: round2(existingWallet && existingWallet.play_balance)
-    };
-  }
-  if (String(initial.status || '').toUpperCase() === 'FAILED') {
-    const existingWallet = await fetchWalletByUserIdLive(sb, initial.target_user_id);
-    return {
-      wallet: existingWallet || {},
-      credited: false,
-      duplicate: false,
-      failed: true,
-      newBalance: round2(existingWallet && existingWallet.play_balance)
-    };
-  }
-
-  const claim = await sb.from('payments')
-    .update({ status: 'SUCCESSFUL', completed_at: claimStamp })
-    .eq('reference_id', ref)
-    .eq('credited', false)
-    .or('status.eq.PENDING,and(status.eq.SUCCESSFUL,completed_at.is.null),and(status.eq.SUCCESSFUL,completed_at.lt.' + leaseIso + ')')
-    .select();
-  if (claim.error) throw claim.error;
-  const claimedPayment = claim.data && claim.data[0];
-  if (!claimedPayment) {
-    const current = await fetchPaymentLive(sb, ref);
-    if (current && current.credited === true) {
-      const existingWallet = await fetchWalletByUserIdLive(sb, current.target_user_id);
-      return {
-        wallet: existingWallet || {},
-        credited: false,
-        duplicate: true,
-        newBalance: round2(existingWallet && existingWallet.play_balance)
-      };
-    }
-    if (current && String(current.status || '').toUpperCase() === 'FAILED') {
-      const existingWallet = await fetchWalletByUserIdLive(sb, current.target_user_id);
-      return {
-        wallet: existingWallet || {},
-        credited: false,
-        duplicate: false,
-        failed: true,
-        newBalance: round2(existingWallet && existingWallet.play_balance)
-      };
-    }
-    const busy = new Error('Deposit credit is already in progress. Retry shortly.');
-    busy.status = 503;
-    busy.code = 'CREDIT_IN_PROGRESS';
-    throw busy;
-  }
-
-  try {
-    const payment = claimedPayment;
-    let wallet = await ensureWalletLive(sb, payment.target_user_id);
-    const existingDepositTxs = await fetchDepositTransactionsLive(sb, wallet.id, ref);
-    let alreadyCredited = Boolean(existingDepositTxs && existingDepositTxs.length);
-    let newBalance;
-
-    const gross = round2(payment.amount);
-    const fee = round2(payment.fee || 0);
-    const currency = String(payment.currency || 'UGX').toUpperCase();
-
-    if (alreadyCredited) {
-      wallet = (await fetchWalletByIdLive(sb, wallet.id)) || wallet;
-      newBalance = round2(wallet.play_balance);
-    } else {
-      const net = round2(payment.net_amount !== undefined && payment.net_amount !== null
-        ? payment.net_amount
-        : gross - fee);
-      if (!(net > 0)) throw new Error('Deposit net amount must be positive.');
-      const adjusted = await adjustWalletBalanceLive(sb, wallet.id, 'play_balance', net);
-      newBalance = adjusted.newBalance;
-      const txInsert = await sb.from('transactions').insert({
-        wallet_id: wallet.id,
-        trans_type: 'DEPOSIT',
-        amount: net,
-        balance_after: newBalance,
-        description: 'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
-          (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : ''),
-        reference_text: ref
-      }).select();
-      if (txInsert.error) {
-        await rollbackWalletBalanceLive(sb, wallet.id, 'play_balance', net);
-        if (String(txInsert.error.code || '') === '23505') {
-          const retryTxs = await fetchDepositTransactionsLive(sb, wallet.id, ref);
-          if (retryTxs && retryTxs.length) {
-            alreadyCredited = true;
-            wallet = (await fetchWalletByIdLive(sb, wallet.id)) || wallet;
-            newBalance = round2(wallet.play_balance);
-          } else {
-            throw txInsert.error;
-          }
-        } else {
-          throw txInsert.error;
-        }
-      }
-    }
-
-    if (fee > 0) {
-      await creditDeveloperFeeLive(
-        sb,
-        fee,
-        'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on NardoPay deposit #' + ref,
-        'DEP-FEE-' + ref
-      );
-    }
-
-    const finalize = await sb.from('payments')
-      .update({ status: 'SUCCESSFUL', credited: true, completed_at: new Date().toISOString() })
-      .eq('reference_id', ref)
-      .eq('credited', false)
-      .select();
-    if (finalize.error) throw finalize.error;
-    if (!(finalize.data && finalize.data.length)) {
-      const after = await fetchPaymentLive(sb, ref);
-      if (!after || after.credited !== true) {
-        throw new Error('Failed to mark payment ' + ref + ' as credited.');
-      }
-    }
-
-    const finalWallet = (await fetchWalletByIdLive(sb, wallet.id)) || wallet;
-    return {
-      wallet: finalWallet,
-      credited: !alreadyCredited,
-      duplicate: alreadyCredited,
-      newBalance: round2(finalWallet.play_balance)
-    };
-  } catch (err) {
-    try {
-      await sb.from('payments')
-        .update({ status: 'PENDING', completed_at: null })
-        .eq('reference_id', ref)
-        .eq('credited', false)
-        .eq('completed_at', claimStamp);
-    } catch (revertErr) { /* best effort; webhook will retry */ }
-    if (!err.status) err.status = 503;
-    throw err;
-  }
+  return creditDepositFallbackLive(pool, ref);
 }
 
 function memoryCreditDepositOnce(ref) {
@@ -2148,8 +2080,8 @@ function memoryCreditDepositOnce(ref) {
 /** Idempotent, atomic NardoPay deposit credit.
  *
  * Production: requires a live Postgres connection and runs through the
- * `credit_nardopay_deposit` RPC when installed (single transaction with an
- * advisory lock), or a payment-row claim + CAS fallback on older schemas.
+ * `credit_nardopay_deposit` function when installed (single transaction with
+ * advisory locks), or a transaction fallback on older schemas.
  * Non-production without a live database: uses the in-memory store so the
  * smoke suite can exercise the full flow.
  */
@@ -2162,13 +2094,621 @@ async function creditDepositOnce(paymentRecord) {
     err.status = 400;
     throw err;
   }
-  if (IS_PRODUCTION && !(supabaseReachable && adminSupabase)) {
-    throw unavailableError('Database unavailable: deposit crediting requires a live Supabase connection.');
-  }
-  if (!IS_PRODUCTION && !(supabaseReachable && adminSupabase)) {
+  return withLive(async function (pool) {
+    return liveCreditDepositOnce(pool, ref);
+  }, async function () {
     return memoryCreditDepositOnce(ref);
-  }
-  return liveCreditDepositOnce(ref);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* SMS-verified admin actions (manual deposits, admin profile edits)   */
+/* ------------------------------------------------------------------ */
+
+async function createActionVerification(data) {
+  const payload = {
+    admin_id: data.adminId,
+    purpose: String(data.purpose || '').toUpperCase(),
+    target_user_id: data.targetUserId === undefined ? null : data.targetUserId,
+    phone_number: String(data.phoneNumber || ''),
+    code_hash: String(data.codeHash || ''),
+    payload: data.payload || {},
+    expires_at: data.expiresAt,
+    attempts: 0,
+    verified_at: null,
+    created_at: nowIso()
+  };
+  return withLive(async function (pool) {
+    const ins = insertParts('action_verifications', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
+  }, async function () {
+    const row = Object.assign({ id: nextId('action_verifications', 'action_verifications') }, payload);
+    memStore.action_verifications.push(row);
+    return clone(row);
+  });
+}
+
+async function getLatestActionVerification(adminId, purpose, targetUserId) {
+  const p = String(purpose || '').toUpperCase();
+  return withLive(async function (pool) {
+    const params = [adminId, p];
+    let sql = 'select * from public.action_verifications where admin_id = $1 and purpose = $2 and verified_at is null';
+    if (targetUserId !== undefined && targetUserId !== null && targetUserId !== '') {
+      params.push(targetUserId);
+      sql += ' and target_user_id = $' + params.length;
+    }
+    sql += ' order by id desc limit 1';
+    const result = await pool.query(sql, params);
+    return result.rows[0] || null;
+  }, async function () {
+    let found = null;
+    memStore.action_verifications.forEach(function (r) {
+      if (!sameValue(r.admin_id, adminId)) return;
+      if (String(r.purpose || '').toUpperCase() !== p) return;
+      if (r.verified_at) return;
+      if (targetUserId !== undefined && targetUserId !== null && targetUserId !== '' &&
+          !sameValue(r.target_user_id, targetUserId)) return;
+      if (!found || Number(r.id) > Number(found.id)) found = r;
+    });
+    return found ? clone(found) : null;
+  });
+}
+
+async function incrementActionVerificationAttempts(id) {
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'update public.action_verifications set attempts = attempts + 1 where id = $1 returning *', [id]
+    );
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.action_verifications.find(function (r) { return sameValue(r.id, id); });
+    if (!row) return null;
+    row.attempts = Number(row.attempts || 0) + 1;
+    return clone(row);
+  });
+}
+
+async function markActionVerificationVerified(id) {
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'update public.action_verifications set verified_at = now() where id = $1 returning *', [id]
+    );
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.action_verifications.find(function (r) { return sameValue(r.id, id); });
+    if (!row) return null;
+    row.verified_at = nowIso();
+    return clone(row);
+  });
+}
+
+async function deleteActionVerification(id) {
+  return withLive(async function (pool) {
+    await pool.query('delete from public.action_verifications where id = $1', [id]);
+    return true;
+  }, async function () {
+    memStore.action_verifications = memStore.action_verifications.filter(function (r) {
+      return !sameValue(r.id, id);
+    });
+    return true;
+  });
+}
+
+async function createManualDepositGrant(data) {
+  const payload = {
+    admin_id: data.adminId,
+    student_id: data.studentId === undefined ? null : data.studentId,
+    phone_number: String(data.phoneNumber || ''),
+    granted_at: nowIso(),
+    expires_at: data.expiresAt,
+    created_at: nowIso()
+  };
+  return withLive(async function (pool) {
+    const ins = insertParts('manual_deposit_grants', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
+  }, async function () {
+    const row = Object.assign({ id: nextId('manual_deposit_grants', 'manual_deposit_grants') }, payload);
+    memStore.manual_deposit_grants.push(row);
+    return clone(row);
+  });
+}
+
+async function getActiveManualDepositGrant(adminId, studentId, atIso) {
+  if (!adminId || !studentId) return null;
+  const now = atIso || nowIso();
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.manual_deposit_grants where admin_id = $1 and student_id = $2 and expires_at > $3 order by id desc limit 1',
+      [adminId, studentId, now]
+    );
+    return result.rows[0] || null;
+  }, async function () {
+    const rows = memStore.manual_deposit_grants.filter(function (g) {
+      return sameValue(g.admin_id, adminId) && sameValue(g.student_id, studentId) &&
+        g.expires_at && new Date(g.expires_at).getTime() > new Date(now).getTime();
+    }).sort(function (a, b) { return Number(b.id) - Number(a.id); });
+    return rows.length ? clone(rows[0]) : null;
+  });
+}
+
+async function createAdminEditGrant(data) {
+  const payload = {
+    admin_id: data.adminId,
+    token_hash: String(data.tokenHash || ''),
+    phone_number: String(data.phoneNumber || ''),
+    expires_at: data.expiresAt,
+    created_at: nowIso()
+  };
+  return withLive(async function (pool) {
+    const ins = insertParts('admin_edit_grants', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
+  }, async function () {
+    const row = Object.assign({ id: nextId('admin_edit_grants', 'admin_edit_grants') }, payload);
+    memStore.admin_edit_grants.push(row);
+    return clone(row);
+  });
+}
+
+async function getAdminEditGrantByToken(tokenHash, atIso) {
+  if (!tokenHash) return null;
+  const now = atIso || nowIso();
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.admin_edit_grants where token_hash = $1 and expires_at > $2 order by id desc limit 1',
+      [String(tokenHash), now]
+    );
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.admin_edit_grants.find(function (g) {
+      return String(g.token_hash) === String(tokenHash) &&
+        g.expires_at && new Date(g.expires_at).getTime() > new Date(now).getTime();
+    });
+    return row ? clone(row) : null;
+  });
+}
+
+/* Atomic manual deposit: credits net, writes DEPOSIT ledger, credits the 8%
+ * developer fee to the platform wallet, records the manual deposit forever and
+ * appends an audit log row. */
+async function applyManualDeposit(input) {
+  const amount = round2(input.amount);
+  const fee = round2(input.fee);
+  const netAmount = round2(input.netAmount);
+  const referenceId = String(input.referenceId || '');
+  const note = input.note ? String(input.note).slice(0, 300) : null;
+
+  return withLive(async function (pool) {
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('select pg_advisory_xact_lock(hashtext($1))', ['manual-deposit:' + referenceId]);
+      await client.query(
+        'insert into public.wallets (user_id, play_balance, savings_balance) values ($1, 0, 0) on conflict (user_id) do nothing',
+        [input.targetUserId]
+      );
+      let wallet = (await client.query('select * from public.wallets where user_id = $1 for update', [input.targetUserId])).rows[0];
+      const next = round2(toNumber(wallet.play_balance) + netAmount);
+      wallet = (await client.query('update public.wallets set play_balance = $1 where id = $2 returning *', [next, wallet.id])).rows[0];
+
+      const tx = (await client.query(
+        "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'DEPOSIT', $2, $3, $4, $5) returning *",
+        [wallet.id, netAmount, next, String(input.description || 'Manual deposit'), referenceId]
+      )).rows[0];
+
+      let feeResult = { credited: 0, duplicate: false, newBalance: null };
+      if (fee > 0) {
+        const admin = await client.query("select id from public.users where upper(role) = 'ADMIN' order by id asc limit 1");
+        if (admin.rows.length) {
+          const adminId = admin.rows[0].id;
+          await client.query(
+            'insert into public.wallets (user_id, play_balance, savings_balance) values ($1, 0, 0) on conflict (user_id) do nothing',
+            [adminId]
+          );
+          let pw = (await client.query('select * from public.wallets where user_id = $1 for update', [adminId])).rows[0];
+          const feeRef = String(input.feeReference || ('MD-FEE-' + referenceId));
+          const existsFee = await client.query(
+            "select id from public.transactions where wallet_id = $1 and trans_type = 'DEV_FEE' and reference_text = $2 limit 1",
+            [pw.id, feeRef]
+          );
+          if (!existsFee.rows.length) {
+            const pNext = round2(toNumber(pw.play_balance) + fee);
+            pw = (await client.query('update public.wallets set play_balance = $1 where id = $2 returning *', [pNext, pw.id])).rows[0];
+            await client.query(
+              "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'DEV_FEE', $2, $3, $4, $5)",
+              [pw.id, fee, pNext, String(input.feeDescription || ('Developer fee (' + FEE_CONFIG.developerFeePercent + '%)')), feeRef]
+            );
+            feeResult = { credited: fee, duplicate: false, newBalance: pNext };
+          } else {
+            feeResult = { credited: 0, duplicate: true, newBalance: round2(pw.play_balance) };
+          }
+        }
+      }
+
+      const manualDeposit = (await client.query(
+        'insert into public.manual_deposits (reference_id, target_user_id, added_by, amount, fee, net_amount, phone_number, note, verification_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *',
+        [referenceId, input.targetUserId, input.addedBy, amount, fee, netAmount, input.phoneNumber || null, note,
+          input.verificationId === undefined ? null : input.verificationId]
+      )).rows[0];
+
+      await client.query(
+        'insert into public.admin_audit_logs (actor_id, action, target_user_id, details) values ($1, $2, $3, $4::jsonb)',
+        [input.addedBy, 'MANUAL_DEPOSIT', input.targetUserId,
+          JSON.stringify({ referenceId: referenceId, amount: amount, fee: fee, netAmount: netAmount, note: note })]
+      );
+
+      await client.query('commit');
+      return { wallet: wallet, transaction: tx, manualDeposit: manualDeposit, fee: feeResult, newBalance: next };
+    } catch (err) {
+      await client.query('rollback').catch(function () { return null; });
+      throw mapDbError(err);
+    } finally {
+      client.release();
+    }
+  }, async function () {
+    return withLock('manual-deposit:' + input.targetUserId, async function () {
+      let wallet = memStore.wallets.find(function (w) { return sameValue(w.user_id, input.targetUserId); });
+      if (!wallet) {
+        wallet = {
+          id: nextId('wallets', 'wallets'),
+          user_id: input.targetUserId,
+          play_balance: 0,
+          savings_balance: 0,
+          created_at: nowIso()
+        };
+        memStore.wallets.push(wallet);
+      }
+      const next = round2(toNumber(wallet.play_balance) + netAmount);
+      wallet.play_balance = next;
+      const tx = {
+        id: nextId('transactions', 'transactions'),
+        wallet_id: wallet.id,
+        trans_type: 'DEPOSIT',
+        amount: netAmount,
+        balance_after: next,
+        description: String(input.description || 'Manual deposit'),
+        reference_text: referenceId,
+        timestamp: nowIso()
+      };
+      memStore.transactions.push(tx);
+
+      let feeResult = { credited: 0, duplicate: false, newBalance: null };
+      if (fee > 0) {
+        feeResult = await creditDeveloperFeeMemory(fee, input.feeDescription, input.feeReference || ('MD-FEE-' + referenceId));
+      }
+
+      const manualDeposit = {
+        id: nextId('manual_deposits', 'manual_deposits'),
+        reference_id: referenceId,
+        target_user_id: input.targetUserId,
+        added_by: input.addedBy,
+        amount: amount,
+        fee: fee,
+        net_amount: netAmount,
+        phone_number: input.phoneNumber || null,
+        note: note,
+        verification_id: input.verificationId === undefined ? null : input.verificationId,
+        created_at: nowIso()
+      };
+      memStore.manual_deposits.push(manualDeposit);
+      createAdminAuditLogMemory({
+        actorId: input.addedBy,
+        action: 'MANUAL_DEPOSIT',
+        targetUserId: input.targetUserId,
+        details: { referenceId: referenceId, amount: amount, fee: fee, netAmount: netAmount, note: note }
+      });
+      return {
+        wallet: clone(wallet),
+        transaction: clone(tx),
+        manualDeposit: clone(manualDeposit),
+        fee: feeResult,
+        newBalance: next
+      };
+    });
+  });
+}
+
+async function listManualDeposits(filters) {
+  const f = filters || {};
+  return withLive(async function (pool) {
+    const clauses = [];
+    const params = [];
+    if (f.targetUserId !== undefined) {
+      params.push(f.targetUserId);
+      clauses.push('target_user_id = $' + params.length);
+    }
+    if (f.addedBy !== undefined) {
+      params.push(f.addedBy);
+      clauses.push('added_by = $' + params.length);
+    }
+    if (f.referenceId) {
+      params.push(String(f.referenceId));
+      clauses.push('reference_id = $' + params.length);
+    }
+    const where = clauses.length ? (' where ' + clauses.join(' and ')) : '';
+    const result = await pool.query('select * from public.manual_deposits' + where + ' order by id desc', params);
+    return result.rows;
+  }, async function () {
+    return clone(memStore.manual_deposits.filter(function (m) {
+      if (f.targetUserId !== undefined && !sameValue(m.target_user_id, f.targetUserId)) return false;
+      if (f.addedBy !== undefined && !sameValue(m.added_by, f.addedBy)) return false;
+      if (f.referenceId && String(m.reference_id) !== String(f.referenceId)) return false;
+      return true;
+    }).sort(function (a, b) { return Number(b.id) - Number(a.id); }));
+  });
+}
+
+/* Super-admin fund revocation. Amount is deducted atomically, a REVOCATION
+ * transaction and a wallet_revocations row (with the mandatory reason) are
+ * stored, and an audit log row is appended. */
+async function revokeWalletFunds(input) {
+  const amount = round2(input.amount);
+  const source = String(input.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'SAVINGS' : 'PLAY';
+  const reason = String(input.reason || '').trim().slice(0, 500);
+
+  return withLive(async function (pool) {
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('insert into public.wallets (user_id, play_balance, savings_balance) values ($1, 0, 0) on conflict (user_id) do nothing', [input.targetUserId]);
+      const wallet = (await client.query('select * from public.wallets where user_id = $1 for update', [input.targetUserId])).rows[0];
+      const col = source === 'SAVINGS' ? 'savings_balance' : 'play_balance';
+      const before = round2(toNumber(wallet[col]));
+      if (before < amount) {
+        const err = new Error('The student does not have enough ' + (source === 'SAVINGS' ? 'savings' : 'play') + ' balance to revoke that amount.');
+        err.status = 400;
+        throw err;
+      }
+      const after = round2(before - amount);
+      const updated = (await client.query('update public.wallets set ' + col + ' = $1 where id = $2 returning *', [after, wallet.id])).rows[0];
+      const revocation = (await client.query(
+        'insert into public.wallet_revocations (wallet_id, student_id, amount, source, reason, balance_before, balance_after, revoked_by) values ($1, $2, $3, $4, $5, $6, $7, $8) returning *',
+        [wallet.id, input.targetUserId, amount, source, reason, before, after, input.revokedBy]
+      )).rows[0];
+      const tx = (await client.query(
+        "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'REVOCATION', $2, $3, $4, $5) returning *",
+        [wallet.id, amount, after, 'Funds revoked by super admin (' + source.toLowerCase() + '): ' + reason, 'REV-' + revocation.id]
+      )).rows[0];
+      await client.query(
+        'insert into public.admin_audit_logs (actor_id, action, target_user_id, details) values ($1, $2, $3, $4::jsonb)',
+        [input.revokedBy, 'WALLET_REVOCATION', input.targetUserId,
+          JSON.stringify({ amount: amount, source: source, reason: reason, balanceBefore: before, balanceAfter: after })]
+      );
+      await client.query('commit');
+      return { wallet: updated, revocation: revocation, transaction: tx, newBalance: after };
+    } catch (err) {
+      await client.query('rollback').catch(function () { return null; });
+      throw mapDbError(err);
+    } finally {
+      client.release();
+    }
+  }, async function () {
+    return withLock('wallet-revoke', async function () {
+      let wallet = memStore.wallets.find(function (w) { return sameValue(w.user_id, input.targetUserId); });
+      if (!wallet) {
+        wallet = {
+          id: nextId('wallets', 'wallets'),
+          user_id: input.targetUserId,
+          play_balance: 0,
+          savings_balance: 0,
+          created_at: nowIso()
+        };
+        memStore.wallets.push(wallet);
+      }
+      const field = source === 'SAVINGS' ? 'savings_balance' : 'play_balance';
+      const before = round2(toNumber(wallet[field]));
+      if (before < amount) {
+        const err = new Error('The student does not have enough ' + (source === 'SAVINGS' ? 'savings' : 'play') + ' balance to revoke that amount.');
+        err.status = 400;
+        throw err;
+      }
+      const after = round2(before - amount);
+      wallet[field] = after;
+      const revocation = {
+        id: nextId('wallet_revocations', 'wallet_revocations'),
+        wallet_id: wallet.id,
+        student_id: input.targetUserId,
+        amount: amount,
+        source: source,
+        reason: reason,
+        balance_before: before,
+        balance_after: after,
+        revoked_by: input.revokedBy,
+        created_at: nowIso()
+      };
+      memStore.wallet_revocations.push(revocation);
+      const tx = {
+        id: nextId('transactions', 'transactions'),
+        wallet_id: wallet.id,
+        trans_type: 'REVOCATION',
+        amount: amount,
+        balance_after: after,
+        description: 'Funds revoked by super admin (' + source.toLowerCase() + '): ' + reason,
+        reference_text: 'REV-' + revocation.id,
+        timestamp: nowIso()
+      };
+      memStore.transactions.push(tx);
+      createAdminAuditLogMemory({
+        actorId: input.revokedBy,
+        action: 'WALLET_REVOCATION',
+        targetUserId: input.targetUserId,
+        details: { amount: amount, source: source, reason: reason, balanceBefore: before, balanceAfter: after }
+      });
+      return {
+        wallet: clone(wallet),
+        revocation: clone(revocation),
+        transaction: clone(tx),
+        newBalance: after
+      };
+    });
+  });
+}
+
+async function listWalletRevocations(filters) {
+  const f = filters || {};
+  return withLive(async function (pool) {
+    const clauses = [];
+    const params = [];
+    if (f.studentId !== undefined) {
+      params.push(f.studentId);
+      clauses.push('student_id = $' + params.length);
+    }
+    const where = clauses.length ? (' where ' + clauses.join(' and ')) : '';
+    const result = await pool.query('select * from public.wallet_revocations' + where + ' order by id desc', params);
+    return result.rows;
+  }, async function () {
+    return clone(memStore.wallet_revocations.filter(function (r) {
+      if (f.studentId !== undefined && !sameValue(r.student_id, f.studentId)) return false;
+      return true;
+    }).sort(function (a, b) { return Number(b.id) - Number(a.id); }));
+  });
+}
+
+function createAdminAuditLogMemory(data) {
+  const row = {
+    id: nextId('admin_audit_logs', 'admin_audit_logs'),
+    actor_id: data.actorId === undefined ? null : data.actorId,
+    action: String(data.action || ''),
+    target_user_id: data.targetUserId === undefined ? null : data.targetUserId,
+    details: data.details || {},
+    created_at: nowIso()
+  };
+  memStore.admin_audit_logs.push(row);
+  return clone(row);
+}
+
+async function createAdminAuditLog(data) {
+  const payload = {
+    actor_id: data.actorId === undefined ? null : data.actorId,
+    action: String(data.action || ''),
+    target_user_id: data.targetUserId === undefined ? null : data.targetUserId,
+    details: data.details || {},
+    created_at: nowIso()
+  };
+  return withLive(async function (pool) {
+    const ins = insertParts('admin_audit_logs', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
+  }, async function () {
+    return createAdminAuditLogMemory(data);
+  });
+}
+
+async function listAdminAuditLogs(limit) {
+  const lim = Math.max(1, Math.min(500, Number(limit) || 100));
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.admin_audit_logs order by id desc limit $1', [lim]);
+    return result.rows;
+  }, async function () {
+    return clone(memStore.admin_audit_logs.slice().sort(function (a, b) { return Number(b.id) - Number(a.id); }).slice(0, lim));
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Parent registration link requests                                   */
+/* ------------------------------------------------------------------ */
+
+async function createParentLinkRequest(data) {
+  const payload = {
+    parent_id: data.parentId,
+    student_id: data.studentId,
+    school_code: data.schoolCode || null,
+    status: 'PENDING',
+    created_at: nowIso(),
+    reviewed_by: null,
+    reviewed_at: null
+  };
+  return withLive(async function (pool) {
+    const existing = await pool.query(
+      "select * from public.parent_link_requests where parent_id = $1 and student_id = $2 and status = 'PENDING' limit 1",
+      [data.parentId, data.studentId]
+    );
+    if (existing.rows.length) return existing.rows[0];
+    const ins = insertParts('parent_link_requests', payload);
+    try {
+      const result = await pool.query(ins.sql, ins.params);
+      return result.rows[0];
+    } catch (err) {
+      if (err && err.code === '23505') {
+        const again = await pool.query(
+          "select * from public.parent_link_requests where parent_id = $1 and student_id = $2 and status = 'PENDING' limit 1",
+          [data.parentId, data.studentId]
+        );
+        if (again.rows.length) return again.rows[0];
+      }
+      throw err;
+    }
+  }, async function () {
+    const existing = memStore.parent_link_requests.find(function (r) {
+      return sameValue(r.parent_id, data.parentId) && sameValue(r.student_id, data.studentId) && r.status === 'PENDING';
+    });
+    if (existing) return clone(existing);
+    const row = Object.assign({ id: nextId('parent_link_requests', 'parent_link_requests') }, payload);
+    memStore.parent_link_requests.push(row);
+    return clone(row);
+  });
+}
+
+async function listParentLinkRequests(filters) {
+  const f = filters || {};
+  return withLive(async function (pool) {
+    const clauses = [];
+    const params = [];
+    if (f.schoolCode) {
+      params.push(String(f.schoolCode).toUpperCase());
+      clauses.push('upper(school_code) = $' + params.length);
+    }
+    if (f.status) {
+      params.push(String(f.status).toUpperCase());
+      clauses.push('upper(status) = $' + params.length);
+    }
+    if (f.parentId !== undefined) {
+      params.push(f.parentId);
+      clauses.push('parent_id = $' + params.length);
+    }
+    if (f.studentId !== undefined) {
+      params.push(f.studentId);
+      clauses.push('student_id = $' + params.length);
+    }
+    const where = clauses.length ? (' where ' + clauses.join(' and ')) : '';
+    const result = await pool.query('select * from public.parent_link_requests' + where + ' order by id desc', params);
+    return result.rows;
+  }, async function () {
+    return clone(memStore.parent_link_requests.filter(function (r) {
+      if (f.schoolCode && String(r.school_code || '').toUpperCase() !== String(f.schoolCode).toUpperCase()) return false;
+      if (f.status && String(r.status || '').toUpperCase() !== String(f.status).toUpperCase()) return false;
+      if (f.parentId !== undefined && !sameValue(r.parent_id, f.parentId)) return false;
+      if (f.studentId !== undefined && !sameValue(r.student_id, f.studentId)) return false;
+      return true;
+    }).sort(function (a, b) { return Number(b.id) - Number(a.id); }));
+  });
+}
+
+async function getParentLinkRequestById(id) {
+  if (id === null || id === undefined || id === '') return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.parent_link_requests where id = $1 limit 1', [id]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.parent_link_requests.find(function (r) { return sameValue(r.id, id); });
+    return row ? clone(row) : null;
+  });
+}
+
+async function updateParentLinkRequest(id, patch) {
+  const cleanPatch = pick(patch || {}, ['status', 'reviewed_by', 'reviewed_at']);
+  if (cleanPatch.status) cleanPatch.status = String(cleanPatch.status).toUpperCase();
+  return withLive(async function () {
+    const row = await runUpdate('parent_link_requests', cleanPatch, 'id', id);
+    return row || null;
+  }, async function () {
+    const row = memStore.parent_link_requests.find(function (r) { return sameValue(r.id, id); });
+    if (!row) return null;
+    Object.assign(row, cleanPatch);
+    return clone(row);
+  });
 }
 
 module.exports = {
@@ -2188,6 +2728,7 @@ module.exports = {
 
   initSupabase,
   getSupabaseState,
+  probeSupabase,
   bootstrapPlatformAdmin,
 
   /* schools */
@@ -2258,6 +2799,7 @@ module.exports = {
   createPayment,
   getPaymentByReference,
   updatePaymentByReference,
+  listAllPayments,
   withLockDb,
   creditDepositOnce,
 
@@ -2282,5 +2824,30 @@ module.exports = {
 
   /* platform lock */
   getLockState,
-  setLockState
+  setLockState,
+
+  /* SMS-verified admin actions */
+  createActionVerification,
+  getLatestActionVerification,
+  incrementActionVerificationAttempts,
+  markActionVerificationVerified,
+  deleteActionVerification,
+  createManualDepositGrant,
+  getActiveManualDepositGrant,
+  createAdminEditGrant,
+  getAdminEditGrantByToken,
+
+  /* manual deposits, revocations, audit */
+  applyManualDeposit,
+  listManualDeposits,
+  revokeWalletFunds,
+  listWalletRevocations,
+  createAdminAuditLog,
+  listAdminAuditLogs,
+
+  /* parent registration link requests */
+  createParentLinkRequest,
+  listParentLinkRequests,
+  getParentLinkRequestById,
+  updateParentLinkRequest
 };

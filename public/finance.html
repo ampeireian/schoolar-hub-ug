@@ -39,7 +39,9 @@
         <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">&#9670;</span>Overview</a>
         <a class="side-link" href="#school-wallets"><span class="side-ico" aria-hidden="true">&#128101;</span>Students &amp; wallets</a>
         <a class="side-link" href="#deposit"><span class="side-ico" aria-hidden="true">&#43;</span>Top up wallet</a>
+        <a class="side-link" href="#search"><span class="side-ico" aria-hidden="true">&#128269;</span>Search transactions</a>
         <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">&#128179;</span>Withdrawals</a>
+        <a class="side-link" href="#parents-chat"><span class="side-ico" aria-hidden="true">&#9993;</span>Parent messages</a>
       </nav>
 
       <div class="side-foot">
@@ -112,7 +114,11 @@
                   <h2 id="financeStudentsTitle">Students &amp; wallets</h2>
                   <p id="financeStudentsCount">Loading students for your school...</p>
                 </div>
-                <button type="button" class="btn outline sm" id="financeStudentsRefreshBtn">Refresh</button>
+                <div class="btn-row">
+                  <button type="button" class="btn outline sm" id="financeDownloadQuizCsvBtn">School quiz report CSV</button>
+                  <button type="button" class="btn outline sm" id="financeDownloadStatementCsvBtn">School financial statement CSV</button>
+                  <button type="button" class="btn outline sm" id="financeStudentsRefreshBtn">Refresh</button>
+                </div>
               </div>
               <div class="toolbar">
                 <label class="sr-only" for="financeStudentSearch">Search students</label>
@@ -163,6 +169,46 @@
               </div>
               <button type="submit" class="btn forest block" id="financeDepositBtn">Create NardoPay checkout</button>
             </form>
+
+            <hr class="divider">
+            <div id="manualDepositBox" class="stack-sm mt-3">
+              <h3>Add funds manually (SMS verified)</h3>
+              <p class="small muted">Add funds without NardoPay checkout. A 6-digit code is sent by SMS to the student's registered phone. After verification you can add funds to that student's wallet for 24 hours. The 8% developer fee applies and every manual deposit is kept permanently.</p>
+              <div id="manualAlert" class="alert" role="alert" hidden></div>
+              <div class="field">
+                <label for="manualStudent">Student</label>
+                <select id="manualStudent" class="select">
+                  <option value="">Choose a student...</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="manualAmount">Amount (UGX)</label>
+                <div class="input-prefix-wrap">
+                  <span class="input-prefix">UGX</span>
+                  <input id="manualAmount" class="input" type="number" inputmode="numeric" min="1" step="50" max="10000000" placeholder="e.g. 5000">
+                </div>
+                <span class="help">Net credited after the 8% developer fee, e.g. UGX 1,000 → UGX 80 fee → UGX 920 net.</span>
+              </div>
+              <div class="field">
+                <label for="manualNote">Note <span class="optional">(optional)</span></label>
+                <input id="manualNote" class="input" type="text" maxlength="300" placeholder="Reason for the manual deposit">
+              </div>
+              <div class="manual-deposit-steps">
+                <button type="button" class="btn" id="manualSendCodeBtn">Send SMS code to student</button>
+                <div id="manualStep2" class="stack-sm" hidden>
+                  <div class="field">
+                    <label for="manualCode">6-digit code from the student's phone</label>
+                    <input id="manualCode" class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter the code">
+                  </div>
+                  <div class="row">
+                    <button type="button" class="btn forest" id="manualVerifyBtn">Verify code (24h access)</button>
+                    <button type="button" class="btn ghost" id="manualResendBtn">Resend code</button>
+                  </div>
+                </div>
+                <div id="manualGrantStatus" class="alert info" role="status" hidden></div>
+                <button type="button" class="btn forest" id="manualAddFundsBtn" disabled>Add funds to wallet</button>
+              </div>
+            </div>
           </section>
         </div>
 
@@ -221,6 +267,68 @@
                 <tr><td colspan="7"><div class="empty">Loading withdrawal requests...</div></td></tr>
               </tbody>
             </table>
+          </div>
+        </section>
+
+        <section class="card flush mt-5" id="search" aria-labelledby="financeSearchTitle">
+          <div class="card-body-pad" style="padding-bottom: 0;">
+            <div class="card-head" style="margin-bottom: 16px;">
+              <div>
+                <h2 id="financeSearchTitle">Search transactions</h2>
+                <p>Find any NardoPay payment, manual deposit, wallet ledger entry or revocation by transaction ID, reference or the phone number used to pay.</p>
+              </div>
+            </div>
+            <form id="financeSearchForm" class="toolbar" novalidate>
+              <label class="sr-only" for="financeTxSearch">Transaction ID, reference or phone number</label>
+              <input id="financeTxSearch" class="input" type="search" placeholder="e.g. NP-... or 0700123456" autocomplete="off">
+              <button type="submit" class="btn" id="financeTxSearchBtn">Search</button>
+            </form>
+            <div id="financeSearchAlert" class="alert" role="alert" hidden></div>
+          </div>
+          <div class="table-wrap">
+            <table class="table" style="min-width: 820px;">
+              <caption class="sr-only">Transaction search results for your school</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Reference / ID</th>
+                  <th scope="col">Student / payer</th>
+                  <th scope="col">Phone</th>
+                  <th scope="col" class="num">Amount</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody id="financeSearchBody">
+                <tr><td colspan="7"><div class="empty">Enter a transaction ID or phone number to search.</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card mt-5" id="parents-chat" aria-labelledby="financeChatTitle">
+          <div class="card-head">
+            <div>
+              <h2 id="financeChatTitle">Parent messages</h2>
+              <p>Answer payment and wallet questions from parents at your school.</p>
+            </div>
+            <button type="button" class="btn ghost sm" id="financeChatRefreshBtn">Refresh chat</button>
+          </div>
+          <div class="field">
+            <label for="financeChatTarget">Parent</label>
+            <select id="financeChatTarget" class="select">
+              <option value="">Choose a parent...</option>
+            </select>
+          </div>
+          <div class="chat">
+            <div class="chat-thread" id="financeChatThread" aria-live="polite" aria-label="Chat messages">
+              <div class="chat-empty">Select a parent to see messages.</div>
+            </div>
+            <form class="chat-form" id="financeChatForm" novalidate>
+              <label class="sr-only" for="financeChatInput">Message</label>
+              <input id="financeChatInput" class="input" type="text" maxlength="1000" autocomplete="off" placeholder="Write a message to the parent..." disabled>
+              <button type="submit" class="btn" id="financeChatSendBtn" disabled>Send</button>
+            </form>
           </div>
         </section>
 

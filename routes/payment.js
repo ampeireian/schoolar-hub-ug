@@ -26,23 +26,43 @@ const {
   FEE_CONFIG,
   sameValue,
   round2,
+  publicUser,
   getUserById,
+  findUserByPhone,
+  listUsers,
   getWalletByUserId,
   ensureWalletForUser,
   updateWallet,
   createTransaction,
   listTransactionsByWalletId,
+  listAllTransactions,
   createPayment,
   getPaymentByReference,
   updatePaymentByReference,
+  listAllPayments,
   createSubscription,
   getSubscriptionByReference,
   updateSubscriptionByReference,
   withLockDb,
-  creditDepositOnce
+  creditDepositOnce,
+  hashResetCode,
+  safeEqualHex,
+  createActionVerification,
+  getLatestActionVerification,
+  incrementActionVerificationAttempts,
+  markActionVerificationVerified,
+  deleteActionVerification,
+  createManualDepositGrant,
+  getActiveManualDepositGrant,
+  applyManualDeposit,
+  listManualDeposits,
+  revokeWalletFunds,
+  listWalletRevocations,
+  createAdminAuditLog
 } = require('../supabase');
 const { computeDeveloperFee, sourceField, sourceLabel } = require('../walletService');
-const { requireAuth, optionalAuth } = require('../middleware/auth');
+const sms = require('../smsService');
+const { requireAuth, requireRole, optionalAuth } = require('../middleware/auth');
 const { normalizeUgandaPhone, validateWithdrawal } = require('../middleware/validation');
 const {
   subscriptionAmount,
@@ -918,6 +938,567 @@ router.post('/withdraw-requests/:id/payout', requireAuth, async function (req, r
     const body = req.body || {};
     const result = await usersRouter.payoutWithdrawalRequest(req, req.params.id, body);
     return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ================================================================== */
+/* Finance admin manual wallet deposits (SMS verified, 24h window)    */
+/* ================================================================== */
+
+const MANUAL_DEPOSIT_WINDOW_HOURS = 24;
+const MANUAL_DEPOSIT_MAX_ATTEMPTS = 5;
+
+function generateOtp() {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+}
+
+function otpExpiryIso() {
+  return new Date(Date.now() + env.OTP_TTL_MINUTES * 60 * 1000).toISOString();
+}
+
+function manualDepositReference() {
+  return 'MAN-' + Date.now().toString(36).toUpperCase() + '-' +
+    crypto.randomBytes(3).toString('hex').toUpperCase();
+}
+
+function isFinanceOrAdmin(role) {
+  const r = String(role || '').toUpperCase();
+  return r === 'FINANCE_ADMIN' || r === 'ADMIN';
+}
+
+/* Resolve the student target by ID or registered phone, scoped to the
+ * finance admin's school (super admins can manage any school). */
+async function resolveStudentForFinance(req, body) {
+  const callerRole = String(req.user.role || '').toUpperCase();
+  const rawId = body.studentId !== undefined ? body.studentId : body.userId;
+  const rawPhone = body.studentPhone !== undefined ? body.studentPhone : body.studentPhoneNumber;
+  let student = null;
+
+  if (rawId !== undefined && rawId !== null && String(rawId).trim() !== '') {
+    student = await getUserById(String(rawId).trim());
+    if (!student) throw httpError('Student not found.', 404);
+  } else if (rawPhone !== undefined && rawPhone !== null && String(rawPhone).trim() !== '') {
+    const phone = normalizeUgandaPhone(rawPhone);
+    if (!phone) throw httpError('Enter a valid Ugandan phone number for the student.', 400);
+    if (callerRole === 'FINANCE_ADMIN') {
+      student = await findUserByPhone(phone, String(req.user.school_code || '').toUpperCase());
+    } else {
+      const matches = (await listUsers({ role: 'STUDENT' })).filter(function (u) {
+        return String(u.phone_number || '') === phone;
+      });
+      if (matches.length > 1) throw httpError('More than one student uses that phone number. Search by student ID instead.', 400);
+      student = matches[0] || null;
+    }
+    if (!student) throw httpError('No student with that registered phone number was found.', 404);
+  } else {
+    throw httpError('Enter the student ID or the student\'s registered phone number.', 400);
+  }
+
+  if (String(student.role || '').toUpperCase() !== 'STUDENT') {
+    throw httpError('Only student wallets can be managed with manual deposits.', 400);
+  }
+  if (callerRole === 'FINANCE_ADMIN') {
+    if (!req.user.school_code || !sameValue(student.school_code, req.user.school_code)) {
+      throw httpError('You can only manage students in your own school.', 403);
+    }
+  }
+  return student;
+}
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/manual-deposit/send-code                         */
+/* Sends a 6-digit code to the STUDENT'S registered phone.            */
+/* ------------------------------------------------------------------ */
+router.post('/manual-deposit/send-code', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const student = await resolveStudentForFinance(req, body);
+    const studentPhone = normalizeUgandaPhone(student.phone_number);
+    if (!studentPhone) {
+      return res.status(400).json({
+        code: 'STUDENT_PHONE_REQUIRED',
+        message: 'This student has no registered phone number. Ask the school administrator to add and verify the student\'s phone number before adding funds manually.'
+      });
+    }
+    const configured = sms.isSmsConfigured();
+    if (!configured && !env.EXPOSE_RESET_CODE) {
+      return res.status(503).json({ message: 'SMS verification is not configured on this platform yet.' });
+    }
+
+    const existing = await getLatestActionVerification(req.user.id, 'MANUAL_DEPOSIT', student.id);
+    if (existing && !env.EXPOSE_RESET_CODE && existing.created_at) {
+      const elapsed = Date.now() - new Date(existing.created_at).getTime();
+      const cooldownMs = Number(env.OTP_RESEND_COOLDOWN_SECONDS || 0) * 1000;
+      if (cooldownMs > 0 && elapsed < cooldownMs) {
+        return res.json({
+          message: 'A verification code was sent to the student recently. Please wait a moment before requesting another.',
+          phone: sms.maskPhone(studentPhone),
+          delivery: configured ? 'sms' : 'dev',
+          retryAfterSeconds: Math.ceil((cooldownMs - elapsed) / 1000),
+          expiresAt: existing.expires_at,
+          student: publicUser(student)
+        });
+      }
+    }
+
+    const code = generateOtp();
+    const expiresAt = otpExpiryIso();
+    const verification = await createActionVerification({
+      adminId: req.user.id,
+      purpose: 'MANUAL_DEPOSIT',
+      targetUserId: student.id,
+      phoneNumber: studentPhone,
+      codeHash: hashResetCode(code),
+      payload: { studentId: student.id },
+      expiresAt: expiresAt
+    });
+
+    const payload = {
+      message: 'Verification code sent by SMS to the student\'s registered phone ' + sms.maskPhone(studentPhone) + '. ' +
+        'After verification you can add funds to this student\'s wallet for 24 hours.',
+      phone: sms.maskPhone(studentPhone),
+      delivery: configured ? 'sms' : 'dev',
+      expiresAt: expiresAt,
+      student: publicUser(student)
+    };
+    if (configured) {
+      const sent = await sms.sendOtp(studentPhone, 'manual_deposit', code);
+      if (!sent.ok) {
+        await deleteActionVerification(verification.id);
+        return res.status(502).json({ message: sent.error || 'Could not send the SMS right now. Please try again shortly.' });
+      }
+      if (sent.status === 'sandbox') payload.delivery = 'sandbox';
+    }
+    if (env.EXPOSE_RESET_CODE) payload.code = code;
+    return res.json(payload);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/manual-deposit/verify                            */
+/* Verifies the student's SMS code and opens a 24-hour grant for the   */
+/* finance admin (or super admin) to add funds to that student.        */
+/* ------------------------------------------------------------------ */
+router.post('/manual-deposit/verify', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const student = await resolveStudentForFinance(req, body);
+    const code = String(body.code || '').trim();
+    if (!/^\d{6}$/.test(code)) return res.status(400).json({ message: 'Enter the 6-digit verification code.' });
+
+    const entry = await getLatestActionVerification(req.user.id, 'MANUAL_DEPOSIT', student.id);
+    if (!entry || new Date(entry.expires_at).getTime() <= Date.now()) {
+      if (entry) await deleteActionVerification(entry.id);
+      return res.status(400).json({ message: 'Invalid or expired verification code. Request a new code and try again.' });
+    }
+    const matches = safeEqualHex(hashResetCode(code), entry.code_hash);
+    if (!matches) {
+      const updated = await incrementActionVerificationAttempts(entry.id);
+      if (updated && Number(updated.attempts || 0) >= MANUAL_DEPOSIT_MAX_ATTEMPTS) {
+        await deleteActionVerification(entry.id);
+      }
+      return res.status(400).json({ message: 'Invalid or expired verification code. Request a new code and try again.' });
+    }
+
+    await markActionVerificationVerified(entry.id);
+    const expiresAt = new Date(Date.now() + MANUAL_DEPOSIT_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+    const grant = await createManualDepositGrant({
+      adminId: req.user.id,
+      studentId: student.id,
+      phoneNumber: entry.phone_number,
+      expiresAt: expiresAt
+    });
+    try {
+      await createAdminAuditLog({
+        actorId: req.user.id,
+        action: 'MANUAL_DEPOSIT_VERIFIED',
+        targetUserId: student.id,
+        details: { grantId: grant.id, expiresAt: expiresAt, phone: sms.maskPhone(entry.phone_number) }
+      });
+    } catch (auditErr) { /* best-effort audit */ }
+
+    return res.json({
+      message: 'SMS verified. You can add funds to ' + student.username + '\'s wallet for the next 24 hours.',
+      grant: {
+        id: grant.id,
+        studentId: student.id,
+        grantedAt: grant.granted_at || new Date().toISOString(),
+        expiresAt: expiresAt
+      },
+      expiresAt: expiresAt,
+      student: publicUser(student)
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /api/payments/manual-deposit/status?studentId=...               */
+/* ------------------------------------------------------------------ */
+router.get('/manual-deposit/status', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
+  try {
+    const body = {
+      studentId: req.query.studentId !== undefined ? req.query.studentId : req.query.userId,
+      studentPhone: req.query.studentPhone
+    };
+    const student = await resolveStudentForFinance(req, body);
+    const grant = await getActiveManualDepositGrant(req.user.id, student.id);
+    return res.json({
+      student: publicUser(student),
+      active: Boolean(grant),
+      expiresAt: grant ? grant.expires_at : null,
+      grant: grant || null
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/manual-deposit                                   */
+/* Adds funds manually (bypassing NardoPay) after SMS verification.    */
+/* Keeps every manual deposit record + the 8% developer fee ledger.    */
+/* ------------------------------------------------------------------ */
+router.post('/manual-deposit', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const student = await resolveStudentForFinance(req, body);
+    const amount = round2(Number(body.amount));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+      return res.status(400).json({ message: 'Deposit amount must be greater than 0 and not more than UGX 10,000,000.' });
+    }
+    const note = body.note === undefined || body.note === null ? null : String(body.note).trim().slice(0, 300);
+
+    const grant = await getActiveManualDepositGrant(req.user.id, student.id);
+    if (!grant) {
+      return res.status(403).json({
+        code: 'SMS_GRANT_REQUIRED',
+        message: 'SMS verification is required before adding funds. Send and verify the code sent to the student\'s registered phone. A verification is valid for 24 hours.'
+      });
+    }
+
+    const fee = computeDeveloperFee(amount);
+    const netAmount = round2(amount - fee);
+    if (!(netAmount > 0)) {
+      return res.status(400).json({ message: 'Deposit amount is too small after the ' + FEE_CONFIG.developerFeePercent + '% developer fee.' });
+    }
+    const referenceId = manualDepositReference();
+    const addedByRole = String(req.user.role || '').toUpperCase() === 'ADMIN' ? 'super admin' : 'finance admin';
+
+    const result = await applyManualDeposit({
+      targetUserId: student.id,
+      addedBy: req.user.id,
+      amount: amount,
+      fee: fee,
+      netAmount: netAmount,
+      description: 'Manual deposit of ' + amount.toLocaleString('en-US') + ' UGX by ' + addedByRole +
+        ' (' + req.user.username + ') after SMS verification' +
+        (fee > 0 ? ' - net ' + netAmount.toLocaleString('en-US') + ' UGX after ' +
+          fee.toLocaleString('en-US') + ' UGX developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : '') +
+        (note ? '. Note: ' + note : ''),
+      referenceId: referenceId,
+      feeReference: 'MD-FEE-' + referenceId,
+      feeDescription: 'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on manual deposit #' + referenceId,
+      phoneNumber: student.phone_number || null,
+      note: note,
+      verificationId: null
+    });
+
+    return res.status(201).json({
+      message: 'Manual deposit of ' + amount.toLocaleString('en-US') + ' UGX added to ' + student.username +
+        '\'s wallet. Net credited: ' + netAmount.toLocaleString('en-US') + ' UGX.',
+      referenceId: referenceId,
+      amount: amount,
+      fee: fee,
+      netAmount: netAmount,
+      newBalance: round2(result.newBalance),
+      wallet: result.wallet,
+      transaction: result.transaction,
+      manualDeposit: result.manualDeposit,
+      student: publicUser(student),
+      grantExpiresAt: grant.expires_at
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /api/payments/manual-deposits (ADMIN / FINANCE_ADMIN, scoped)   */
+/* ------------------------------------------------------------------ */
+router.get('/manual-deposits', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
+  try {
+    const callerRole = String(req.user.role || '').toUpperCase();
+    const filters = {};
+    if (req.query.studentId) filters.targetUserId = req.query.studentId;
+    const records = await listManualDeposits(filters);
+    const out = [];
+    for (let i = 0; i < records.length; i += 1) {
+      const r = records[i];
+      const student = await getUserById(r.target_user_id);
+      if (callerRole === 'FINANCE_ADMIN' &&
+          (!req.user.school_code || !student || !sameValue(student.school_code, req.user.school_code))) continue;
+      const addedBy = r.added_by ? await getUserById(r.added_by) : null;
+      out.push(Object.assign({}, r, {
+        student_name: student ? student.username : null,
+        student_phone: student ? student.phone_number : null,
+        added_by_name: addedBy ? addedBy.username : null
+      }));
+    }
+    return res.json(out);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ================================================================== */
+/* Super admin wallet fund revocation (reason required)                */
+/* ================================================================== */
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/revoke (ADMIN only)                              */
+/* ------------------------------------------------------------------ */
+router.post('/revoke', requireAuth, requireRole('ADMIN'), async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const rawId = body.studentId !== undefined ? body.studentId : body.userId;
+    if (rawId === undefined || rawId === null || String(rawId).trim() === '') {
+      return res.status(400).json({ message: 'Choose the student whose wallet funds should be revoked.' });
+    }
+    const student = await getUserById(String(rawId).trim());
+    if (!student) return res.status(404).json({ message: 'Student not found.' });
+    if (String(student.role || '').toUpperCase() !== 'STUDENT') {
+      return res.status(400).json({ message: 'Funds can only be revoked from a student wallet.' });
+    }
+    const amount = round2(Number(body.amount));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+      return res.status(400).json({ message: 'Revocation amount must be greater than 0 and not more than UGX 10,000,000.' });
+    }
+    const reason = String(body.reason === undefined || body.reason === null ? '' : body.reason).trim();
+    if (reason.length < 3) {
+      return res.status(400).json({ code: 'REASON_REQUIRED', message: 'A reason of at least 3 characters is required to revoke funds.' });
+    }
+    if (reason.length > 500) return res.status(400).json({ message: 'Reason must be 500 characters or fewer.' });
+    const source = String(body.source || 'PLAY').toUpperCase() === 'SAVINGS' ? 'SAVINGS' : 'PLAY';
+
+    const result = await revokeWalletFunds({
+      targetUserId: student.id,
+      amount: amount,
+      source: source,
+      reason: reason,
+      revokedBy: req.user.id
+    });
+    return res.json({
+      message: 'Revoked ' + amount.toLocaleString('en-US') + ' UGX from ' + student.username + '\'s ' +
+        source.toLowerCase() + ' wallet.',
+      student: publicUser(student),
+      revocation: result.revocation,
+      transaction: result.transaction,
+      wallet: result.wallet,
+      newBalance: round2(result.newBalance)
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /api/payments/revocations (ADMIN / FINANCE_ADMIN)               */
+/* ------------------------------------------------------------------ */
+router.get('/revocations', requireAuth, requireRole('ADMIN', 'FINANCE_ADMIN'), async function (req, res, next) {
+  try {
+    const callerRole = String(req.user.role || '').toUpperCase();
+    const filters = {};
+    if (req.query.studentId) filters.studentId = req.query.studentId;
+    const rows = await listWalletRevocations(filters);
+    const out = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i];
+      const student = await getUserById(r.student_id);
+      if (callerRole === 'FINANCE_ADMIN' &&
+          (!req.user.school_code || !student || !sameValue(student.school_code, req.user.school_code))) continue;
+      const by = r.revoked_by ? await getUserById(r.revoked_by) : null;
+      out.push(Object.assign({}, r, {
+        student_name: student ? student.username : null,
+        student_phone: student ? student.phone_number : null,
+        revoked_by_name: by ? by.username : null
+      }));
+    }
+    return res.json(out);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ================================================================== */
+/* Finance transaction search by transaction ID / reference / phone     */
+/* ================================================================== */
+
+function phoneDigits(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+function phoneQueryVariants(query) {
+  const raw = String(query || '').trim();
+  if (/^\+?[\d\s\-()]{7,16}$/.test(raw)) {
+    const normalized = normalizeUgandaPhone(raw);
+    if (normalized) return [normalized, '0' + normalized.slice(3), normalized.slice(3)];
+    const digits = phoneDigits(raw);
+    if (digits.length >= 6) return [digits];
+  }
+  return [];
+}
+
+function phoneMatchesQuery(query, phone) {
+  const target = phoneDigits(phone);
+  if (!target) return false;
+  const variants = phoneQueryVariants(query);
+  for (let i = 0; i < variants.length; i += 1) {
+    const v = variants[i];
+    if (v.length >= 4 && target.indexOf(v) !== -1) return true;
+  }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /api/payments/search?q=... (ADMIN / FINANCE_ADMIN)              */
+/* Search payments, manual deposits and wallet ledger transactions by  */
+/* transaction ID/reference or by the phone number used to pay.        */
+/* ------------------------------------------------------------------ */
+router.get('/search', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
+  try {
+    const query = String(req.query.q === undefined || req.query.q === null ? '' : req.query.q).trim();
+    if (!query) return res.status(400).json({ message: 'Enter a transaction ID, reference or phone number to search.' });
+    if (query.length > 120) return res.status(400).json({ message: 'Search text must be 120 characters or fewer.' });
+
+    const callerRole = String(req.user.role || '').toUpperCase();
+    const schoolCode = String(req.user.school_code || '').trim().toUpperCase();
+    const allUsers = callerRole === 'FINANCE_ADMIN'
+      ? (schoolCode ? await listUsers({ schoolCode: schoolCode }) : [])
+      : await listUsers({});
+    const userMap = {};
+    allUsers.forEach(function (u) { userMap[String(u.id)] = u; });
+
+    const walletOwner = {};
+    for (let i = 0; i < allUsers.length; i += 1) {
+      const w = await getWalletByUserId(allUsers[i].id);
+      if (w) walletOwner[String(w.id)] = allUsers[i];
+    }
+
+    const ql = query.toLowerCase();
+    const results = [];
+
+    const payments = await listAllPayments();
+    for (let i = 0; i < payments.length; i += 1) {
+      const p = payments[i];
+      const owner = userMap[String(p.target_user_id)] || null;
+      if (callerRole === 'FINANCE_ADMIN' && !owner) continue;
+      const idMatch = [p.reference_id, p.provider_reference, p.provider_link_id, p.provider_link_code, p.id]
+        .some(function (v) { return v !== null && v !== undefined && String(v).toLowerCase().indexOf(ql) !== -1; });
+      const phoneMatch = phoneMatchesQuery(query, p.phone) || (owner && phoneMatchesQuery(query, owner.phone_number));
+      if (!idMatch && !phoneMatch) continue;
+      results.push({
+        kind: 'NARDO_DEPOSIT',
+        record_type: 'NardoPay deposit',
+        id: p.id,
+        reference: p.reference_id,
+        amount: round2(Number(p.amount || 0)),
+        fee: round2(Number(p.fee || 0)),
+        net_amount: round2(Number(p.net_amount !== undefined && p.net_amount !== null ? p.net_amount : p.amount || 0)),
+        status: String(p.status || '').toUpperCase(),
+        currency: String(p.currency || 'UGX').toUpperCase(),
+        phone: p.phone || (owner && owner.phone_number) || null,
+        description: 'NardoPay deposit' + (p.provider_reference ? ' (' + p.provider_reference + ')' : ''),
+        user: owner ? {
+          id: owner.id, username: owner.username, phone_number: owner.phone_number || null,
+          school_code: owner.school_code || null, avatar_url: owner.avatar_url || null
+        } : null,
+        created_at: p.created_at || null,
+        completed_at: p.completed_at || null
+      });
+    }
+
+    const manualDeposits = await listManualDeposits({});
+    for (let i = 0; i < manualDeposits.length; i += 1) {
+      const m = manualDeposits[i];
+      const owner = userMap[String(m.target_user_id)] || null;
+      if (callerRole === 'FINANCE_ADMIN' && !owner) continue;
+      const idMatch = [m.reference_id, m.id].some(function (v) {
+        return v !== null && v !== undefined && String(v).toLowerCase().indexOf(ql) !== -1;
+      });
+      const phoneMatch = phoneMatchesQuery(query, m.phone_number) || (owner && phoneMatchesQuery(query, owner.phone_number));
+      if (!idMatch && !phoneMatch) continue;
+      results.push({
+        kind: 'MANUAL_DEPOSIT',
+        record_type: 'Manual deposit',
+        id: m.id,
+        reference: m.reference_id,
+        amount: round2(Number(m.amount || 0)),
+        fee: round2(Number(m.fee || 0)),
+        net_amount: round2(Number(m.net_amount || 0)),
+        status: 'COMPLETED',
+        currency: 'UGX',
+        phone: m.phone_number || (owner && owner.phone_number) || null,
+        description: 'Manual deposit by finance admin' + (m.note ? ': ' + m.note : ''),
+        user: owner ? {
+          id: owner.id, username: owner.username, phone_number: owner.phone_number || null,
+          school_code: owner.school_code || null, avatar_url: owner.avatar_url || null
+        } : null,
+        created_at: m.created_at || null,
+        completed_at: m.created_at || null
+      });
+    }
+
+    const transactions = await listAllTransactions();
+    for (let i = 0; i < transactions.length; i += 1) {
+      const t = transactions[i];
+      const owner = walletOwner[String(t.wallet_id)] || null;
+      if (callerRole === 'FINANCE_ADMIN' && !owner) continue;
+      const text = [t.id, t.reference_text, t.description, t.trans_type]
+        .map(function (v) { return v === null || v === undefined ? '' : String(v); }).join(' ').toLowerCase();
+      const idMatch = text.indexOf(ql) !== -1;
+      const phoneMatch = owner && phoneDigits(query).length >= 6 && phoneMatchesQuery(query, owner.phone_number);
+      if (!idMatch && !phoneMatch) continue;
+      results.push({
+        kind: 'TRANSACTION',
+        record_type: String(t.trans_type || 'TRANSACTION').replace(/_/g, ' '),
+        id: t.id,
+        reference: t.reference_text || null,
+        amount: round2(Number(t.amount || 0)),
+        fee: 0,
+        net_amount: round2(Number(t.amount || 0)),
+        status: 'POSTED',
+        currency: 'UGX',
+        phone: (owner && owner.phone_number) || null,
+        description: t.description || '',
+        balance_after: round2(Number(t.balance_after || 0)),
+        user: owner ? {
+          id: owner.id, username: owner.username, phone_number: owner.phone_number || null,
+          school_code: owner.school_code || null, avatar_url: owner.avatar_url || null
+        } : null,
+        created_at: t.timestamp || null,
+        completed_at: t.timestamp || null
+      });
+    }
+
+    results.sort(function (a, b) {
+      const ta = new Date(a.created_at || 0).getTime();
+      const tb = new Date(b.created_at || 0).getTime();
+      if (tb !== ta) return tb - ta;
+      return Number(b.id) - Number(a.id);
+    });
+    const capped = results.slice(0, 200);
+    return res.json({
+      query: query,
+      count: results.length,
+      returned: capped.length,
+      results: capped
+    });
   } catch (err) {
     return next(err);
   }

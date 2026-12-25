@@ -39,6 +39,7 @@
         <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">◈</span>Overview</a>
         <a class="side-link" href="#users"><span class="side-ico" aria-hidden="true">◉</span>School users</a>
         <a class="side-link" href="#pending"><span class="side-ico" aria-hidden="true">◔</span>Pending approvals</a>
+        <a class="side-link" href="#performance"><span class="side-ico" aria-hidden="true">◫</span>Performance &amp; reports</a>
         <a class="side-link" href="#profile"><span class="side-ico" aria-hidden="true">▤</span>School profile</a>
       </nav>
 
@@ -204,7 +205,7 @@
               <div class="card-head">
                 <div>
                   <h2 id="pendingTitle">Pending approvals</h2>
-                  <p>New accounts that need your approval before they can sign in.</p>
+                  <p>New student, parent and teacher accounts and parent-to-student link requests that need your approval. Approval sends the status by SMS to the registered phone.</p>
                 </div>
               </div>
               <div id="pendingList" aria-live="polite">
@@ -226,6 +227,29 @@
             </section>
           </div>
         </div>
+
+        <section class="card mt-5" id="performance" aria-labelledby="saPerformanceTitle">
+          <div class="card-head">
+            <div>
+              <h2 id="saPerformanceTitle">School, class &amp; stream performance</h2>
+              <p>Subject averages and ranked students for each class stream — the same view parents see.</p>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn outline sm" id="saDownloadQuizCsvBtn">Download school quiz report</button>
+              <button type="button" class="btn outline sm" id="saDownloadStatementCsvBtn">Download school financial statement</button>
+              <button type="button" class="btn outline sm" id="saPerformanceRefreshBtn">Refresh</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="saClassFilter">Class / stream</label>
+            <select id="saClassFilter" class="select">
+              <option value="">All classes</option>
+            </select>
+          </div>
+          <div id="saPerformance" aria-live="polite">
+            <div class="empty">Loading school performance...</div>
+          </div>
+        </section>
 
         <p class="footer-note">Schoolar Hub UG · School admin portal. You can only manage users within your own school.</p>
       </main>

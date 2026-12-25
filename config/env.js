@@ -51,9 +51,9 @@ const env = {
   /* Local development only: return password reset codes in the API response. */
   EXPOSE_RESET_CODE: parseBool(process.env.EXPOSE_RESET_CODE, false),
 
-  SUPABASE_URL: clean(process.env.SUPABASE_URL).replace(/\/+$/, ''),
-  SUPABASE_ANON_KEY: clean(process.env.SUPABASE_ANON_KEY),
-  SUPABASE_SERVICE_ROLE_KEY: clean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+  /* Neon PostgreSQL connection (pooled URL for the app, direct URL for migrations) */
+  DATABASE_URL: clean(process.env.DATABASE_URL),
+  DATABASE_URL_UNPOOLED: clean(process.env.DATABASE_URL_UNPOOLED),
 
   APP_NAME: clean(process.env.APP_NAME) || 'Schoolar Hub UG',
   SUPPORT_EMAIL: clean(process.env.SUPPORT_EMAIL) || 'schoolarhubug@gmail.com',
@@ -82,9 +82,9 @@ const env = {
 
   /* NardoPay payment aggregator (deposits only; withdrawals are recorded manually). */
   NARDOPAY_API_KEY: clean(process.env.NARDOPAY_API_KEY),
+  NARDOPAY_CREATE_LINK_URL: String(process.env.NARDOPAY_CREATE_LINK_URL || '').trim(),
   NARDOPAY_WEBHOOK_SECRET: clean(process.env.NARDOPAY_WEBHOOK_SECRET),
   NARDOPAY_WEBHOOK_URL: clean(process.env.NARDOPAY_WEBHOOK_URL) || 'https://schoolarhubug.com/api/payments/nardo-webhook',
-  NARDOPAY_CREATE_LINK_URL: String(process.env.NARDOPAY_CREATE_LINK_URL || '').trim(),
 
   /* NardoPay fixed parent term subscription (unlocks parent + linked students
    * while the platform is locked). Only parents pay. */

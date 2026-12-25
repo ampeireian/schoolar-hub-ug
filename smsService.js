@@ -138,6 +138,14 @@ function buildOtpMessage(purpose, code) {
     return env.APP_NAME + ': Your phone verification code is ' + code + '. It expires in ' + ttl +
       ' minutes. Do not share this code with anyone.';
   }
+  if (purpose === 'manual_deposit') {
+    return env.APP_NAME + ': Code ' + code + ' confirms a school finance admin is adding funds to your wallet. ' +
+      'It expires in ' + ttl + ' minutes. If this was not expected, contact your school. Do not share this code.';
+  }
+  if (purpose === 'admin_edit') {
+    return env.APP_NAME + ': Code ' + code + ' confirms you are editing a user profile. It expires in ' + ttl +
+      ' minutes. Do not share this code with anyone.';
+  }
   return env.APP_NAME + ': Your verification code is ' + code + '. It expires in ' + ttl +
     ' minutes. Do not share this code with anyone.';
 }

@@ -1628,7 +1628,7 @@ async function main() {
   const reportTeacher = await req('GET', '/api/reports/' + encodeURIComponent(U.codeA), null, tokens.TEACHER);
   check('Teacher can read their school report (200)', ok(reportTeacher), 'status ' + reportTeacher.status);
   const reportParent = await req('GET', '/api/reports/' + encodeURIComponent(U.codeA), null, tokens.PARENT);
-  check('Parent cannot read school reports (403)', reportParent.status === 403, 'status ' + reportParent.status);
+  check('Parent can read their school report with class/stream performance (200)', ok(reportParent) && Array.isArray(reportParent.data && reportParent.data.classPerformance), 'status ' + reportParent.status);
   const reportStudent = await req('GET', '/api/reports/' + encodeURIComponent(U.codeA), null, tokens.STUDENT);
   check('Student cannot read school reports (403)', reportStudent.status === 403, 'status ' + reportStudent.status);
   const reportOtherSchool = await req('GET', '/api/reports/' + encodeURIComponent(U.codeA), null, tokens.OWNER_B);

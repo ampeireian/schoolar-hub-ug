@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 
 function limiter(windowMinutes, max, message) {
@@ -29,6 +30,28 @@ const otpLimiter = limiter(15, 30, 'Too many verification code requests. Please 
 /* Public careers / partnership / legal acknowledgement forms: 45 submissions per 15 minutes per IP. */
 const publicFormLimiter = limiter(15, 45, 'Too many form submissions. Please wait a few minutes and try again.');
 
+/* Per-session flood guard (parents and other portal users). Counts requests
+ * by bearer token so a signed-in parent hammering refresh/dashboard endpoints
+ * is throttled even if they switch networks, and shared school/NAT IPs do
+ * not throttle each other. Falls back to the client IP when signed out. */
+function sessionKey(req) {
+  const header = String((req.headers && req.headers.authorization) || '');
+  if (header) {
+    return 'session:' + crypto.createHash('sha256').update(header).digest('hex').slice(0, 32);
+  }
+  return 'ip:' + (req.ip || 'unknown');
+}
+
+const parentLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: sessionKey,
+  validate: false,
+  message: { message: 'You are sending requests too quickly. Please wait a moment and try again.' }
+});
+
 module.exports = {
   apiLimiter,
   authLimiter,
@@ -38,5 +61,6 @@ module.exports = {
   quizLimiter,
   writeLimiter,
   otpLimiter,
-  publicFormLimiter
+  publicFormLimiter,
+  parentLimiter
 };

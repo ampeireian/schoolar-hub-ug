@@ -24,10 +24,25 @@ const {
   getWithdrawalRequestById,
   createWithdrawalRequest,
   updateWithdrawalRequest,
-  createTransaction
+  createTransaction,
+  hashResetCode,
+  safeEqualHex,
+  createActionVerification,
+  getLatestActionVerification,
+  incrementActionVerificationAttempts,
+  markActionVerificationVerified,
+  deleteActionVerification,
+  createAdminEditGrant,
+  getAdminEditGrantByToken,
+  createAdminAuditLog,
+  listParentLinkRequests,
+  getParentLinkRequestById,
+  updateParentLinkRequest
 } = require('../supabase');
 const { computeDeveloperFee, creditDeveloperFee, sourceField, sourceLabel } = require('../walletService');
 const notify = require('../notifyService');
+const sms = require('../smsService');
+const env = require('../config/env');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const {
   ROLES,
@@ -79,6 +94,99 @@ function canViewUser(caller, target) {
     return Boolean(caller.school_code && target.school_code && sameValue(caller.school_code, target.school_code));
   }
   return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers for SMS-verified admin profile edits and approvals          */
+/* ------------------------------------------------------------------ */
+
+const RESET_MAX_ATTEMPTS = 5;
+const EDIT_GRANT_HOURS = 24;
+const PASSWORD_FIELDS = ['password', 'newPassword', 'new_password', 'password_hash', 'passwordHash'];
+
+function generateOtp() {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+}
+
+function otpExpiryIso() {
+  return new Date(Date.now() + env.OTP_TTL_MINUTES * 60 * 1000).toISOString();
+}
+
+function hashEditToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function canAdminManageTarget(caller, target) {
+  const callerRole = String(caller.role || '').toUpperCase();
+  const targetRole = String(target.role || '').toUpperCase();
+  if (callerRole === 'ADMIN') return { ok: true };
+  if (callerRole !== 'SCHOOL_ADMIN') {
+    return { ok: false, status: 403, message: 'You do not have permission to manage this user.' };
+  }
+  if (!caller.school_code || !sameValue(caller.school_code, target.school_code)) {
+    return { ok: false, status: 403, message: 'You can only manage users in your own school.' };
+  }
+  if (['ADMIN', 'SCHOOL_ADMIN'].indexOf(targetRole) !== -1) {
+    return { ok: false, status: 403, message: 'School administrators cannot modify admin accounts.' };
+  }
+  return { ok: true };
+}
+
+/* Update a user's approved flag and, for parent registrations, approve the
+ * pending parent -> student link requests so the children appear in the
+ * parent portal immediately. Sends the approval status by SMS when the user
+ * has a registered phone number. */
+async function applyApprovalSideEffects(target, approved, reviewerId) {
+  const linkedRequests = [];
+  const targetRole = String(target.role || '').toUpperCase();
+  if (approved && targetRole === 'PARENT') {
+    const requests = await listParentLinkRequests({ status: 'PENDING', parentId: target.id });
+    for (let i = 0; i < requests.length; i += 1) {
+      const request = requests[i];
+      if (request.school_code && target.school_code && !sameValue(request.school_code, target.school_code)) continue;
+      const student = await getUserById(request.student_id);
+      let status = 'APPROVED';
+      if (student && (student.parent_id === null || student.parent_id === undefined || sameValue(student.parent_id, target.id))) {
+        await linkParentToStudent(student.id, target.id, student.school_code || request.school_code || target.school_code);
+      } else {
+        status = 'REJECTED';
+      }
+      const updated = await updateParentLinkRequest(request.id, {
+        status: status,
+        reviewed_by: reviewerId,
+        reviewed_at: new Date().toISOString()
+      });
+      linkedRequests.push(updated || Object.assign({}, request, { status: status }));
+    }
+  }
+  if (approved && targetRole === 'STUDENT') {
+    const requests = await listParentLinkRequests({ status: 'PENDING', studentId: target.id });
+    for (let i = 0; i < requests.length; i += 1) {
+      const request = requests[i];
+      const parent = await getUserById(request.parent_id);
+      if (parent && String(parent.role || '').toUpperCase() === 'PARENT' && parent.approved !== false) {
+        if (target.parent_id === null || target.parent_id === undefined || sameValue(target.parent_id, parent.id)) {
+          await linkParentToStudent(target.id, parent.id, target.school_code);
+          const updated = await updateParentLinkRequest(request.id, {
+            status: 'APPROVED',
+            reviewed_by: reviewerId,
+            reviewed_at: new Date().toISOString()
+          });
+          linkedRequests.push(updated || Object.assign({}, request, { status: 'APPROVED' }));
+        }
+      }
+    }
+  }
+  return linkedRequests;
+}
+
+async function notifyApprovalStatus(user, approved) {
+  if (!user || !user.phone_number) return false;
+  const firstName = String(user.username || '').split(' ')[0];
+  const text = approved
+    ? 'Schoolar Hub UG: Your registration for ' + firstName + ' has been approved by your school. You can sign in now.'
+    : 'Schoolar Hub UG: Your registration for ' + firstName + ' was not approved by your school. Contact your school administrator.';
+  return notify.notifySms(user.phone_number, text);
 }
 
 /* ------------------------------------------------------------------ */
@@ -638,6 +746,314 @@ router.put('/:id/link-parent', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN')
 /* ------------------------------------------------------------------ */
 /* GET /api/users (authenticated, role-scoped)                         */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* PUT /api/users/:id/approve (ADMIN / SCHOOL_ADMIN)                  */
+/* Approves or rejects a pending registration. Approving a parent also */
+/* links the student from their pending parent_link_request.          */
+/* ------------------------------------------------------------------ */
+router.put('/:id/approve', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const target = await getUserById(req.params.id);
+    if (!target) return res.status(404).json({ message: 'User not found.' });
+    const access = canAdminManageTarget(req.user, target);
+    if (!access.ok) return res.status(access.status).json({ message: access.message });
+
+    const approved = body.approved === undefined ? true : Boolean(body.approved);
+    await updateUser(target.id, { approved: approved });
+    const linkedRequests = await applyApprovalSideEffects(target, approved, req.user.id);
+    await notifyApprovalStatus(target, approved);
+    try {
+      await createAdminAuditLog({
+        actorId: req.user.id,
+        action: approved ? 'REGISTRATION_APPROVED' : 'REGISTRATION_REJECTED',
+        targetUserId: target.id,
+        details: { role: target.role, schoolCode: target.school_code || null, linkedRequests: linkedRequests.length }
+      });
+    } catch (auditErr) { /* best-effort audit */ }
+
+    const finalUser = (await getUserById(target.id)) || Object.assign({}, target, { approved: approved });
+    return res.json({
+      message: approved ? 'Registration approved.' : 'Registration approval withdrawn.',
+      user: publicUser(finalUser),
+      linkedRequests: linkedRequests
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /api/users/pending (ADMIN / SCHOOL_ADMIN)                      */
+/* Pending registrations + pending parent -> student link requests.   */
+/* ------------------------------------------------------------------ */
+router.get('/pending', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async function (req, res, next) {
+  try {
+    const role = String(req.user.role || '').toUpperCase();
+    const schoolCode = role === 'SCHOOL_ADMIN'
+      ? String(req.user.school_code || '').toUpperCase()
+      : (req.query.schoolCode ? String(req.query.schoolCode).trim().toUpperCase() : null);
+    const users = await listUsers(schoolCode ? { schoolCode: schoolCode } : {});
+    const pendingUsers = users.filter(function (u) { return u.approved === false; });
+    const userMap = {};
+    users.forEach(function (u) { userMap[String(u.id)] = u; });
+    const requests = await listParentLinkRequests({ status: 'PENDING', schoolCode: schoolCode || undefined });
+    const parentRequests = [];
+    for (let i = 0; i < requests.length; i += 1) {
+      const r = requests[i];
+      const parent = userMap[String(r.parent_id)] || (await getUserById(r.parent_id));
+      const student = userMap[String(r.student_id)] || (await getUserById(r.student_id));
+      parentRequests.push(Object.assign({}, r, {
+        parent_name: parent ? parent.username : null,
+        parent_email: parent ? parent.email : null,
+        parent_phone: parent ? parent.phone_number : null,
+        parent_approved: parent ? parent.approved !== false : false,
+        student_name: student ? student.username : null,
+        student_email: student ? student.email : null,
+        student_phone: student ? student.phone_number : null,
+        student_class: student ? student.class_name : null,
+        student_approved: student ? student.approved !== false : false
+      }));
+    }
+    return res.json({
+      users: pendingUsers.map(publicUser),
+      parentLinkRequests: parentRequests,
+      counts: { users: pendingUsers.length, parentLinkRequests: parentRequests.length }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /api/users/parent-requests (ADMIN / SCHOOL_ADMIN)              */
+/* ------------------------------------------------------------------ */
+router.get('/parent-requests', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async function (req, res, next) {
+  try {
+    const role = String(req.user.role || '').toUpperCase();
+    const filters = { status: req.query.status ? String(req.query.status).trim().toUpperCase() : 'PENDING' };
+    if (role === 'SCHOOL_ADMIN') filters.schoolCode = String(req.user.school_code || '').toUpperCase();
+    else if (req.query.schoolCode) filters.schoolCode = String(req.query.schoolCode).trim().toUpperCase();
+    const requests = await listParentLinkRequests(filters);
+    const enriched = [];
+    for (let i = 0; i < requests.length; i += 1) {
+      const r = requests[i];
+      const parent = await getUserById(r.parent_id);
+      const student = await getUserById(r.student_id);
+      enriched.push(Object.assign({}, r, {
+        parent_name: parent ? parent.username : null,
+        parent_email: parent ? parent.email : null,
+        parent_phone: parent ? parent.phone_number : null,
+        student_name: student ? student.username : null,
+        student_email: student ? student.email : null,
+        student_phone: student ? student.phone_number : null,
+        student_class: student ? student.class_name : null
+      }));
+    }
+    return res.json(enriched);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/users/parent-requests/:id/approve | /reject              */
+/* Approving a parent registration request also links the student.    */
+/* ------------------------------------------------------------------ */
+async function reviewParentRequest(req, approved) {
+  const request = await getParentLinkRequestById(req.params.id);
+  if (!request) throw httpError('Parent link request not found.', 404);
+  const callerRole = String(req.user.role || '').toUpperCase();
+  if (callerRole === 'SCHOOL_ADMIN' &&
+      (!req.user.school_code || !sameValue(req.user.school_code, request.school_code))) {
+    throw httpError('You can only review requests for your own school.', 403);
+  }
+  if (String(request.status || '').toUpperCase() !== 'PENDING') {
+    throw httpError('This parent link request has already been reviewed.', 400);
+  }
+  const parent = await getUserById(request.parent_id);
+  const student = await getUserById(request.student_id);
+  if (!parent || !student) throw httpError('The parent or student account no longer exists.', 404);
+
+  let linked = false;
+  if (approved) {
+    const studentParentId = student.parent_id;
+    if (studentParentId === null || studentParentId === undefined || sameValue(studentParentId, parent.id)) {
+      await linkParentToStudent(student.id, parent.id, student.school_code || request.school_code);
+      linked = true;
+    }
+    await updateUser(parent.id, { approved: true });
+    if (student.approved === false) await updateUser(student.id, { approved: true });
+  }
+  const status = approved ? 'APPROVED' : 'REJECTED';
+  const updated = await updateParentLinkRequest(request.id, {
+    status: status,
+    reviewed_by: req.user.id,
+    reviewed_at: new Date().toISOString()
+  });
+  await notifyApprovalStatus(parent, approved && linked);
+  try {
+    await createAdminAuditLog({
+      actorId: req.user.id,
+      action: approved ? 'PARENT_LINK_APPROVED' : 'PARENT_LINK_REJECTED',
+      targetUserId: parent.id,
+      details: { requestId: request.id, studentId: student.id, linked: linked }
+    });
+  } catch (auditErr) { /* best-effort audit */ }
+  return {
+    message: approved
+      ? (linked ? 'Parent registration approved and student linked.' : 'Parent registration approved, but the student already has a different parent linked.')
+      : 'Parent registration request rejected.',
+    linked: linked,
+    request: updated
+  };
+}
+
+router.post('/parent-requests/:id/approve', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async function (req, res, next) {
+  try {
+    return res.json(await reviewParentRequest(req, true));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/parent-requests/:id/reject', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async function (req, res, next) {
+  try {
+    return res.json(await reviewParentRequest(req, false));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/users/:id/edit/send-code (ADMIN / SCHOOL_ADMIN)          */
+/* Sends a 6-digit SMS code to the ADMIN'S OWN registered phone.      */
+/* ------------------------------------------------------------------ */
+router.post('/:id/edit/send-code', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async function (req, res, next) {
+  try {
+    const target = await getUserById(req.params.id);
+    if (!target) return res.status(404).json({ message: 'User not found.' });
+    const access = canAdminManageTarget(req.user, target);
+    if (!access.ok) return res.status(access.status).json({ message: access.message });
+
+    const adminPhone = normalizeUgandaPhone(req.user.phone_number);
+    if (!adminPhone) {
+      return res.status(400).json({
+        code: 'ADMIN_PHONE_REQUIRED',
+        message: 'Add your own phone number in your profile before editing user profiles. The verification code is sent to your registered phone.'
+      });
+    }
+    const configured = sms.isSmsConfigured();
+    if (!configured && !env.EXPOSE_RESET_CODE) {
+      return res.status(503).json({ message: 'SMS verification is not configured on this platform yet.' });
+    }
+
+    const existing = await getLatestActionVerification(req.user.id, 'ADMIN_PROFILE_EDIT', target.id);
+    if (existing && !env.EXPOSE_RESET_CODE && existing.created_at) {
+      const elapsed = Date.now() - new Date(existing.created_at).getTime();
+      const cooldownMs = Number(env.OTP_RESEND_COOLDOWN_SECONDS || 0) * 1000;
+      if (cooldownMs > 0 && elapsed < cooldownMs) {
+        return res.json({
+          message: 'A verification code was sent recently. Please wait a moment before requesting another.',
+          phone: sms.maskPhone(adminPhone),
+          delivery: configured ? 'sms' : 'dev',
+          retryAfterSeconds: Math.ceil((cooldownMs - elapsed) / 1000),
+          expiresAt: existing.expires_at
+        });
+      }
+    }
+
+    const code = generateOtp();
+    const expiresAt = otpExpiryIso();
+    const verification = await createActionVerification({
+      adminId: req.user.id,
+      purpose: 'ADMIN_PROFILE_EDIT',
+      targetUserId: target.id,
+      phoneNumber: adminPhone,
+      codeHash: hashResetCode(code),
+      payload: { targetUserId: target.id },
+      expiresAt: expiresAt
+    });
+
+    const payload = {
+      message: 'Verification code sent by SMS to your registered phone ' + sms.maskPhone(adminPhone) + '.',
+      phone: sms.maskPhone(adminPhone),
+      delivery: configured ? 'sms' : 'dev',
+      expiresAt: expiresAt,
+      target: publicUser(target)
+    };
+    if (configured) {
+      const sent = await sms.sendOtp(adminPhone, 'admin_edit', code);
+      if (!sent.ok) {
+        await deleteActionVerification(verification.id);
+        return res.status(502).json({ message: sent.error || 'Could not send the SMS right now. Please try again shortly.' });
+      }
+      if (sent.status === 'sandbox') payload.delivery = 'sandbox';
+    }
+    if (env.EXPOSE_RESET_CODE) payload.code = code;
+    return res.json(payload);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/users/:id/edit/verify-code (ADMIN / SCHOOL_ADMIN)        */
+/* Verifies the SMS code and returns a 24-hour edit token.            */
+/* ------------------------------------------------------------------ */
+router.post('/:id/edit/verify-code', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async function (req, res, next) {
+  try {
+    const target = await getUserById(req.params.id);
+    if (!target) return res.status(404).json({ message: 'User not found.' });
+    const access = canAdminManageTarget(req.user, target);
+    if (!access.ok) return res.status(access.status).json({ message: access.message });
+
+    const code = String((req.body || {}).code || '').trim();
+    if (!/^\d{6}$/.test(code)) return res.status(400).json({ message: 'Enter the 6-digit verification code.' });
+
+    const entry = await getLatestActionVerification(req.user.id, 'ADMIN_PROFILE_EDIT', target.id);
+    if (!entry || new Date(entry.expires_at).getTime() <= Date.now()) {
+      if (entry) await deleteActionVerification(entry.id);
+      return res.status(400).json({ message: 'Invalid or expired verification code. Request a new code and try again.' });
+    }
+    const matches = safeEqualHex(hashResetCode(code), entry.code_hash);
+    if (!matches) {
+      const updated = await incrementActionVerificationAttempts(entry.id);
+      if (updated && Number(updated.attempts || 0) >= RESET_MAX_ATTEMPTS) {
+        await deleteActionVerification(entry.id);
+      }
+      return res.status(400).json({ message: 'Invalid or expired verification code. Request a new code and try again.' });
+    }
+
+    await markActionVerificationVerified(entry.id);
+    const token = crypto.randomBytes(24).toString('hex');
+    const expiresAt = new Date(Date.now() + EDIT_GRANT_HOURS * 60 * 60 * 1000).toISOString();
+    await createAdminEditGrant({
+      adminId: req.user.id,
+      tokenHash: hashEditToken(token),
+      phoneNumber: entry.phone_number,
+      expiresAt: expiresAt
+    });
+    try {
+      await createAdminAuditLog({
+        actorId: req.user.id,
+        action: 'ADMIN_EDIT_VERIFIED',
+        targetUserId: target.id,
+        details: { phone: sms.maskPhone(entry.phone_number), expiresAt: expiresAt }
+      });
+    } catch (auditErr) { /* best-effort audit */ }
+
+    return res.json({
+      message: 'SMS verified. You can now edit this user\'s profile for the next 24 hours.',
+      editToken: token,
+      expiresAt: expiresAt,
+      target: publicUser(target)
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.get('/', requireAuth, async function (req, res, next) {
   try {
     const role = String(req.user.role || '').toUpperCase();
@@ -700,6 +1116,39 @@ router.put('/:id', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async func
       }
       if (['ADMIN', 'SCHOOL_ADMIN'].indexOf(String(target.role || '').toUpperCase()) !== -1) {
         return res.status(403).json({ message: 'School administrators cannot modify admin accounts.' });
+      }
+    }
+
+    /* Admin profile edits can never change a password. */
+    for (let i = 0; i < PASSWORD_FIELDS.length; i += 1) {
+      if (Object.prototype.hasOwnProperty.call(body, PASSWORD_FIELDS[i])) {
+        return res.status(400).json({
+          code: 'PASSWORD_EDIT_FORBIDDEN',
+          message: 'Passwords cannot be changed through profile editing. Use the reset-password flow instead.'
+        });
+      }
+    }
+
+    /* Every profile field change (name, phone, email, role, class, school,
+     * parent, ...) requires a fresh SMS verification to the admin's own
+     * registered phone. Toggling only `approved` is the registration approval
+     * action and is allowed without an edit token. */
+    const bodyKeys = Object.keys(body).filter(function (k) { return k !== 'editToken' && k !== 'edit_token'; });
+    const approvalOnly = bodyKeys.length === 1 && bodyKeys[0] === 'approved';
+    if (!approvalOnly) {
+      const editToken = String(req.headers['x-edit-token'] || body.editToken || body.edit_token || '').trim();
+      if (!editToken) {
+        return res.status(403).json({
+          code: 'SMS_EDIT_REQUIRED',
+          message: 'SMS verification is required before editing user profiles. Request a code sent to your registered phone, then verify it first.'
+        });
+      }
+      const grant = await getAdminEditGrantByToken(hashEditToken(editToken));
+      if (!grant || !sameValue(grant.admin_id, req.user.id)) {
+        return res.status(403).json({
+          code: 'SMS_EDIT_REQUIRED',
+          message: 'Your SMS edit verification is missing, invalid or expired. Verify a new code sent to your registered phone.'
+        });
       }
     }
 
@@ -787,6 +1236,21 @@ router.put('/:id', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), async func
     }
 
     const finalUser = (await getUserById(target.id)) || target;
+
+    if (patch.approved !== undefined) {
+      await applyApprovalSideEffects(finalUser, Boolean(patch.approved), req.user.id);
+      await notifyApprovalStatus(finalUser, Boolean(patch.approved));
+    }
+    if (Object.keys(patch).length) {
+      try {
+        await createAdminAuditLog({
+          actorId: req.user.id,
+          action: 'ADMIN_PROFILE_EDIT',
+          targetUserId: target.id,
+          details: { fields: Object.keys(patch) }
+        });
+      } catch (auditErr) { /* best-effort audit */ }
+    }
     return res.json({ message: 'User updated successfully.', user: publicUser(finalUser) });
   } catch (err) {
     return next(err);

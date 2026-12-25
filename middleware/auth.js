@@ -12,13 +12,7 @@
 
 const crypto = require('crypto');
 const env = require('../config/env');
-const {
-  getUserById,
-  getUserByAuthId,
-  findUserByEmail,
-  getSupabaseState,
-  publicUser
-} = require('../supabase');
+const { getUserById, publicUser } = require('../supabase');
 
 function extractBearerToken(req) {
   const header = req.headers && (req.headers.authorization || req.headers.Authorization);
@@ -77,26 +71,7 @@ async function resolveSignedToken(token) {
  */
 async function resolveUserFromToken(token) {
   if (!token) return null;
-
-  const signed = await resolveSignedToken(token);
-  if (signed) return signed;
-
-  /* Optional live Supabase Auth JWT path. */
-  const state = getSupabaseState();
-  if (state.reachable && state.anonSupabase) {
-    try {
-      const result = await state.anonSupabase.auth.getUser(token);
-      const authUser = result && result.data && result.data.user;
-      if (!authUser) return null;
-      let user = await getUserByAuthId(authUser.id);
-      if (!user && authUser.email) user = await findUserByEmail(authUser.email);
-      if (!user || user.approved === false) return null;
-      return user;
-    } catch (err) {
-      return null;
-    }
-  }
-  return null;
+  return resolveSignedToken(token);
 }
 
 /**

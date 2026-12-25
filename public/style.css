@@ -548,6 +548,22 @@ button.chip:hover { border-color: var(--color-accent-border); background: var(--
 .avatar.blue { background: var(--color-info-soft); color: var(--color-info); border-color: var(--color-info-border); }
 .avatar.lg { width: 48px; height: 48px; font-size: var(--text-sm); }
 .avatar.sm { width: 28px; height: 28px; font-size: 0.68rem; }
+.avatar.has-photo { background: transparent; overflow: hidden; padding: 0; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.avatar.lg.has-photo { width: 48px; height: 48px; }
+.profile-avatar-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.profile-avatar-preview { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: var(--color-accent-soft); color: var(--color-accent-primary); border: 1px solid var(--color-accent-border); font-weight: 750; font-size: 1.15rem; flex: none; }
+.profile-avatar-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.auth-switch { text-align: center; margin-top: 14px; font-size: 0.92rem; color: var(--color-text-muted, #5b6470); }
+.auth-text-link { background: none; border: 0; padding: 0; font: inherit; color: var(--color-accent-primary); cursor: pointer; text-decoration: underline; }
+.manual-deposit-steps { display: grid; gap: 10px; margin-top: 10px; }
+.report-class-block { margin-top: 14px; }
+.report-grid { display: grid; gap: 14px; }
+.rank-list { display: grid; gap: 8px; }
+.rank-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--color-border, #e2e8f0); border-radius: 10px; }
+.rank-row .rank-num { font-weight: 700; width: 34px; flex: none; }
+.rank-row .grow { flex: 1; min-width: 0; }
+@media (max-width: 640px) { .rank-row { flex-wrap: wrap; } }
 .user-meta { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .user-name { font-size: var(--text-sm); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
 .user-role { font-size: 0.7rem; color: var(--color-fg-secondary); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 650; }

@@ -41,7 +41,8 @@
         <a class="side-link" href="#wallet"><span class="side-ico" aria-hidden="true">▤</span>Child wallet</a>
         <a class="side-link" href="#transactions"><span class="side-ico" aria-hidden="true">◔</span>Transactions</a>
         <a class="side-link" href="#requests"><span class="side-ico" aria-hidden="true">⇩</span>Withdrawal requests</a>
-        <a class="side-link" href="#chat"><span class="side-ico" aria-hidden="true">✉</span>Family chat</a>
+        <a class="side-link" href="#chat"><span class="side-ico" aria-hidden="true">✉</span>Messages</a>
+        <a class="side-link" href="#performance"><span class="side-ico" aria-hidden="true">◫</span>School &amp; class performance</a>
       </nav>
 
       <div class="side-foot">
@@ -156,7 +157,11 @@
                   <h2 id="childWalletTitle">Child wallet</h2>
                   <p id="selectedChildMeta">Select a linked child to see their wallet.</p>
                 </div>
-                <button type="button" class="btn forest" id="depositBtn" disabled>Deposit via NardoPay</button>
+                <div class="btn-row">
+                  <button type="button" class="btn outline sm" id="parentQuizReportBtn" disabled>Download quiz report</button>
+                  <button type="button" class="btn outline sm" id="parentStatementBtn" disabled>Download financial statement</button>
+                  <button type="button" class="btn forest" id="depositBtn" disabled>Deposit via NardoPay</button>
+                </div>
               </div>
               <div class="row mb-4">
                 <span class="avatar lg green" aria-hidden="true" id="selectedChildAvatar">?</span>
@@ -227,9 +232,15 @@
               <div class="card-head">
                 <div>
                   <h2 id="chatTitle">Family chat</h2>
-                  <p>Private messages between you and your linked child.</p>
+                  <p>Private messages between you and your linked child, or with your school finance admin about payments.</p>
                 </div>
                 <button type="button" class="btn ghost sm" id="chatRefreshBtn">Refresh chat</button>
+              </div>
+              <div class="field">
+                <label for="parentChatTarget">Chat with</label>
+                <select id="parentChatTarget" class="select">
+                  <option value="">Select a linked child or finance admin...</option>
+                </select>
               </div>
               <div class="chat">
                 <div class="chat-thread" id="chatThread" aria-live="polite" aria-label="Chat messages">
@@ -237,9 +248,28 @@
                 </div>
                 <form class="chat-form" id="chatForm" novalidate>
                   <label class="sr-only" for="chatInput">Message</label>
-                  <input id="chatInput" class="input" type="text" maxlength="1000" autocomplete="off" placeholder="Write a message to your child…" disabled>
+                  <input id="chatInput" class="input" type="text" maxlength="1000" autocomplete="off" placeholder="Write a message..." disabled>
                   <button type="submit" class="btn" id="chatSendBtn" disabled>Send</button>
                 </form>
+              </div>
+            </section>
+
+            <section class="card" id="performance" aria-labelledby="parentPerformanceTitle">
+              <div class="card-head">
+                <div>
+                  <h2 id="parentPerformanceTitle">School &amp; class performance</h2>
+                  <p>Subjects, class streams and ranked students at your school — same view as the school administrator.</p>
+                </div>
+                <button type="button" class="btn outline sm" id="parentPerformanceRefreshBtn">Refresh</button>
+              </div>
+              <div class="field">
+                <label for="parentClassFilter">Class / stream</label>
+                <select id="parentClassFilter" class="select">
+                  <option value="">All classes</option>
+                </select>
+              </div>
+              <div id="parentPerformance" aria-live="polite">
+                <div class="empty">Loading school performance...</div>
               </div>
             </section>
 
