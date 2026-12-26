@@ -250,8 +250,8 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       currency: currency
     });
 
-    const successUrl = `${origin}/?payment=return&reference=${reference}`;
-    const cancelUrl = `${origin}/`;
+    const successUrl = `${origin}${roleHomePath(req.user.role)}?payment=return&reference=${reference}`;
+    const cancelUrl = `${origin}${roleHomePath(req.user.role)}?payment=cancel&reference=${reference}`;
 
     const payload = {
       link_type: 'payment',
@@ -505,12 +505,12 @@ router.post('/subscription', requireAuth, async function (req, res, next) {
     const term = termForDate();
     const reference = 'SUB-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(5).toString('hex').toUpperCase();
     const origin = requestOrigin(req);
-    const successUrl = `${origin}/?payment=return&subscription=1`;
-    const cancelUrl = `${origin}/`;
+    const successUrl = `${origin}${roleHomePath(req.user.role)}?payment=return&subscription=1&reference=${reference}`;
+    const cancelUrl = `${origin}${roleHomePath(req.user.role)}?payment=cancel&subscription=1&reference=${reference}`;
     const redirectUrl = safeRedirectUrl(
       req.body && (req.body.redirectUrl !== undefined ? req.body.redirectUrl : req.body.redirect_url),
       origin,
-      '/parent.html?payment=return&subscription=1'
+      roleHomePath(req.user.role) + '?payment=return&subscription=1'
     );
     const webhookUrl = resolveSubscriptionWebhookUrl(req);
     if (!webhookUrl) {

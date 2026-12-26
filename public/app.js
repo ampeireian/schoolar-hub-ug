@@ -658,17 +658,53 @@
 
   function cleanPaymentReturnQuery() {
     try {
-      if (window.location.search && window.location.search.indexOf('payment=return') !== -1 && window.history && window.history.replaceState) {
+      if (window.location.search && (window.location.search.indexOf('payment=return') !== -1 || window.location.search.indexOf('payment=cancel') !== -1) && window.history && window.history.replaceState) {
         var cleanUrl = window.location.pathname + window.location.hash;
         window.history.replaceState(null, '', cleanUrl);
       }
     } catch (e) { /* ignore */ }
   }
 
+  /* Handle a NardoPay checkout return when there is no tracked pending
+   * deposit in localStorage (e.g. storage was cleared or the tab was closed
+   * and reopened). Uses ?reference= to query the stored payment status so the
+   * wallet is never credited by the browser return alone — only a verified
+   * webhook credits. Shows success/failed/pending state clearly. */
+  function handlePaymentReturn() {
+    try {
+      var search = window.location.search || '';
+      if (search.indexOf('payment=return') === -1 && search.indexOf('payment=cancel') === -1) return;
+      if (loadPendingDeposit()) return; /* checkPendingDeposit owns this case */
+
+      var match = /[?&]reference=([^&#]+)/.exec(search);
+      if (!match) {
+        cleanPaymentReturnQuery();
+        return;
+      }
+      var reference = decodeURIComponent(match[1].replace(/\+/g, ' '));
+      api('/api/payments/status', { method: 'POST', body: { referenceId: reference } }).then(function (res) {
+        var status = String((res && res.status) || '').toUpperCase();
+        var credited = !!(res && res.credited);
+        if (search.indexOf('payment=cancel') !== -1 && status !== 'SUCCESSFUL') {
+          toast('Payment was cancelled. Your wallet is unchanged.', 'error');
+        } else if (status === 'SUCCESSFUL' && credited) {
+          toast('Deposit confirmed by NardoPay. ' + money(res.netAmount) + ' credited.', 'success');
+        } else if (status === 'FAILED' || status === 'EXPIRED') {
+          toast('NardoPay payment was not completed (' + status + '). Wallet unchanged.', 'error');
+        } else {
+          toast('Payment return received (' + (status || 'pending') + ').', 'info');
+        }
+      }).catch(function () {
+        /* Best effort only; do not block the dashboard. */
+      }).then(function () {
+        cleanPaymentReturnQuery();
+      });
+    } catch (e) { /* ignore */ }
+  }
+
   function startNardoPayCheckout(data, userId) {
     var referenceId = (data && (data.referenceId || data.reference)) || '';
     var checkoutUrl = (data && data.checkoutUrl) || '';
-    var linkCode = (data && data.linkCode) || '';
     if (!referenceId || !checkoutUrl) return false;
     savePendingDeposit({
       referenceId: referenceId,
@@ -676,30 +712,11 @@
       amount: Number(data.amount || 0),
       createdAt: Date.now()
     });
-    /* Try NardoPay widget when linkCode is available; on success redirects
-     * to dashboard with ?payment=return so the parent sees the credited
-     * balance after hard reload. Fall back to hosted checkoutUrl when
-     * widget is not available (e.g. no linkCode, CSP blocked, etc.). */
-    if (linkCode && window.NardoPay) {
-      try {
-        NardoPay.init({
-          linkCode: linkCode,
-          onSuccess: function (result) {
-            /* result: {transaction_id, amount, currency, link_code} */
-            window.location.assign(window.location.pathname + '?payment=return');
-          },
-          onError: function (error) {
-            /* Show error in modal / console; fall through to hosted redirect */
-            console.error('NardoPay payment error:', error);
-          }
-        });
-        return true;
-      } catch (e) {
-        /* Widget init failed; fall through to hosted redirect */
-        console.error('NardoPay widget init error:', e);
-      }
-    }
-    /* Fallback: hosted checkout redirect */
+    /* Hosted NardoPay checkout redirect. NardoPay redirects back to the
+     * role dashboard with ?payment=return (or ?payment=cancel) after the
+     * customer completes or cancels; the dashboard polls /api/payments/status
+     * and credits/shows the result. The wallet is credited only by a verified
+     * NardoPay webhook, never by the browser return alone. */
     window.location.assign(checkoutUrl);
     return true;
   }
@@ -734,7 +751,6 @@
   function startSubscriptionCheckout(data) {
     var referenceId = (data && (data.referenceId || data.reference)) || '';
     var checkoutUrl = (data && data.checkoutUrl) || '';
-    var linkCode = (data && data.linkCode) || '';
     if (!referenceId || !checkoutUrl) return false;
     savePendingSubscription({
       referenceId: referenceId,
@@ -742,28 +758,10 @@
       term: data.term || '',
       createdAt: Date.now()
     });
-    /* Try NardoPay widget when linkCode is available; on success redirects
-     * to dashboard with ?payment=return&subscription=1 so the parent sees
-     * the unlocked status after hard reload. Fall back to hosted checkoutUrl
-     * when widget is not available. */
-    if (linkCode && window.NardoPay) {
-      try {
-        NardoPay.init({
-          linkCode: linkCode,
-          onSuccess: function (result) {
-            /* result: {transaction_id, amount, currency, link_code} */
-            window.location.assign(window.location.pathname + '?payment=return&subscription=1');
-          },
-          onError: function (error) {
-            console.error('NardoPay subscription payment error:', error);
-          }
-        });
-        return true;
-      } catch (e) {
-        console.error('NardoPay widget init error:', e);
-      }
-    }
-    /* Fallback: hosted checkout redirect */
+    /* Hosted NardoPay checkout redirect. NardoPay redirects back to the
+     * parent portal with ?payment=return&subscription=1 (or ?payment=cancel)
+     * after the customer completes or cancels; checkPendingSubscription
+     * polls /api/payments/subscription/status and shows the result. */
     window.location.assign(checkoutUrl);
     return true;
   }
@@ -4253,14 +4251,9 @@
         refreshParent();
       });
       /* Returning from NardoPay checkout without a tracked pending deposit:
-       * refresh the linked wallets and clear the return marker. Tracked
-       * deposits are verified and toasted by checkPendingDeposit above. */
-      if (window.location.search && window.location.search.indexOf('payment=return') !== -1 && !loadPendingDeposit()) {
-        refreshParent().then(function () {
-          toast('Payment return received. Wallet balances refreshed.', 'info');
-          cleanPaymentReturnQuery();
-        });
-      }
+       * query the stored payment by ?reference= so the return is acknowledged
+       * without ever crediting from the browser return alone. */
+      handlePaymentReturn();
     });
   }
 
@@ -5470,6 +5463,13 @@
         renderPending();
         renderUsers();
         paintSchoolPerformance('#saPerformance', '#saClassFilter', state.performance, state.classFilter);
+        /* Track any pending NardoPay deposit started from this portal so the
+         * dashboard return can poll and credit/show the result. */
+        checkPendingDeposit(state.users.filter(function (u) {
+          return String(u.role || '').toUpperCase() === 'STUDENT';
+        }).map(function (u) { return u.id; }), function () {
+          refreshSchoolAdmin();
+        });
       }).catch(function (err) {
         toast(errorMessage(err), 'error');
       });
@@ -5531,6 +5531,10 @@
     }
 
     refreshSchoolAdmin();
+    /* Returning from NardoPay checkout without a tracked pending deposit:
+     * query the stored payment by ?reference= so the return is acknowledged
+     * without ever crediting from the browser return alone. */
+    handlePaymentReturn();
   }
 
   /* ------------------------------------------------------------------ */
@@ -6147,6 +6151,11 @@
         state.schools = Array.isArray(results[1]) ? results[1] : [];
         state.users = Array.isArray(results[2]) ? results[2] : [];
         state.withdrawals = Array.isArray(results[3]) ? results[3] : [];
+        /* Track any pending NardoPay deposit started from this portal so the
+         * dashboard return can poll and credit/show the result. */
+        checkPendingDeposit(state.users.map(function (u) { return u.id; }), function () {
+          refreshAll();
+        });
         state.devSummary = results[4] || {};
         state.devLogs = Array.isArray(results[5]) ? results[5] : [];
         state.lockState = results[6] || {};
@@ -6540,6 +6549,10 @@
     }
 
     refreshAll();
+    /* Returning from NardoPay checkout without a tracked pending deposit:
+     * query the stored payment by ?reference= so the return is acknowledged
+     * without ever crediting from the browser return alone. */
+    handlePaymentReturn();
   }
 
   /* ------------------------------------------------------------------ */
@@ -7150,6 +7163,10 @@
       checkPendingDeposit(students().map(function (s) { return s.id; }), function () {
         refreshFinance();
       });
+      /* Returning from NardoPay checkout without a tracked pending deposit:
+       * query the stored payment by ?reference= so the return is acknowledged
+       * without ever crediting from the browser return alone. */
+      handlePaymentReturn();
     });
   }
 

@@ -2,7 +2,6 @@
 
 const path = require('path');
 const express = require('express');
-const crypto = require('crypto');
 const helmet = require('helmet');
 const cors = require('cors');
 const bodyParser = require('body-parser');
@@ -94,50 +93,10 @@ app.use(cors(function (req, callback) {
 app.use('/api/payments/nardo-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
 app.use('/api/payments/nardo-subscription-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
 
-/* Universal NardoPay webhook endpoint (raw body, signature verification). */
-app.use('/api/webhooks/nardopay', bodyParser.raw({ type: '*/*', limit: '512kb' }), async (req, res) => {
-  try {
-    const signature = req.headers['x-nardopay-signature'];
-    const secret = process.env.NARDOPAY_WEBHOOK_SECRET;
-
-    if (!secret) {
-      return res.status(503).send('Webhook secret not configured.');
-    }
-
-    // Verify signature using exact raw body
-    const expectedSig = crypto
-      .createHmac('sha256', secret)
-      .update(req.body) // req.body is a Buffer from raw parser
-      .digest('hex');
-
-    if (!signature || signature !== expectedSig) {
-      console.error('Invalid NardoPay signature at /api/webhooks/nardopay');
-      return res.status(401).send('Invalid signature');
-    }
-
-    const payload = JSON.parse(req.body.toString('utf8'));
-
-    // Process payment.completed events
-    if (payload.event === 'payment.completed' && payload.status === 'completed') {
-      const { transaction_id, client_reference_id, customer_id, amount } = payload.data || payload;
-
-      // Idempotency check: skip if already processed
-      // const exists = await db.transactions.findOne({ where: { external_id: transaction_id } });
-      // if (exists) return res.status(200).send('Already processed');
-
-      // TODO: Credit the wallet using customer_id / client_reference_id
-      // await db.wallets.increment('play_balance', { by: Number(amount), where: { user_id: customer_id } });
-
-      console.log(`Credited ${amount} to user ${customer_id} via /api/webhooks/nardopay`);
-    }
-
-    // Always return 200 OK fast so NardoPay stops retrying
-    res.status(200).send('OK');
-  } catch (err) {
-    console.error('Webhook handler error:', err);
-    res.status(500).send('Server Error'); // Tells NardoPay to retry
-  }
-});
+/* The only configured NardoPay webhook endpoint is /api/payments/nardo-webhook
+ * (routes/payment.js). The legacy /api/webhooks/nardopay path is intentionally
+ * not served: it must never silently acknowledge a webhook without crediting.
+ * Point NardoPay at https://schoolarhubug.com/api/payments/nardo-webhook. */
 
 /* Super-admin data tools: authenticate first, then allow bounded higher body
  * limits for CSV (1 MB) and whole-school JSON backups (4 MB). */
