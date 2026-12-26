@@ -66,8 +66,13 @@ const env = {
   PARTNERSHIP_HOST: (clean(process.env.PARTNERSHIP_HOST) || 'partnership.schoolarhubug.com').toLowerCase(),
   PAYMENTS_HOST: (clean(process.env.PAYMENTS_HOST) || 'payments.schoolarhubug.com').toLowerCase(),
 
-  /* Public forms relay to FormSubmit.co. Override only for local mock testing. */
+  /* Public forms relay to FormSubmit.co, with direct server mail delivery
+   * (sendmail) as the primary transport when available. */
   FORM_SUBMIT_URL: clean(process.env.FORM_SUBMIT_URL) || 'https://formsubmit.co/ajax/schoolarhubug@gmail.com',
+  PUBLIC_FORM_MAIL_TO: clean(process.env.PUBLIC_FORM_MAIL_TO) || clean(process.env.SUPPORT_EMAIL) || 'schoolarhubug@gmail.com',
+  PUBLIC_FORM_MAIL_FROM: clean(process.env.PUBLIC_FORM_MAIL_FROM) || 'no-reply@schoolarhubug.com',
+  SENDMAIL_PATH: clean(process.env.SENDMAIL_PATH) || '/usr/sbin/sendmail',
+  PUBLIC_FORM_MAIL_TRANSPORT: clean(process.env.PUBLIC_FORM_MAIL_TRANSPORT).toLowerCase() || 'auto',
 
   /* Yoola SMS (OTP delivery for password reset and phone verification). */
   YOOLA_API_KEY: clean(process.env.YOOLA_API_KEY),

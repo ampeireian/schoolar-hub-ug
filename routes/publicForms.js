@@ -16,6 +16,7 @@ const env = require('../config/env');
 const { logger } = require('../middleware/logger');
 const { listSchools } = require('../supabase');
 const { publicFormLimiter } = require('../middleware/security');
+const formMailer = require('../formMailer');
 
 const router = express.Router();
 
@@ -104,9 +105,12 @@ function formSubmitUrl() {
 
 function publicFormStatus() {
   const url = formSubmitUrl();
+  const local = formMailer.localMailStatus();
   return {
     provider: 'FormSubmit.co',
     relayConfigured: /^https?:\/\//i.test(url),
+    localMailAvailable: local.available,
+    deliveryPath: local.available ? 'local-mail-fallback-formsubmit' : 'formsubmit',
     /* Only enables non-delivering success-path checks when the app is wired
      * to a local mock relay outside production. */
     testRelay: env.NODE_ENV !== 'production' && !/^https:\/\/formsubmit\.co\//i.test(url)
@@ -434,7 +438,7 @@ function validatePartnership(body) {
 
 async function relayToFormSubmit(payload) {
   const controller = new AbortController();
-  const timer = setTimeout(function () { controller.abort(); }, 15000);
+  const timer = setTimeout(function () { controller.abort(); }, 12000);
   try {
     let response;
     try {
@@ -460,6 +464,21 @@ async function relayToFormSubmit(payload) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/* Deliver a validated public-form payload: direct server mail via sendmail
+ * when available, falling back to the FormSubmit.co relay. */
+async function deliverPublicForm(payload) {
+  if (formMailer.prefersLocalMailForRelay(formSubmitUrl())) {
+    try {
+      await formMailer.sendLocalFormEmail(payload);
+      return { transport: 'sendmail' };
+    } catch (err) {
+      logger.warn('Local public-form mail delivery failed, using FormSubmit: ' + (err && err.message ? err.message : 'unknown error'));
+    }
+  }
+  await relayToFormSubmit(payload);
+  return { transport: 'formsubmit' };
 }
 
 function relayError(res, next, err) {
@@ -561,7 +580,7 @@ router.post('/careers/application', async function (req, res, next) {
     };
 
     try {
-      await relayToFormSubmit(payload);
+      await deliverPublicForm(payload);
     } catch (err) {
       return relayError(res, next, err);
     }
@@ -626,7 +645,7 @@ router.post('/data-protection/accept', async function (req, res, next) {
     };
 
     try {
-      await relayToFormSubmit(payload);
+      await deliverPublicForm(payload);
     } catch (err) {
       return relayError(res, next, err);
     }
@@ -690,7 +709,7 @@ router.post('/partnerships/application', async function (req, res, next) {
     };
 
     try {
-      await relayToFormSubmit(payload);
+      await deliverPublicForm(payload);
     } catch (err) {
       return relayError(res, next, err);
     }

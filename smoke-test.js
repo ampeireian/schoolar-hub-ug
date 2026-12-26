@@ -22,6 +22,7 @@ const http = require('http');
 const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const { determinePayoutTier } = require('./quizEngine');
+const formMailer = require('./formMailer');
 
 const BASE = String(process.env.SMOKE_BASE || 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const NARDO_MOCK_PORT = parseInt(process.env.SMOKE_NARDO_MOCK_PORT || '43111', 10);
@@ -1813,6 +1814,32 @@ async function main() {
   const formStatus = await req('GET', '/api/public/forms/status');
   check('Public form status reports the FormSubmit relay as configured', ok(formStatus) && formStatus.data && formStatus.data.provider === 'FormSubmit.co' && formStatus.data.relayConfigured === true);
   check('Public form status never exposes the relay URL or secrets', ok(formStatus) && !/https?:\/\//i.test(JSON.stringify(formStatus.data)));
+  check('Public form status reports local mail availability and delivery path safely', ok(formStatus) && typeof formStatus.data.localMailAvailable === 'boolean' && ['local-mail-fallback-formsubmit', 'formsubmit'].indexOf(formStatus.data.deliveryPath) !== -1);
+
+  const mailBuilt = formMailer.buildFormEmail({
+    _subject: '[SH-TEST] Hello é',
+    _replyto: 'aisha@example.com',
+    _template: 'table',
+    message: 'Line one\r\nLine two',
+    phone: '256700123456'
+  });
+  const mailHeaders = mailBuilt.message.split('\r\n\r\n')[0] || '';
+  check('Local form mail builder creates a UTF-8 multipart email to the support inbox',
+    mailBuilt.to === 'schoolarhubug@gmail.com' &&
+    /^From: Schoolar Hub UG <no-reply@schoolarhubug\.com>$/m.test(mailHeaders) &&
+    /^Reply-To: <aisha@example\.com>$/mi.test(mailHeaders) &&
+    /multipart\/alternative; boundary=/.test(mailHeaders) &&
+    /^Subject: =\?UTF-8\?B\?/m.test(mailHeaders),
+    mailBuilt.to + ' ' + mailBuilt.subject);
+  const mailInjection = formMailer.buildFormEmail({
+    _subject: 'Hello\r\nBcc: evil@example.com',
+    _replyto: 'bad@example.com\r\nBcc: evil@example.com',
+    message: 'Line one\r\nLine two'
+  });
+  const injectionHeaders = mailInjection.message.split('\r\n\r\n')[0] || '';
+  check('Local form mail builder prevents header injection from subject and reply-to',
+    !/^Bcc:/mi.test(injectionHeaders) && !/^Reply-To:/mi.test(injectionHeaders) &&
+    /^Subject: Hello Bcc: evil@example\.com$/m.test(injectionHeaders));
   const formMockMode = formStatus.data && formStatus.data.testRelay === true;
 
   const careerBase = {
