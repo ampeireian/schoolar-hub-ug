@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
@@ -30,6 +31,25 @@ const publicFormsRoutes = require('./routes/publicForms');
 
 const app = express();
 const publicDir = path.join(__dirname, 'public');
+/* DirectAdmin/LiteSpeed serves files from the application root before Express.
+ * A copy of any public/ page or asset in the app root bypasses Helmet CSP,
+ * no-cache headers and subdomain routing, which makes deploys look stale. */
+function publicRootDuplicates() {
+  const names = [
+    'index.html', 'login.html', 'parent.html', 'student.html', 'teacher.html',
+    'admin.html', 'finance.html', 'school-admin.html', 'style.css', 'app.js',
+    'logo.png', 'favicon.svg'
+  ];
+  return names.filter(function (name) {
+    try { return fs.existsSync(path.join(__dirname, name)); } catch (e) { return false; }
+  });
+}
+
+function publicRootDuplicateWarning() {
+  const duplicates = publicRootDuplicates();
+  if (!duplicates.length) return '';
+  return 'Remove duplicate root-level public files so Express serves public/ (LiteSpeed is currently serving them directly): ' + duplicates.join(', ');
+}
 app.disable('x-powered-by');
 /* LiteSpeed's lsnode.js reports the web server connection as loopback. Trust
  * only loopback proxies so req.ip (rate limits, consent records, logs) uses
@@ -118,6 +138,7 @@ app.get('/api/health', function (req, res) {
   const nardoConfigured = nardoPayConfigured();
   const subscriptionConfigured = nardoSubscriptionConfigured();
   const production = env.NODE_ENV === 'production';
+  const rootDupWarning = publicRootDuplicateWarning();
   let healthStatus = 'healthy';
   if (production && !state.reachable) {
     healthStatus = 'degraded';
@@ -129,6 +150,7 @@ app.get('/api/health', function (req, res) {
     timestamp: new Date().toISOString(),
     environment: env.NODE_ENV,
     mode: state.reachable ? 'live' : (production ? 'unavailable' : 'in-memory'),
+    warnings: rootDupWarning ? [rootDupWarning] : [],
     checks: {
       database: {
         status: databaseStatus,
@@ -393,6 +415,11 @@ function start() {
             ', NardoPay: ' + (nardoPayConfigured() ? 'configured' : 'not-configured') +
             ', SMS: ' + sms.getMode() + ')'
           );
+          const rootDupWarning = publicRootDuplicateWarning();
+          if (rootDupWarning) {
+            logger.warn(rootDupWarning);
+            if (isHostingRuntime()) console.error('[startup] WARNING: ' + rootDupWarning);
+          }
           resolve(server);
         });
       } catch (err) {

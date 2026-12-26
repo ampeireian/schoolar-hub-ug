@@ -1903,6 +1903,8 @@ body[data-page="login"] { background: #0e1712; }
   text-transform: none;
 }
 .auth-text-link {
+  background: transparent;
+  border: 0;
   color: #ffd7d2;
   font-size: 0.78rem;
   font-weight: 650;
@@ -1911,6 +1913,18 @@ body[data-page="login"] { background: #0e1712; }
   padding: 2px 0;
 }
 .auth-text-link:hover { color: #fffdf8; text-decoration: underline; text-underline-offset: 3px; }
+.auth-card .auth-switch {
+  color: rgba(255, 253, 248, 0.82);
+  font-size: 0.9rem;
+}
+.auth-card .auth-switch .auth-text-link {
+  font-size: inherit;
+  font-weight: 650;
+  color: #ffd7d2;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-card .auth-switch .auth-text-link:hover { color: #fffdf8; }
 
 .auth-input-wrap {
   display: flex;

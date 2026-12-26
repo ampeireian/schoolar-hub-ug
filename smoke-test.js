@@ -303,6 +303,7 @@ async function main() {
   check('health reports NardoPay deposit status as configured or not-configured', health.data && health.data.checks && health.data.checks.nardoPay && ['configured', 'not-configured'].indexOf(health.data.checks.nardoPay.status) !== -1, health.data && health.data.checks && health.data.checks.nardoPay && health.data.checks.nardoPay.status);
   check('health reports parent term subscription status and 5,000 UGX amount', health.data && health.data.checks && health.data.checks.subscription && ['configured', 'not-configured'].indexOf(health.data.checks.subscription.status) !== -1 && Number(health.data.checks.subscription.amountUgx) === 5000, health.data && health.data.checks && health.data.checks.subscription && JSON.stringify(health.data.checks.subscription));
   check('health reports SMS status as configured or simulated', health.data && health.data.checks && health.data.checks.sms && ['configured', 'simulated'].indexOf(health.data.checks.sms.status) !== -1, health.data && health.data.checks && health.data.checks.sms && health.data.checks.sms.status);
+  check('health reports no root-level public duplicates in a clean deployment', health.data && Array.isArray(health.data.warnings) && health.data.warnings.length === 0, health.data && JSON.stringify(health.data.warnings));
 
   const pages = [
     { path: '/index.html', page: 'landing' },
@@ -359,9 +360,15 @@ async function main() {
     'status ' + faviconSvgRes.status);
   check('Every public and portal page links logo.png as its favicon and apple-touch-icon',
     Object.keys(pageTexts).every(function (p) {
-      return /rel="icon" type="image\/png" href="\/?logo\.png"/.test(pageTexts[p]) &&
-        /rel="apple-touch-icon" href="\/?logo\.png"/.test(pageTexts[p]) &&
+      return /rel="icon" type="image\/png" href="\/?logo\.png(?:\?v=\d+)?"/.test(pageTexts[p]) &&
+        /rel="apple-touch-icon" href="\/?logo\.png(?:\?v=\d+)?"/.test(pageTexts[p]) &&
         pageTexts[p].indexOf('favicon.svg') === -1;
+    }));
+  check('Every page loads versioned cache-busting style.css, app.js and logo.png URLs',
+    Object.keys(pageTexts).every(function (p) {
+      return /href="\/?style\.css\?v=\d+"/.test(pageTexts[p]) &&
+        /src="\/?app\.js\?v=\d+"/.test(pageTexts[p]) &&
+        /logo\.png\?v=\d+/.test(pageTexts[p]);
     }));
 
   const indexHeaders = pageResponses['/index.html'].headers;
@@ -375,6 +382,10 @@ async function main() {
   const cssRes = await req('GET', '/style.css');
   const css = String(cssRes.text || '');
   check('GET /style.css returns the design system', cssRes.status === 200 && css.indexOf('--color-accent-primary') !== -1);
+  check('Auth text-link buttons reset browser button chrome and stay readable on the dark login card',
+    /\.auth-text-link\s*\{[^}]*background:\s*transparent[^}]*border:\s*0/.test(css) &&
+    /\.auth-card \.auth-switch\s*\{[^}]*color:\s*rgba\(255, 253, 248/.test(css) &&
+    /\.auth-card \.auth-switch \.auth-text-link\s*\{[^}]*text-decoration:\s*underline/.test(css));
   check('CSS contains EduDash portal layout rules', css.indexOf('.portal-shell') !== -1 && css.indexOf('.portal-sidebar') !== -1 && css.indexOf('.stats-grid') !== -1 && css.indexOf('.donut-ring') !== -1);
   check('CSS supports reduced motion', css.indexOf('prefers-reduced-motion') !== -1);
   check('CSS includes mobile sidebar behaviour', css.indexOf('@media (max-width: 1024px)') !== -1 && css.indexOf('translateX(-106%)') !== -1);
@@ -430,7 +441,7 @@ async function main() {
   check('Schools page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(schoolsCsp) && /script-src-attr\s+'none'/.test(schoolsCsp) && /frame-ancestors\s+'none'/.test(schoolsCsp) && String(schoolsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
   check('Schools page has search controls and directory containers', ['id="schoolSearchForm"', 'id="schoolSearch"', 'id="schoolSearchClear"', 'id="schoolDirectoryStatus"', 'id="schoolDirectoryList"', 'role="search"', 'aria-live="polite"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page table of contents links to matching section anchors', ['before-you-search', 'school-directory', 'find-code', 'register-school', 'join-partnership', 'contact-schools'].every(function (id) { return schoolsText.indexOf('href="#' + id + '"') !== -1 && schoolsText.indexOf('id="' + id + '"') !== -1; }));
-  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css"', 'src="/app.js"', 'src="/logo.png"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
+  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css?v=20261226"', 'src="/app.js?v=20261226"', 'src="/logo.png?v=20261226"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page explains approved-only listings, sign-in codes and terms', ['Approved schools only', '8% developer fee', 'UGX 5,000 per term', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   const landingText = pageTexts['/index.html'];
   const loginText = pageTexts['/login.html'];
@@ -444,7 +455,7 @@ async function main() {
   const paymentsCsp = String(paymentsPageRes.headers.get('content-security-policy') || '');
   check('Payments page has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(paymentsText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(paymentsText));
   check('Payments page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(paymentsCsp) && /script-src-attr\s+'none'/.test(paymentsCsp) && /frame-ancestors\s+'none'/.test(paymentsCsp) && String(paymentsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
-  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css"', 'src="/app.js"', 'src="/logo.png"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
+  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css?v=20261226"', 'src="/app.js?v=20261226"', 'src="/logo.png?v=20261226"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
   check('Payments page table of contents links to matching section anchors', ['deposits', 'subscription', 'withdrawals', 'fees'].every(function (id) { return paymentsText.indexOf('href="#' + id + '"') !== -1 && paymentsText.indexOf('id="' + id + '"') !== -1; }));
   check('Payments page explains the 8% developer fee, UGX 5,000 term subscription, deposits and withdrawals', ['8% developer fee', 'UGX 5,000 per parent per term', 'UGX 400', 'UGX 4,600', 'UGX 160', 'UGX 1,840', 'UGX 800', 'UGX 9,200', 'Student deposits', 'Withdrawal requests', 'NardoPay', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
 
