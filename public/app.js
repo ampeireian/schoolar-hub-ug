@@ -3661,6 +3661,15 @@
       checkPendingDeposit(state.children.map(function (c) { return c.id; }), function () {
         refreshParent();
       });
+      /* Returning from NardoPay checkout without a tracked pending deposit:
+       * refresh the linked wallets and clear the return marker. Tracked
+       * deposits are verified and toasted by checkPendingDeposit above. */
+      if (window.location.search && window.location.search.indexOf('payment=return') !== -1 && !loadPendingDeposit()) {
+        refreshParent().then(function () {
+          toast('Payment return received. Wallet balances refreshed.', 'info');
+          cleanPaymentReturnQuery();
+        });
+      }
     });
   }
 

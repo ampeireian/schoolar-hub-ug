@@ -36,11 +36,9 @@ services:
         value: false
       - key: CORS_ORIGIN
         sync: false
-      - key: SUPABASE_URL
+      - key: DATABASE_URL
         sync: false
-      - key: SUPABASE_ANON_KEY
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
+      - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: NARDOPAY_API_KEY
         sync: false
