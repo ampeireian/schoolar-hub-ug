@@ -244,13 +244,14 @@ function pgValue(value) {
   return value;
 }
 
-function insertParts(table, data) {
+function insertParts(table, data, conflictClause) {
   const keys = Object.keys(data).filter(function (k) { return data[k] !== undefined; });
   const cols = keys.map(function (k) { return '"' + k + '"'; }).join(', ');
   const params = keys.map(function (k) { return pgValue(data[k]); });
   const holders = keys.map(function (_, i) { return '$' + (i + 1); }).join(', ');
   return {
-    sql: 'insert into public.' + table + ' (' + cols + ') values (' + holders + ') returning *',
+    sql: 'insert into public.' + table + ' (' + cols + ') values (' + holders + ')' +
+      (conflictClause ? ' ' + conflictClause : '') + ' returning *',
     params: params
   };
 }
@@ -263,7 +264,7 @@ function updateParts(table, patch, whereCol, whereVal) {
   return {
     sql: 'update public.' + table + ' set ' +
       keys.map(function (k, i) { return '"' + k + '" = $' + (i + 1); }).join(', ') +
-      ' where ' + whereCol + ' = $' + keys.length + ' returning *',
+      ' where ' + whereCol + ' = $' + (keys.length + 1) + ' returning *',
     params: params
   };
 }
@@ -840,8 +841,8 @@ async function createWallet(userId, playBalance, savingsBalance) {
       savings_balance: round2(savingsBalance || 0),
       created_at: nowIso()
     };
-    const ins = insertParts('wallets', payload);
-    const result = await pool.query(ins.sql + ' on conflict (user_id) do nothing', ins.params);
+    const ins = insertParts('wallets', payload, 'on conflict (user_id) do nothing');
+    const result = await pool.query(ins.sql, ins.params);
     if (result.rows[0]) return result.rows[0];
     const again = await pool.query('select * from public.wallets where user_id = $1 limit 1', [userId]);
     return again.rows[0] || null;
