@@ -84,7 +84,7 @@ Confirm these exist directly in the app root: `server.js`, `package.json`, `pack
 
 ### Step 2 — Production `.env`
 
-If the app root does not already have a `.env`, copy `.env.example` to `.env` and fill in production values (Supabase URL/keys, NardoPay keys, SMS keys, `TOKEN_SECRET`, bootstrap admin, `NODE_ENV=production`, `PORT` if DirectAdmin does not supply one). In production keep `YOOLA_SIMULATE=false`, `YOOLA_SANDBOX=false` and `EXPOSE_RESET_CODE=false`. Never commit `.env`.
+If the app root does not already have a `.env`, copy `.env.example` to `.env` and fill in production values: the Neon PostgreSQL connection strings `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct), NardoPay keys and webhook secrets, SMS keys, `TOKEN_SECRET`, bootstrap admin credentials, and `NODE_ENV=production`. `config/env.js` loads `.env` from the application root, so a `.env` uploaded through DirectAdmin File Manager is read by the Node app; alternatively set the same variables in the DirectAdmin Node.js screen. Leave `PORT` unset unless DirectAdmin does not supply the LiteSpeed/Passenger socket. In production keep `YOOLA_SIMULATE=false`, `YOOLA_SANDBOX=false` and `EXPOSE_RESET_CODE=false`. Never commit `.env` or place Neon credentials in source files.
 
 ### Step 2a — Protect source files, logs and raw `public/` (required)
 
