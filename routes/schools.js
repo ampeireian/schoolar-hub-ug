@@ -8,10 +8,12 @@ const {
   getSchoolByCode,
   createSchool,
   updateSchool,
+  deleteSchool,
   listUsers,
   findUserByEmail,
   getUserById,
   createUser,
+  deleteUser,
   createWallet,
   updateUser
 } = require('../supabase');
@@ -94,37 +96,65 @@ router.post('/register', validateSchoolRegistration, async function (req, res, n
     }
 
     const code = await nextSchoolCode();
-    const owner = await createUser({
-      username: ownerName,
-      email: ownerEmail,
-      role: 'SCHOOL_ADMIN',
-      password: String(body.ownerPassword),
-      phone_number: phone,
-      school_name: name,
-      school_code: code,
-      class_name: null,
-      parent_id: null,
-      approved: false,
-      created_at: new Date().toISOString()
-    });
-    await createWallet(owner.id, 0, 0);
-
+    const createdAt = new Date().toISOString();
+    /* users.school_code is a foreign key to schools.code, so the school row
+     * must exist before the owner account is inserted. Create the school
+     * first, attach the owner afterwards, and roll back this school's rows
+     * if any later step fails. */
     const school = await createSchool({
       name: name,
       code: code,
-      owner_user_id: owner.id,
+      owner_user_id: null,
       approved: false,
-      created_at: new Date().toISOString()
+      created_at: createdAt
     });
 
-    return res.status(201).json({
-      message: 'School registered. A super administrator must approve it before the owner can sign in.',
-      name: name,
-      code: code,
-      ownerEmail: ownerEmail,
-      school: school,
-      owner: publicUser(owner)
-    });
+    let owner = null;
+    try {
+      owner = await createUser({
+        username: ownerName,
+        email: ownerEmail,
+        role: 'SCHOOL_ADMIN',
+        password: String(body.ownerPassword),
+        phone_number: phone,
+        school_name: name,
+        school_code: code,
+        class_name: null,
+        parent_id: null,
+        approved: false,
+        created_at: createdAt
+      });
+      await createWallet(owner.id, 0, 0);
+      const updatedSchool = await updateSchool(code, { owner_user_id: owner.id });
+      if (!updatedSchool) {
+        const err = new Error('School owner could not be attached.');
+        err.status = 500;
+        throw err;
+      }
+
+      return res.status(201).json({
+        message: 'School registered. A super administrator must approve it before the owner can sign in.',
+        name: name,
+        code: code,
+        ownerEmail: ownerEmail,
+        school: updatedSchool,
+        owner: publicUser(owner)
+      });
+    } catch (err) {
+      if (owner) {
+        try {
+          await deleteUser(owner.id);
+        } catch (cleanupErr) {
+          console.error('[schools/register] Failed to remove owner after registration error:', (cleanupErr && cleanupErr.message) || cleanupErr);
+        }
+      }
+      try {
+        await deleteSchool(code);
+      } catch (cleanupErr) {
+        console.error('[schools/register] Failed to remove school after registration error:', (cleanupErr && cleanupErr.message) || cleanupErr);
+      }
+      return next(err);
+    }
   } catch (err) {
     return next(err);
   }

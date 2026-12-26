@@ -636,6 +636,12 @@ async function main() {
   const regA = await req('POST', '/api/schools/register', schoolPayloadA);
   check('School A registers successfully (201)', regA.status === 201, 'status ' + regA.status);
   check('Registration returns a generated SCH-nnn code', regA.data && /^SCH-\d{3,}$/.test(String(regA.data.code || '')), regA.data && regA.data.code);
+  check('Registration creates the school before linking its owner account',
+    regA.data && regA.data.school && regA.data.owner &&
+      regA.data.school.code === regA.data.code &&
+      String(regA.data.school.owner_user_id) === String(regA.data.owner.id) &&
+      regA.data.owner.school_code === regA.data.code &&
+      regA.data.owner.role === 'SCHOOL_ADMIN');
   check('Registration does not return a temporary school password', regA.data && regA.data.temporaryPassword === undefined);
   check('Registration echoes the owner email', regA.data && regA.data.ownerEmail === ownerAEmail);
   U.codeA = regA.data && regA.data.code;

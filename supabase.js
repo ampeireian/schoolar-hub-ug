@@ -546,6 +546,23 @@ async function updateSchool(schoolCode, patch) {
   });
 }
 
+async function deleteSchool(schoolCode) {
+  const normalized = String(schoolCode || '').trim().toUpperCase();
+  if (!normalized) return false;
+  return withLive(async function (pool) {
+    const result = await pool.query('delete from public.schools where upper(code) = $1', [normalized]);
+    return result.rowCount > 0;
+  }, async function () {
+    const index = memStore.schools.findIndex(function (s) { return String(s.code || '').toUpperCase() === normalized; });
+    if (index === -1) return false;
+    memStore.schools.splice(index, 1);
+    memStore.users.forEach(function (u) {
+      if (String(u.school_code || '').toUpperCase() === normalized) u.school_code = null;
+    });
+    return true;
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Users                                                               */
 /* ------------------------------------------------------------------ */
@@ -674,6 +691,8 @@ async function createUser(data) {
     const row = await runInsert('users', payload);
     return normalizeUserRow(row);
   }, async function () {
+    const schoolCode = data.school_code ? String(data.school_code).trim().toUpperCase() : null;
+    if (schoolCode) assertMemorySchoolExists(schoolCode);
     const id = nextId('users', 'users');
     const row = {
       id: id,
@@ -685,7 +704,7 @@ async function createUser(data) {
       phone_number: data.phone_number || null,
       phone_verified: data.phone_verified === true,
       school_name: data.school_name || null,
-      school_code: data.school_code ? String(data.school_code).toUpperCase() : null,
+      school_code: schoolCode,
       class_name: data.class_name || null,
       parent_id: data.parent_id === undefined || data.parent_id === '' ? null : data.parent_id,
       approved: data.approved !== false,
@@ -694,6 +713,39 @@ async function createUser(data) {
     };
     memStore.users.push(row);
     return clone(row);
+  });
+}
+
+function assertMemorySchoolExists(schoolCode) {
+  const code = String(schoolCode || '').trim().toUpperCase();
+  const exists = memStore.schools.some(function (s) {
+    return String(s.code || '').trim().toUpperCase() === code;
+  });
+  if (!exists) {
+    const err = new Error('insert or update on table "users" violates foreign key constraint "users_school_code_fkey"');
+    err.code = '23503';
+    err.status = 400;
+    throw err;
+  }
+}
+
+async function deleteUser(id) {
+  if (id === null || id === undefined || id === '') return false;
+  return withLive(async function (pool) {
+    const result = await pool.query('delete from public.users where id = $1', [id]);
+    return result.rowCount > 0;
+  }, async function () {
+    const index = memStore.users.findIndex(function (u) { return sameValue(u.id, id); });
+    if (index === -1) return false;
+    memStore.users.splice(index, 1);
+    memStore.wallets = memStore.wallets.filter(function (w) { return !sameValue(w.user_id, id); });
+    memStore.users.forEach(function (u) {
+      if (sameValue(u.parent_id, id)) u.parent_id = null;
+    });
+    memStore.schools.forEach(function (s) {
+      if (sameValue(s.owner_user_id, id)) s.owner_user_id = null;
+    });
+    return true;
   });
 }
 
@@ -711,6 +763,7 @@ async function updateUser(id, patch) {
     const row = await runUpdate('users', cleanPatch, 'id', id);
     return normalizeUserRow(row);
   }, async function () {
+    if (cleanPatch.school_code) assertMemorySchoolExists(cleanPatch.school_code);
     const row = memStore.users.find(function (u) { return sameValue(u.id, id); });
     if (!row) return null;
     Object.assign(row, cleanPatch);
@@ -2737,6 +2790,7 @@ module.exports = {
   getSchoolByCode,
   createSchool,
   updateSchool,
+  deleteSchool,
 
   /* users */
   listUsers,
@@ -2745,6 +2799,7 @@ module.exports = {
   getUserById,
   getUserByAuthId,
   createUser,
+  deleteUser,
   updateUser,
   updateUserPassword,
   linkParentToStudent,
