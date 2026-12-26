@@ -509,7 +509,7 @@ async function createSchool(data) {
   return withLive(async function (pool) {
     const payload = pick(Object.assign({}, data, { approved: data.approved === true, created_at: data.created_at || nowIso() }),
       ['name', 'code', 'owner_user_id', 'approved', 'created_at']);
-    payload.code = String(payload.code || '').toUpperCase();
+    payload.code = String(payload.code || '').trim().toUpperCase();
     return runInsert('schools', payload);
   }, async function () {
     const row = {
@@ -680,7 +680,7 @@ async function createUser(data) {
       phone_number: data.phone_number || null,
       phone_verified: data.phone_verified === true,
       school_name: data.school_name || null,
-      school_code: data.school_code ? String(data.school_code).toUpperCase() : null,
+      school_code: data.school_code ? String(data.school_code).trim().toUpperCase() : null,
       class_name: data.class_name || null,
       parent_id: data.parent_id === undefined || data.parent_id === '' ? null : data.parent_id,
       approved: data.approved !== false,

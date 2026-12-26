@@ -215,15 +215,16 @@ router.post('/register', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), vali
       let school = null;
       let schoolCode = null;
       if (role !== 'ADMIN') {
-        schoolCode = callerRole === 'ADMIN'
+        const requestedSchoolCode = callerRole === 'ADMIN'
           ? String(body.schoolCode || '').trim().toUpperCase()
           : String(req.user.school_code || '').trim().toUpperCase();
-        if (!schoolCode) return res.status(400).json({ message: 'Choose a school for this user.' });
-        school = await getSchoolByCode(schoolCode);
+        if (!requestedSchoolCode) return res.status(400).json({ message: 'Choose a school for this user.' });
+        school = await getSchoolByCode(requestedSchoolCode);
         if (!school) return res.status(400).json({ message: 'Unknown school code.' });
-        if (callerRole === 'SCHOOL_ADMIN' && !sameValue(req.user.school_code, schoolCode)) {
+        if (callerRole === 'SCHOOL_ADMIN' && !sameValue(String(req.user.school_code || '').trim().toUpperCase(), String(school.code || '').trim().toUpperCase())) {
           return res.status(403).json({ message: 'You can only add users to your own school.' });
         }
+        schoolCode = school.code;
       }
 
       const email = String(body.email || '').trim().toLowerCase();
@@ -241,7 +242,7 @@ router.post('/register', requireAuth, requireRole('ADMIN', 'SCHOOL_ADMIN'), vali
         if (String(parent.role || '').toUpperCase() !== 'PARENT') {
           return res.status(400).json({ message: 'That email belongs to an account with a different role.' });
         }
-        if (!sameValue(parent.school_code, schoolCode)) {
+        if (String(parent.school_code || '').trim().toUpperCase() !== String(schoolCode || '').trim().toUpperCase()) {
           return res.status(400).json({ message: 'The parent must belong to the same school as the student.' });
         }
         if (parent.approved === false) {

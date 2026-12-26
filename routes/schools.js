@@ -108,6 +108,12 @@ router.post('/register', validateSchoolRegistration, async function (req, res, n
       approved: false,
       created_at: createdAt
     });
+    const schoolCode = school && school.code;
+    if (!schoolCode) {
+      const err = new Error('School could not be created.');
+      err.status = 500;
+      throw err;
+    }
 
     let owner = null;
     try {
@@ -118,14 +124,14 @@ router.post('/register', validateSchoolRegistration, async function (req, res, n
         password: String(body.ownerPassword),
         phone_number: phone,
         school_name: name,
-        school_code: code,
+        school_code: schoolCode,
         class_name: null,
         parent_id: null,
         approved: false,
         created_at: createdAt
       });
       await createWallet(owner.id, 0, 0);
-      const updatedSchool = await updateSchool(code, { owner_user_id: owner.id });
+      const updatedSchool = await updateSchool(schoolCode, { owner_user_id: owner.id });
       if (!updatedSchool) {
         const err = new Error('School owner could not be attached.');
         err.status = 500;
@@ -135,7 +141,7 @@ router.post('/register', validateSchoolRegistration, async function (req, res, n
       return res.status(201).json({
         message: 'School registered. A super administrator must approve it before the owner can sign in.',
         name: name,
-        code: code,
+        code: schoolCode,
         ownerEmail: ownerEmail,
         school: updatedSchool,
         owner: publicUser(owner)
@@ -149,7 +155,7 @@ router.post('/register', validateSchoolRegistration, async function (req, res, n
         }
       }
       try {
-        await deleteSchool(code);
+        await deleteSchool(schoolCode);
       } catch (cleanupErr) {
         console.error('[schools/register] Failed to remove school after registration error:', (cleanupErr && cleanupErr.message) || cleanupErr);
       }

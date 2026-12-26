@@ -387,7 +387,7 @@ router.post('/users/import', writeLimiter, async function (req, res, next) {
           username: username,
           email: email,
           role: role,
-          schoolCode: role === 'ADMIN' ? null : rawSchoolCode,
+          schoolCode: role === 'ADMIN' ? null : school.code,
           schoolName: role === 'ADMIN' ? 'Schoolar Hub UG' : school.name,
           phone: phone,
           className: role === 'STUDENT' ? (rawClass || null) : null,
@@ -417,7 +417,7 @@ router.post('/users/import', writeLimiter, async function (req, res, next) {
         let parentProblem = null;
         if (!existingParent && !plannedParent) parentProblem = 'Parent email is not registered or included as a valid PARENT row.';
         else if (parentRole !== 'PARENT') parentProblem = 'Parent email belongs to a ' + parentRole + ' account, not a PARENT.';
-        else if (!parentSchool || parentSchool !== plan.schoolCode) parentProblem = 'Parent must belong to the same school as the student.';
+        else if (!parentSchool || parentSchool !== String(plan.schoolCode || '').toUpperCase()) parentProblem = 'Parent must belong to the same school as the student.';
         else if (!parentApproved) parentProblem = 'Parent account is pending approval.';
         if (parentProblem) {
           skipped.push({ row: plan.row, email: plan.email, username: plan.username, message: parentProblem });
@@ -1156,6 +1156,7 @@ router.post('/schools/import', writeLimiter, async function (req, res, next) {
         approved: bundle.school.approved === true,
         created_at: bundle.school.created_at
       });
+      code = school.code;
 
       const newIdByRef = dict();
       const credentials = [];
