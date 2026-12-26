@@ -125,6 +125,442 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Searchable select (accessible combobox on top of a native select)  */
+  /* ------------------------------------------------------------------ */
+  /* The native select stays in the form (so existing code can keep using
+   * .value and change events). A search box and filtered option list are
+   * added alongside it. Calling enhanceSearchableSelect twice is safe. */
+
+  var comboSeq = 0;
+
+  function enhanceSearchableSelect(select, opts) {
+    if (!select || select.tagName !== 'SELECT') return null;
+    if (select.__comboApi) return select.__comboApi;
+    opts = opts || {};
+
+    var seq = ++comboSeq;
+    var baseId = select.id || ('combo' + seq);
+    var listId = baseId + 'List';
+    var inputId = baseId + 'Search';
+
+    var wrap = document.createElement('div');
+    wrap.className = 'combo' + (opts.className ? ' ' + opts.className : '');
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(select);
+
+    select.classList.add('combo-native');
+    select.setAttribute('tabindex', '-1');
+    select.setAttribute('aria-hidden', 'true');
+    select.setAttribute('data-searchable', '1');
+
+    if (select.id) {
+      try {
+        Array.prototype.slice.call(document.querySelectorAll('label[for="' + select.id + '"]')).forEach(function (label) {
+          label.setAttribute('for', inputId);
+        });
+      } catch (e) { /* ignore selector issues */ }
+    }
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.id = inputId;
+    input.className = opts.inputClass || 'input combo-input';
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('aria-controls', listId);
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('spellcheck', 'false');
+    if (select.getAttribute('aria-describedby')) input.setAttribute('aria-describedby', select.getAttribute('aria-describedby'));
+    if (select.getAttribute('aria-label')) input.setAttribute('aria-label', select.getAttribute('aria-label'));
+
+    var caret = document.createElement('span');
+    caret.className = 'combo-caret';
+    caret.setAttribute('aria-hidden', 'true');
+
+    var list = document.createElement('ul');
+    list.className = 'combo-list' + (opts.darkList ? ' combo-list-dark' : '');
+    list.id = listId;
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+
+    wrap.appendChild(input);
+    wrap.appendChild(caret);
+    var staleList = document.getElementById(listId);
+    if (staleList && staleList.parentNode) staleList.parentNode.removeChild(staleList);
+    document.body.appendChild(list);
+
+    var nativeDesc = null;
+    try { nativeDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value'); }
+    catch (e) { nativeDesc = null; }
+    function nativeGet() { return nativeDesc ? nativeDesc.get.call(select) : select.value; }
+    function nativeSet(value) { if (nativeDesc) nativeDesc.set.call(select, value); else select.value = value; }
+
+    var state = { open: false, query: '', active: -1, visible: [] };
+    var selectOnMouseUp = false;
+    var pointerFocus = false;
+
+    function readOptions() {
+      return Array.prototype.slice.call(select.options || []).map(function (opt) {
+        return {
+          value: String(opt.value),
+          label: String(opt.textContent || opt.label || '').replace(/\s+/g, ' ').trim(),
+          disabled: Boolean(opt.disabled)
+        };
+      });
+    }
+
+    function selectedOption() {
+      var current = String(nativeGet() || '');
+      var all = readOptions();
+      for (var i = 0; i < all.length; i += 1) {
+        if (all[i].value === current) return all[i];
+      }
+      return null;
+    }
+
+    function placeholderText() {
+      var all = readOptions();
+      for (var i = 0; i < all.length; i += 1) {
+        if (all[i].value === '') return all[i].label || opts.placeholder || 'Select…';
+      }
+      return opts.placeholder || 'Select…';
+    }
+
+    function syncDisabled() {
+      input.disabled = Boolean(select.disabled);
+    }
+
+    function syncFromSelect() {
+      var selected = selectedOption();
+      var empty = !selected || selected.value === '';
+      input.value = empty ? '' : selected.label;
+      input.placeholder = placeholderText();
+      syncDisabled();
+      if (state.open) renderList(true);
+    }
+
+    function paintActive() {
+      var items = Array.prototype.slice.call(list.querySelectorAll('.combo-option'));
+      var activeItem = null;
+      items.forEach(function (li, index) {
+        var active = index === state.active;
+        li.classList.toggle('is-active', active);
+        if (active) {
+          activeItem = li;
+          input.setAttribute('aria-activedescendant', li.id);
+        }
+      });
+      if (state.active < 0) input.removeAttribute('aria-activedescendant');
+      if (activeItem && list.clientHeight) {
+        try {
+          var itemRect = activeItem.getBoundingClientRect();
+          var listRect = list.getBoundingClientRect();
+          if (itemRect.bottom > listRect.bottom) {
+            list.scrollTop += itemRect.bottom - listRect.bottom + 4;
+          } else if (itemRect.top < listRect.top) {
+            list.scrollTop -= listRect.top - itemRect.top + 4;
+          }
+        } catch (e) { /* ignore layout issues */ }
+      }
+    }
+
+    function renderList(preferSelected) {
+      var tokens = String(state.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+      var all = readOptions();
+      var matched = all.filter(function (opt) {
+        if (!tokens.length) return true;
+        var haystack = (opt.label + ' ' + opt.value).toLowerCase();
+        for (var i = 0; i < tokens.length; i += 1) {
+          if (haystack.indexOf(tokens[i]) === -1) return false;
+        }
+        return true;
+      });
+
+      var capped = matched.slice(0, 200);
+      state.visible = capped;
+      var currentValue = String(nativeGet() || '');
+
+      list.innerHTML = '';
+      if (!capped.length) {
+        state.active = -1;
+        var emptyItem = document.createElement('li');
+        emptyItem.className = 'combo-empty';
+        emptyItem.setAttribute('role', 'presentation');
+        emptyItem.textContent = all.length ? 'No matches found. Try a different search.' : 'No options available yet.';
+        list.appendChild(emptyItem);
+        input.removeAttribute('aria-activedescendant');
+        return;
+      }
+
+      capped.forEach(function (opt, index) {
+        var li = document.createElement('li');
+        li.className = 'combo-option' +
+          (opt.value === currentValue && opt.value !== '' ? ' is-selected' : '') +
+          (opt.disabled ? ' is-disabled' : '');
+        li.id = listId + '-opt-' + index;
+        li.setAttribute('role', 'option');
+        li.setAttribute('data-value', opt.value);
+        li.setAttribute('aria-selected', opt.value === currentValue ? 'true' : 'false');
+        if (opt.disabled) li.setAttribute('aria-disabled', 'true');
+        li.textContent = opt.label || opt.value || '—';
+        list.appendChild(li);
+      });
+
+      if (matched.length > capped.length) {
+        var note = document.createElement('li');
+        note.className = 'combo-note';
+        note.setAttribute('role', 'presentation');
+        note.textContent = 'Showing the first ' + capped.length + ' of ' + matched.length + ' matches. Keep typing to narrow the list.';
+        list.appendChild(note);
+      }
+
+      var activeIndex = -1;
+      if (preferSelected) {
+        for (var i = 0; i < state.visible.length; i += 1) {
+          if (state.visible[i].value === currentValue && !state.visible[i].disabled) { activeIndex = i; break; }
+        }
+      }
+      if (activeIndex === -1) {
+        for (var j = 0; j < state.visible.length; j += 1) {
+          if (!state.visible[j].disabled) { activeIndex = j; break; }
+        }
+      }
+      state.active = activeIndex;
+      paintActive();
+    }
+
+    function positionList() {
+      var rect = input.getBoundingClientRect();
+      var viewportW = window.innerWidth || document.documentElement.clientWidth || 0;
+      var viewportH = window.innerHeight || document.documentElement.clientHeight || 0;
+      var minWidth = opts.minWidth || 220;
+      var width = Math.max(rect.width, minWidth);
+      if (width > viewportW - 16) width = Math.max(160, viewportW - 16);
+      var left = rect.left;
+      if (left + width > viewportW - 8) left = Math.max(8, viewportW - width - 8);
+      if (left < 8) left = 8;
+
+      list.style.width = Math.round(width) + 'px';
+      list.style.left = Math.round(left) + 'px';
+
+      var below = viewportH - rect.bottom - 12;
+      var above = rect.top - 12;
+      var placeAbove = below < 200 && above > below;
+      var maxHeight = Math.min(280, Math.max(140, placeAbove ? above : below));
+      list.style.maxHeight = Math.round(maxHeight) + 'px';
+
+      if (placeAbove) {
+        list.style.top = 'auto';
+        list.style.bottom = Math.round(viewportH - rect.top + 6) + 'px';
+      } else {
+        list.style.bottom = 'auto';
+        list.style.top = Math.round(rect.bottom + 6) + 'px';
+      }
+    }
+
+    function closeList(restore) {
+      if (state.open) {
+        state.open = false;
+        state.query = '';
+        state.active = -1;
+        list.hidden = true;
+        wrap.classList.remove('open');
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+      }
+      if (restore) syncFromSelect();
+    }
+
+    function openList() {
+      if (input.disabled) return;
+      if (state.open) { positionList(); return; }
+      state.open = true;
+      state.query = '';
+      state.active = -1;
+      list.hidden = false;
+      wrap.classList.add('open');
+      input.setAttribute('aria-expanded', 'true');
+      renderList(true);
+      positionList();
+    }
+
+    function choose(value) {
+      var changed = String(nativeGet() || '') !== String(value === null || value === undefined ? '' : value);
+      closeList(false);
+      nativeSet(String(value === null || value === undefined ? '' : value));
+      syncFromSelect();
+      if (changed) {
+        try { select.dispatchEvent(new Event('change', { bubbles: true })); }
+        catch (e) { /* ignore */ }
+      }
+    }
+
+    function moveActive(step) {
+      var count = state.visible.length;
+      if (!count) return;
+      var index = state.active < 0 ? (step > 0 ? -1 : 0) : state.active;
+      for (var tries = 0; tries < count; tries += 1) {
+        index = (index + step + count) % count;
+        if (!state.visible[index].disabled) { state.active = index; break; }
+      }
+      paintActive();
+    }
+
+    function findOptionTarget(node) {
+      var target = node;
+      while (target && target !== list) {
+        if (target.classList && target.classList.contains('combo-option')) return target;
+        target = target.parentNode;
+      }
+      return null;
+    }
+
+    input.addEventListener('mousedown', function () { pointerFocus = true; });
+    input.addEventListener('focus', function () {
+      openList();
+      if (pointerFocus) selectOnMouseUp = true;
+      pointerFocus = false;
+      try { input.select(); } catch (e) { /* ignore */ }
+    });
+    input.addEventListener('mouseup', function (event) {
+      if (selectOnMouseUp) {
+        event.preventDefault();
+        selectOnMouseUp = false;
+      }
+    });
+    input.addEventListener('input', function () {
+      if (!state.open) openList();
+      state.query = input.value;
+      renderList(false);
+      positionList();
+    });
+    input.addEventListener('blur', function () {
+      selectOnMouseUp = false;
+      pointerFocus = false;
+      closeList(true);
+    });
+    input.addEventListener('keydown', function (event) {
+      var key = event.key || '';
+      if (key === 'ArrowDown' || key === 'Down') {
+        event.preventDefault();
+        if (!state.open) openList();
+        else moveActive(1);
+      } else if (key === 'ArrowUp' || key === 'Up') {
+        event.preventDefault();
+        if (!state.open) openList();
+        else moveActive(-1);
+      } else if (key === 'Enter') {
+        if (state.open) {
+          if (state.active >= 0 && state.visible[state.active] && !state.visible[state.active].disabled) {
+            event.preventDefault();
+            choose(state.visible[state.active].value);
+          } else {
+            event.preventDefault();
+          }
+        }
+      } else if (key === 'Escape' || key === 'Esc') {
+        if (state.open) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeList(true);
+        }
+      } else if (key === 'Tab') {
+        if (state.open) closeList(true);
+      }
+    });
+
+    caret.addEventListener('mousedown', function (event) { event.preventDefault(); });
+    caret.addEventListener('click', function (event) {
+      event.preventDefault();
+      if (input.disabled) return;
+      if (state.open) { closeList(true); return; }
+      if (document.activeElement !== input) input.focus();
+      openList();
+    });
+
+    list.addEventListener('mousedown', function (event) {
+      if (findOptionTarget(event.target)) event.preventDefault();
+    });
+    list.addEventListener('click', function (event) {
+      var target = findOptionTarget(event.target);
+      if (!target || (target.classList && target.classList.contains('is-disabled'))) return;
+      choose(target.getAttribute('data-value'));
+    });
+
+    function onDocumentMouseDown(event) {
+      if (!state.open) return;
+      if (wrap.contains(event.target) || list.contains(event.target)) return;
+      closeList(true);
+    }
+    document.addEventListener('mousedown', onDocumentMouseDown, true);
+
+    function onViewportChange(event) {
+      if (!state.open) return;
+      if (event && event.type === 'scroll') {
+        var target = event.target;
+        if (target === list || (target && list.contains && list.contains(target))) return;
+      }
+      positionList();
+    }
+    window.addEventListener('scroll', onViewportChange, true);
+    window.addEventListener('resize', onViewportChange);
+
+    var form = select.form || (select.closest ? select.closest('form') : null);
+    if (form) {
+      form.addEventListener('reset', function () {
+        window.setTimeout(function () {
+          if (state.open) closeList(false);
+          syncFromSelect();
+        }, 0);
+      });
+    }
+
+    try {
+      Object.defineProperty(select, 'value', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return nativeGet(); },
+        set: function (value) { nativeSet(value); syncFromSelect(); }
+      });
+    } catch (e) { /* fallback to native value property */ }
+
+    select.focus = function () { input.focus(); };
+    select.blur = function () { input.blur(); };
+    select.addEventListener('change', function () { syncFromSelect(); });
+
+    if (window.MutationObserver) {
+      try {
+        var observer = new MutationObserver(function () { syncFromSelect(); });
+        observer.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+      } catch (e) { /* ignore */ }
+    }
+
+    syncFromSelect();
+    select.__comboApi = {
+      input: input,
+      list: list,
+      refresh: function () { syncFromSelect(); },
+      open: openList,
+      close: function () { closeList(true); }
+    };
+    return select.__comboApi;
+  }
+
+  function enhancePortalSearchableSelects() {
+    var ids = [
+      'financeDepositStudent', 'manualStudent', 'financeChatTarget',
+      'parentChatTarget', 'revokeStudent', 'adminExportSchoolSelect',
+      'adminSchoolFilter', 'parentClassFilter', 'saClassFilter', 'quizSubject'
+    ];
+    ids.forEach(function (id) {
+      var select = document.getElementById(id);
+      if (select && select.tagName === 'SELECT') enhanceSearchableSelect(select);
+    });
+  }
+
+
+  /* ------------------------------------------------------------------ */
   /* Toast + inline alerts                                              */
   /* ------------------------------------------------------------------ */
 
@@ -2146,7 +2582,7 @@
     }
 
     /* ---------------------------------------------------------------- */
-    /* Portal self-registration (requires school code; needs approval)   */
+    /* Portal self-registration (requires an approved school; approval)  */
     /* ---------------------------------------------------------------- */
     var loginFormEl = $('#loginForm');
     var registerFormEl = $('#registerForm');
@@ -2156,6 +2592,131 @@
     var regRole = $('#regRole');
     var regClassField = $('#regClassField');
     var regStudentFields = $('#regStudentFields');
+    var regSchoolSelect = $('#regSchoolCode');
+    var regSchoolAlert = $('#regSchoolAlert');
+    var regSchoolHelp = $('#regSchoolHelp');
+    var regSchoolRetry = $('#regSchoolRetryBtn');
+    var rolePicker = $('.role-picker');
+    var loginTitleEl = $('#loginTitle');
+    var authSubEl = $('.auth-sub');
+    var approvedSchools = [];
+    var schoolListState = 'idle';
+    var schoolRequestSeq = 0;
+    var regSchoolCombo = null;
+
+    if (regSchoolSelect) {
+      regSchoolCombo = enhanceSearchableSelect(regSchoolSelect, {
+        inputClass: 'auth-input combo-input',
+        className: 'combo-auth',
+        darkList: true,
+        minWidth: 300,
+        placeholder: 'Search approved schools…'
+      });
+    }
+
+    function wantedSchoolCode() {
+      var code = '';
+      if (schoolCodeInput) code = String(schoolCodeInput.value || '').trim().toUpperCase();
+      if (!code) {
+        var match = /[?&]school=([^&#]+)/.exec(window.location.search || '');
+        if (match) {
+          try { code = decodeURIComponent(match[1].replace(/\+/g, ' ')).trim().toUpperCase(); }
+          catch (e) { code = ''; }
+        }
+      }
+      return code;
+    }
+
+    function paintSchoolNotice() {
+      if (regSchoolAlert) {
+        if (schoolListState === 'loading') {
+          regSchoolAlert.className = 'alert info';
+          regSchoolAlert.textContent = 'Loading the list of approved schools…';
+          regSchoolAlert.hidden = false;
+        } else if (schoolListState === 'error') {
+          regSchoolAlert.className = 'alert warning';
+          regSchoolAlert.textContent = 'We could not load the approved school list. Check your connection and then reload the list.';
+          regSchoolAlert.hidden = false;
+        } else if (schoolListState === 'ready' && !approvedSchools.length) {
+          regSchoolAlert.className = 'alert warning';
+          regSchoolAlert.innerHTML = 'No approved schools are available yet. A school must be registered and approved by the platform super admin before accounts can be created. <a href="schools.html#register-school">Register your school</a>.';
+          regSchoolAlert.hidden = false;
+        } else {
+          regSchoolAlert.hidden = true;
+          regSchoolAlert.textContent = '';
+        }
+      }
+      if (regSchoolRetry) regSchoolRetry.hidden = schoolListState !== 'error';
+      if (regSchoolHelp) regSchoolHelp.hidden = schoolListState === 'loading' || schoolListState === 'idle' || (schoolListState === 'ready' && !approvedSchools.length);
+    }
+
+    function paintSchoolOptions(preferredCode) {
+      if (!regSchoolSelect) return;
+      if (schoolListState === 'loading' || schoolListState === 'idle') {
+        regSchoolSelect.disabled = true;
+        regSchoolSelect.innerHTML = '<option value="">Loading approved schools…</option>';
+        regSchoolSelect.value = '';
+        if (regSchoolCombo) regSchoolCombo.refresh();
+        return;
+      }
+      if (schoolListState === 'error') {
+        regSchoolSelect.disabled = true;
+        regSchoolSelect.innerHTML = '<option value="">Could not load approved schools</option>';
+        regSchoolSelect.value = '';
+        if (regSchoolCombo) regSchoolCombo.refresh();
+        return;
+      }
+      var current = String(regSchoolSelect.value || '').trim().toUpperCase();
+      var wanted = String(preferredCode || current || '').trim().toUpperCase();
+      var items = approvedSchools.map(function (s) {
+        return { value: s.code, label: s.name + ' (' + s.code + ')' };
+      });
+      var keep = '';
+      if (wanted && approvedSchools.some(function (s) { return s.code === wanted; })) keep = wanted;
+      regSchoolSelect.disabled = false;
+      regSchoolSelect.innerHTML = options(items, keep, true, items.length ? 'Search and choose your school…' : 'No approved schools yet');
+      regSchoolSelect.value = keep;
+      if (regSchoolCombo) regSchoolCombo.refresh();
+    }
+
+    function loadApprovedSchools(preferredCode) {
+      var requestId = ++schoolRequestSeq;
+      schoolListState = 'loading';
+      paintSchoolNotice();
+      paintSchoolOptions();
+
+      function normalizeSchools(data) {
+        var rows = Array.isArray(data) ? data : [];
+        var seen = {};
+        var list = [];
+        rows.forEach(function (school) {
+          if (!school) return;
+          var code = String(school.code || '').trim().toUpperCase();
+          var name = String(school.name || '').trim();
+          if (!code || !name || seen[code]) return;
+          seen[code] = true;
+          list.push({ name: name, code: code });
+        });
+        list.sort(function (a, b) { return a.name.localeCompare(b.name) || a.code.localeCompare(b.code); });
+        return list;
+      }
+
+      api('/api/auth/schools', { auth: false }).catch(function () {
+        return api('/api/public/schools', { auth: false });
+      }).then(function (data) {
+        if (requestId !== schoolRequestSeq) return;
+        approvedSchools = normalizeSchools(data);
+        schoolListState = 'ready';
+        paintSchoolNotice();
+        paintSchoolOptions(preferredCode);
+      }).catch(function () {
+        if (requestId !== schoolRequestSeq) return;
+        approvedSchools = [];
+        schoolListState = 'error';
+        paintSchoolNotice();
+        paintSchoolOptions();
+      });
+    }
 
     function syncRegisterFields() {
       var role = String((regRole && regRole.value) || 'STUDENT').toUpperCase();
@@ -2168,10 +2729,16 @@
       loginFormEl.hidden = on;
       registerFormEl.hidden = !on;
       if (switchRow) switchRow.hidden = on;
+      if (rolePicker) rolePicker.hidden = on;
+      if (loginTitleEl) loginTitleEl.textContent = on ? 'Create your account' : 'Welcome back';
+      if (authSubEl) authSubEl.textContent = on
+        ? 'Register for your approved school. Your school administrator approves new accounts.'
+        : 'Sign in to your school portal to continue.';
+      document.title = on ? 'Create account — Schoolar Hub UG' : 'Sign in — Schoolar Hub UG';
       setAlert('#loginAlert', '');
       if (on) {
-        var regSchoolInput = $('#regSchoolCode');
-        if (regSchoolInput && !regSchoolInput.value && schoolCodeInput) regSchoolInput.value = schoolCodeInput.value;
+        if (schoolListState === 'idle') loadApprovedSchools(wantedSchoolCode());
+        else if (regSchoolCombo) regSchoolCombo.refresh();
         syncRegisterFields();
         var first = $('#regUsername');
         if (first) first.focus();
@@ -2184,6 +2751,14 @@
     if (showRegisterBtn) showRegisterBtn.addEventListener('click', function () { setRegisterMode(true); });
     if (backToLoginBtn) backToLoginBtn.addEventListener('click', function () { setRegisterMode(false); });
     if (regRole) regRole.addEventListener('change', syncRegisterFields);
+    if (regSchoolRetry) {
+      regSchoolRetry.addEventListener('click', function () {
+        if (schoolListState === 'loading') return;
+        loadApprovedSchools(wantedSchoolCode());
+      });
+    }
+    paintSchoolNotice();
+    paintSchoolOptions();
     syncRegisterFields();
 
     if (registerFormEl) {
@@ -2202,7 +2777,21 @@
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setAlert('#loginAlert', 'Enter a valid email address using letters, numbers, dots and a domain like .com or .ug.', 'error'); $('#regEmail').focus(); return; }
         if (!phone) { setAlert('#loginAlert', 'Enter a valid Ugandan phone number, e.g. 0700123456.', 'error'); $('#regPhone').focus(); return; }
         if (password.length < 8) { setAlert('#loginAlert', 'Choose a password of at least 8 characters.', 'error'); $('#regPassword').focus(); return; }
-        if (!schoolCode) { setAlert('#loginAlert', 'Enter your school code. Ask your school administrator if you do not know it.', 'error'); $('#regSchoolCode').focus(); return; }
+        if (!schoolCode) {
+          var schoolMessage = 'Choose your school from the approved list.';
+          if (schoolListState === 'loading') schoolMessage = 'The approved school list is still loading. Please wait a moment and try again.';
+          else if (schoolListState === 'error') schoolMessage = 'The approved school list could not be loaded. Use "Reload approved schools" and try again.';
+          else if (!approvedSchools.length) schoolMessage = 'No approved schools are available yet. Ask your school administrator to register and approve your school first.';
+          setAlert('#loginAlert', schoolMessage, 'error');
+          if (schoolListState === 'error' && regSchoolRetry) regSchoolRetry.focus();
+          else if (regSchoolSelect) regSchoolSelect.focus();
+          return;
+        }
+        if (schoolListState === 'ready' && !approvedSchools.some(function (s) { return s.code === schoolCode; })) {
+          setAlert('#loginAlert', 'Choose one of the approved schools from the list.', 'error');
+          if (regSchoolSelect) regSchoolSelect.focus();
+          return;
+        }
 
         var payload = {
           username: username, email: email, password: password, role: role,
@@ -2243,9 +2832,11 @@
             size: ''
           });
           toast('Registration submitted. Wait for school administrator approval within 24 hours.', 'success');
-          setRegisterMode(false);
+          setRole(role);
           var loginEmailInput = $('#loginEmail');
           if (loginEmailInput) loginEmailInput.value = email;
+          if (schoolCodeInput) schoolCodeInput.value = schoolCode;
+          setRegisterMode(false);
         }).catch(function (err) {
           setBusy(btn, false, null, 'Create account');
           setAlert('#loginAlert', errorMessage(err), 'error');
@@ -4499,7 +5090,7 @@
           (isSuper
             ? '<div class="field">' +
                 '<label for="newUserSchool">School</label>' +
-                '<select id="newUserSchool" class="select">' + options((opts.schools || []).map(function (s) { return { value: s.code, label: s.name + ' (' + s.code + ')' }; }), opts.defaultSchool || '') + '</select>' +
+                '<select id="newUserSchool" class="select">' + options((opts.schools || []).map(function (s) { return { value: s.code, label: s.name + ' (' + s.code + ')' }; }), opts.defaultSchool || '', true, (opts.schools || []).length ? 'Search and choose a school…' : 'No schools available yet') + '</select>' +
               '</div>'
             : '') +
           '<div class="field">' +
@@ -4525,6 +5116,9 @@
       footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn" id="addUserConfirmBtn">Create account</button>',
       size: 'wide'
     });
+
+    var newUserSchoolSelect = $('#newUserSchool');
+    if (newUserSchoolSelect) enhanceSearchableSelect(newUserSchoolSelect);
 
     function currentSchool() {
       if (isSuper) return val('newUserSchool');
@@ -6580,6 +7174,7 @@
     else if (page === 'school-admin') initSchoolAdmin();
     else if (page === 'finance') initFinance();
     else if (page === 'admin') initAdmin();
+    enhancePortalSearchableSelects();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

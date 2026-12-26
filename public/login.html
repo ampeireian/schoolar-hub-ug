@@ -133,9 +133,13 @@
             <input id="regPassword" class="auth-input" type="password" name="password" autocomplete="new-password" placeholder="At least 8 characters" required>
           </div>
           <div class="auth-field">
-            <label for="regSchoolCode">School code</label>
-            <input id="regSchoolCode" class="auth-input" type="text" name="schoolCode" autocomplete="off" maxlength="20" placeholder="e.g. SCH-001" required>
-            <span class="auth-help">Every account belongs to a school. Ask your school administrator for the school code.</span>
+            <label for="regSchoolCode">School</label>
+            <select id="regSchoolCode" class="auth-input" name="schoolCode" required aria-describedby="regSchoolHelp">
+              <option value="">Loading approved schools…</option>
+            </select>
+            <span class="auth-help" id="regSchoolHelp">Search by school name or code to choose your approved school.</span>
+            <div id="regSchoolAlert" class="alert info" role="status" hidden></div>
+            <button type="button" class="auth-text-link" id="regSchoolRetryBtn" hidden>Reload approved schools</button>
           </div>
           <div class="auth-field" id="regClassField">
             <label for="regClassName">Class / stream</label>

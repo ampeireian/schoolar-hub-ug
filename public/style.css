@@ -328,6 +328,91 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   background-size: 5px 5px, 5px 5px;
   background-repeat: no-repeat;
 }
+
+/* Searchable select (combobox layered over a native select) */
+.combo { position: relative; width: 100%; min-width: 0; }
+.combo-native { display: none !important; }
+.combo-input { padding-right: 40px; }
+.combo-caret {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--color-fg-secondary, #64748b);
+  cursor: pointer;
+  user-select: none;
+}
+.combo-caret::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform var(--transition-fast, 150ms ease);
+}
+.combo.open .combo-caret::before { transform: rotate(-135deg) translateY(-2px); }
+.combo-caret:hover { background: rgba(100, 116, 139, 0.12); }
+.toolbar .combo { flex: 0 1 auto; min-width: 170px; width: auto; }
+.toolbar .combo .combo-input { min-width: 170px; width: 100%; }
+
+.combo-list {
+  position: fixed;
+  z-index: 240;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  text-align: left;
+  background: var(--color-bg-primary, #fffdf8);
+  color: var(--color-fg-primary, #1f2937);
+  border: 1px solid var(--color-border-muted, #dfe5ee);
+  border-radius: 12px;
+  box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.35), 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+.combo-list[hidden] { display: none !important; }
+.combo-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: inherit;
+  font-size: var(--text-sm, 0.88rem);
+  line-height: 1.35;
+  cursor: pointer;
+  word-break: break-word;
+}
+.combo-option:hover,
+.combo-option.is-active { background: var(--color-accent-soft, #eef1ff); color: var(--color-accent-primary, #4f6ef7); }
+.combo-option.is-selected { font-weight: 700; }
+.combo-option.is-selected::after { content: "✓"; flex: none; font-size: 0.8rem; }
+.combo-option.is-disabled { opacity: 0.5; cursor: not-allowed; }
+.combo-empty,
+.combo-note {
+  padding: 10px;
+  color: var(--color-fg-secondary, #64748b);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.combo-note { margin-top: 4px; border-top: 1px solid var(--color-border-subtle, #eef1f7); }
+.combo-list-dark {
+  background: #1c2b24;
+  color: #fffdf8;
+  border-color: rgba(255, 253, 248, 0.2);
+}
+.combo-list-dark .combo-option { color: rgba(255, 253, 248, 0.9); }
+.combo-list-dark .combo-option:hover,
+.combo-list-dark .combo-option.is-active { background: rgba(255, 253, 248, 0.14); color: #fffdf8; }
+.combo-list-dark .combo-empty,
+.combo-list-dark .combo-note { color: rgba(255, 253, 248, 0.68); border-color: rgba(255, 253, 248, 0.14); }
 .help { font-size: var(--text-xs); color: var(--color-fg-secondary); line-height: 1.45; }
 .form-grid { display: grid; gap: var(--space-4); }
 .form-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1881,6 +1966,51 @@ body[data-page="login"] { background: #0e1712; }
   caret-color: #fffdf8;
   transition: background-color 9999s ease-out 0s;
 }
+
+/* Registration inputs sit directly inside .auth-field (no .auth-input-wrap),
+   so give them their own visible surface and border. */
+#registerForm .auth-input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 253, 248, 0.24);
+  border-radius: 14px;
+  background-color: rgba(255, 253, 248, 0.12);
+  color: #fffdf8;
+  font-size: 0.95rem;
+  font-weight: 500;
+  box-shadow: none;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+#registerForm .auth-input::placeholder { color: rgba(255, 253, 248, 0.48); opacity: 1; }
+#registerForm .auth-input:hover { border-color: rgba(255, 253, 248, 0.38); background-color: rgba(255, 253, 248, 0.16); }
+#registerForm .auth-input:focus,
+#registerForm .auth-input:focus-visible {
+  outline: none;
+  border-color: #ff9da2;
+  background-color: rgba(255, 253, 248, 0.19);
+  box-shadow: 0 0 0 4px rgba(252, 99, 107, 0.22);
+}
+#registerForm .auth-input:disabled { opacity: 0.6; cursor: not-allowed; }
+#registerForm select.auth-input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 40px;
+  background-image: linear-gradient(45deg, transparent 50%, rgba(255, 253, 248, 0.75) 50%), linear-gradient(135deg, rgba(255, 253, 248, 0.75) 50%, transparent 50%);
+  background-position: calc(100% - 20px) 21px, calc(100% - 15px) 21px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+#registerForm select.auth-input option { color: #17352a; background: #fffdf8; }
+#registerForm .combo { position: relative; }
+#registerForm .combo .combo-input { padding-right: 44px; }
+#registerForm .combo-auth .combo-caret { right: 8px; color: rgba(255, 253, 248, 0.72); }
+#registerForm .combo-auth .combo-caret:hover { background: rgba(255, 253, 248, 0.12); }
+#registerForm .combo-auth.open .combo-caret::before { transform: rotate(-135deg) translateY(-2px); }
+#registerForm #regSchoolRetryBtn { align-self: flex-start; background: transparent; border: 0; padding: 2px 0; cursor: pointer; }
+#registerForm #regSchoolAlert { margin-top: 2px; }
+#registerForm #regStudentFields { display: flex; flex-direction: column; gap: 15px; }
 
 .auth-password-toggle {
   flex: none;

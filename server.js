@@ -293,7 +293,7 @@ app.use(express.static(publicDir, {
   extensions: ['html'],
   maxAge: env.NODE_ENV === 'production' ? '1h' : 0,
   setHeaders: function (res, filePath) {
-    if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+    if (/\.(html|js|css)$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
   }
 }));
 app.get('/favicon.ico', function (req, res) {
