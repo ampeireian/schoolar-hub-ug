@@ -252,11 +252,16 @@ app.use(express.static(publicDir, {
   extensions: ['html'],
   maxAge: env.NODE_ENV === 'production' ? '1h' : 0,
   setHeaders: function (res, filePath) {
-    if (/\.(html|js|css)$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+    if (/\.(html|js|css)$/i.test(filePath) || /(?:^|[\\/])(?:logo\.png|favicon\.(?:svg|ico))$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache, max-age=0, must-revalidate');
+    }
   }
 }));
+/* Serve the current brand logo as /favicon.ico so browsers and shortcuts
+ * never fall back to the retired brown graduation-cap icon. */
 app.get('/favicon.ico', function (req, res) {
-  res.type('image/svg+xml').sendFile(path.join(publicDir, 'favicon.svg'));
+  res.setHeader('Cache-Control', 'no-cache, max-age=0, must-revalidate');
+  res.type('image/png').sendFile(path.join(publicDir, 'logo.png'));
 });
 
 /* ------------------------------------------------------------------ */

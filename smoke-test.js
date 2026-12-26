@@ -331,6 +331,39 @@ async function main() {
     check(page.path + ' has no inline script blocks', !/<script(?![^>]*\bsrc=)[^>]*>/i.test(pageTexts[page.path]));
   }
 
+  /* Current brand logo must be used everywhere: /favicon.ico, /favicon.svg
+   * and every page's icon links. The retired brown graduation-cap icon must
+   * never be served again. */
+  const faviconRes = await fetch(BASE + '/favicon.ico');
+  const faviconBuf = Buffer.from(await faviconRes.arrayBuffer());
+  const logoAssetRes = await fetch(BASE + '/logo.png');
+  const logoAssetBuf = Buffer.from(await logoAssetRes.arrayBuffer());
+  const faviconSvgRes = await req('GET', '/favicon.svg');
+  const faviconSvg = String(faviconSvgRes.text || '');
+  check('GET /favicon.ico serves the current brand logo PNG with no-cache headers',
+    faviconRes.status === 200 &&
+    String(faviconRes.headers.get('content-type') || '').toLowerCase().indexOf('image/png') === 0 &&
+    /no-cache/i.test(String(faviconRes.headers.get('cache-control') || '')) &&
+    faviconBuf.length > 1000 && faviconBuf.equals(logoAssetBuf),
+    'status ' + faviconRes.status + ' type ' + faviconRes.headers.get('content-type') + ' bytes ' + faviconBuf.length + ' logo ' + logoAssetBuf.length);
+  check('GET /logo.png serves the current brand logo with no-cache headers',
+    logoAssetRes.status === 200 &&
+    String(logoAssetRes.headers.get('content-type') || '').toLowerCase().indexOf('image/png') === 0 &&
+    /no-cache/i.test(String(logoAssetRes.headers.get('cache-control') || '')) &&
+    logoAssetBuf.length > 1000,
+    'status ' + logoAssetRes.status + ' bytes ' + logoAssetBuf.length);
+  check('favicon.svg uses the current brand mark, not the retired brown graduation-cap icon',
+    faviconSvgRes.status === 200 && faviconSvg.indexOf('<svg') !== -1 &&
+    faviconSvg.indexOf('#8b4513') === -1 && faviconSvg.indexOf('#73380f') === -1 &&
+    faviconSvg.indexOf('#f8f0e3') === -1 && faviconSvg.indexOf('#0d2f70') !== -1,
+    'status ' + faviconSvgRes.status);
+  check('Every public and portal page links logo.png as its favicon and apple-touch-icon',
+    Object.keys(pageTexts).every(function (p) {
+      return /rel="icon" type="image\/png" href="\/?logo\.png"/.test(pageTexts[p]) &&
+        /rel="apple-touch-icon" href="\/?logo\.png"/.test(pageTexts[p]) &&
+        pageTexts[p].indexOf('favicon.svg') === -1;
+    }));
+
   const indexHeaders = pageResponses['/index.html'].headers;
   const csp = String(indexHeaders.get('content-security-policy') || '');
   check('CSP allows only same-origin script files', /script-src\s+'self'/.test(csp) && /script-src-attr\s+'none'/.test(csp));

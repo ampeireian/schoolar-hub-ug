@@ -1,12 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Schoolar Hub UG">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8b4513"/>
-      <stop offset="1" stop-color="#73380f"/>
+    <linearGradient id="shBar" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e9b52"/>
+      <stop offset="0.5" stop-color="#0d7f8f"/>
+      <stop offset="1" stop-color="#0d2f70"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
-  <circle cx="47" cy="17" r="5" fill="#c8963e"/>
-  <path d="M32 15 11 25l21 10 16-7.6V40h5V25L32 15Z" fill="#ffffff"/>
-  <path d="M20 35.5V44c0 4 5.4 8 12 8s12-4 12-8v-8.5l-12 5.8-12-5.8Z" fill="#f8f0e3"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="#f7faf9" stroke="#d9e3e1" stroke-width="2"/>
+  <g fill="none" stroke="url(#shBar)" stroke-width="6.5" stroke-linecap="round">
+    <path d="M18 18 37 45"/>
+    <path d="M28 16 46 42"/>
+    <path d="M38 16 53 37"/>
+  </g>
+  <path d="M47 14h4.5a2.5 2.5 0 0 1 2.5 2.5V22" fill="none" stroke="#0d2f70" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="14" cy="43" r="4.2" fill="#1e9b52"/>
 </svg>
