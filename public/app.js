@@ -1050,6 +1050,7 @@
       btn.id = 'profileTopBtn';
       btn.className = 'btn outline sm';
       btn.textContent = 'Profile';
+      btn.setAttribute('aria-label', 'Open profile settings');
       topRight.insertBefore(btn, topRight.firstChild);
       btn.addEventListener('click', function () { openProfileModal(); });
     }
