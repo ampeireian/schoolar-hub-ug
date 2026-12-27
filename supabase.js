@@ -1411,6 +1411,18 @@ async function getPaymentByReference(referenceId) {
   });
 }
 
+async function getPaymentByProviderReference(providerReference) {
+  const txn = String(providerReference || '').trim();
+  if (!txn) return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payments where provider_reference = $1 limit 1', [txn]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.payments.find(function (p) { return String(p.provider_reference || '') === txn; });
+    return row ? clone(row) : null;
+  });
+}
+
 async function updatePaymentByReference(referenceId, patch) {
   const ref = String(referenceId || '').trim();
   const cleanPatch = pick(patch || {}, [
@@ -1901,11 +1913,13 @@ function withLockDb(name, fn) {
   return Promise.resolve().then(function () { return fn(); });
 }
 
-async function creditDepositFallbackLive(pool, ref) {
+async function creditDepositFallbackLive(pool, ref, transactionId) {
   const client = await pool.connect();
+  const txnId = String(transactionId || '').trim() || null;
   try {
     await client.query('begin');
     await client.query('select pg_advisory_xact_lock(hashtext($1))', ['deposit:' + ref]);
+    if (txnId) await client.query('select pg_advisory_xact_lock(hashtext($1))', ['nardo-txn:' + txnId]);
     const pr = await client.query('select * from public.payments where reference_id = $1 for update', [ref]);
     if (!pr.rows.length) {
       const err = new Error('Payment record not found.');
@@ -1920,12 +1934,26 @@ async function creditDepositFallbackLive(pool, ref) {
     let wallet = (await client.query('select * from public.wallets where user_id = $1 for update', [payment.target_user_id])).rows[0];
 
     if (payment.credited === true) {
+      if (txnId && !payment.provider_reference) {
+        await client.query("update public.payments set provider_reference = $1 where reference_id = $2 and provider_reference is null", [txnId, ref]);
+      }
       await client.query('commit');
       return { wallet: wallet, credited: false, duplicate: true, newBalance: round2(wallet.play_balance) };
     }
     if (String(payment.status || '').toUpperCase() === 'FAILED') {
       await client.query('commit');
       return { wallet: wallet, credited: false, duplicate: false, failed: true, newBalance: round2(wallet.play_balance) };
+    }
+
+    if (txnId) {
+      const conflict = await client.query(
+        'select reference_id from public.payments where provider_reference = $1 and reference_id <> $2 limit 1',
+        [txnId, ref]
+      );
+      if (conflict.rows.length) {
+        await client.query('commit');
+        return { wallet: wallet, credited: false, duplicate: true, newBalance: round2(wallet.play_balance) };
+      }
     }
 
     const gross = round2(payment.amount);
@@ -1947,7 +1975,8 @@ async function creditDepositFallbackLive(pool, ref) {
         [
           wallet.id, net, next,
           'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
-            (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : ''),
+            (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : '') +
+            (txnId ? ' (NardoPay txn ' + txnId + ')' : ''),
           ref
         ]
       );
@@ -1979,8 +2008,8 @@ async function creditDepositFallbackLive(pool, ref) {
     }
 
     await client.query(
-      "update public.payments set status = 'SUCCESSFUL', credited = true, fee = $2, net_amount = $3, completed_at = now() where reference_id = $1",
-      [ref, fee, net]
+      "update public.payments set status = 'SUCCESSFUL', credited = true, fee = $2, net_amount = $3, completed_at = now(), provider_reference = coalesce($4, provider_reference) where reference_id = $1",
+      [ref, fee, net, txnId]
     );
     await client.query('commit');
     return {
@@ -1997,11 +2026,12 @@ async function creditDepositFallbackLive(pool, ref) {
   }
 }
 
-async function liveCreditDepositOnce(pool, ref) {
+async function liveCreditDepositOnce(pool, ref, transactionId) {
+  const txnId = String(transactionId || '').trim() || null;
   let rpcData = null;
   let rpcError = null;
   try {
-    const res = await pool.query('select public.credit_nardopay_deposit($1) as result', [ref]);
+    const res = await pool.query('select public.credit_nardopay_deposit($1, $2) as result', [ref, txnId]);
     rpcData = res.rows[0] && res.rows[0].result;
   } catch (err) {
     rpcError = err;
@@ -2037,10 +2067,11 @@ async function liveCreditDepositOnce(pool, ref) {
       newBalance: newBalance
     };
   }
-  return creditDepositFallbackLive(pool, ref);
+  return creditDepositFallbackLive(pool, ref, txnId);
 }
 
-function memoryCreditDepositOnce(ref) {
+function memoryCreditDepositOnce(ref, transactionId) {
+  const txnId = String(transactionId || '').trim() || null;
   return withLock('deposit:' + ref, async function () {
     const current = memStore.payments.find(function (p) { return String(p.reference_id) === ref; });
     if (!current) {
@@ -2063,6 +2094,7 @@ function memoryCreditDepositOnce(ref) {
 
     if (current.credited === true) {
       current.status = 'SUCCESSFUL';
+      if (txnId && !current.provider_reference) current.provider_reference = txnId;
       return {
         wallet: clone(wallet),
         credited: false,
@@ -2076,6 +2108,17 @@ function memoryCreditDepositOnce(ref) {
         credited: false,
         duplicate: false,
         failed: true,
+        newBalance: round2(wallet.play_balance)
+      };
+    }
+
+    if (txnId && memStore.payments.some(function (p) {
+      return String(p.reference_id) !== ref && String(p.provider_reference || '') === txnId;
+    })) {
+      return {
+        wallet: clone(wallet),
+        credited: false,
+        duplicate: true,
         newBalance: round2(wallet.play_balance)
       };
     }
@@ -2104,7 +2147,8 @@ function memoryCreditDepositOnce(ref) {
         amount: net,
         balance_after: newBalance,
         description: 'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
-          (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : ''),
+          (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : '') +
+          (txnId ? ' (NardoPay txn ' + txnId + ')' : ''),
         reference_text: ref,
         timestamp: nowIso()
       });
@@ -2121,6 +2165,7 @@ function memoryCreditDepositOnce(ref) {
     current.status = 'SUCCESSFUL';
     current.credited = true;
     current.completed_at = nowIso();
+    if (txnId) current.provider_reference = txnId;
 
     return {
       wallet: Object.assign({}, clone(wallet), { play_balance: newBalance }),
@@ -2139,7 +2184,7 @@ function memoryCreditDepositOnce(ref) {
  * Non-production without a live database: uses the in-memory store so the
  * smoke suite can exercise the full flow.
  */
-async function creditDepositOnce(paymentRecord) {
+async function creditDepositOnce(paymentRecord, options) {
   const ref = typeof paymentRecord === 'string'
     ? paymentRecord.trim()
     : String((paymentRecord && paymentRecord.reference_id) || '').trim();
@@ -2148,10 +2193,15 @@ async function creditDepositOnce(paymentRecord) {
     err.status = 400;
     throw err;
   }
+  const transactionId = String(
+    (options && options.transactionId) ||
+    (paymentRecord && typeof paymentRecord === 'object' && paymentRecord.provider_reference) ||
+    ''
+  ).trim() || null;
   return withLive(async function (pool) {
-    return liveCreditDepositOnce(pool, ref);
+    return liveCreditDepositOnce(pool, ref, transactionId);
   }, async function () {
-    return memoryCreditDepositOnce(ref);
+    return memoryCreditDepositOnce(ref, transactionId);
   });
 }
 
@@ -2854,6 +2904,7 @@ module.exports = {
   /* payments */
   createPayment,
   getPaymentByReference,
+  getPaymentByProviderReference,
   updatePaymentByReference,
   listAllPayments,
   withLockDb,

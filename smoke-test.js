@@ -1000,6 +1000,12 @@ async function main() {
     nardoCreateReq && nardoCreateReq.body && Number(nardoCreateReq.body.amount) === 2000 && nardoCreateReq.body.currency === 'UGX' &&
     nardoCreateReq.body.webhook_url && nardoCreateReq.body.metadata &&
     nardoCreateReq.body.metadata.deposit_reference === U.depositRef && String(nardoCreateReq.body.metadata.user_id) === String(U.student.id));
+  check('Create-link call sends customer_id and the unique top-up client_reference_id',
+    nardoCreateReq && nardoCreateReq.body &&
+    String(nardoCreateReq.body.customer_id) === String(U.student.id) &&
+    nardoCreateReq.body.client_reference_id === U.depositRef &&
+    String(nardoCreateReq.body.metadata.customer_id) === String(U.student.id) &&
+    nardoCreateReq.body.metadata.client_reference_id === U.depositRef);
   check('Create-link call sends the NardoPay bearer API key', nardoCreateReq && /^Bearer\s+\S+/.test(String(nardoCreateReq.headers && nardoCreateReq.headers.authorization || '')));
 
   const statusPending = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.PARENT);
@@ -1011,7 +1017,10 @@ async function main() {
     status: 'completed',
     amount: 2000,
     currency: 'UGX',
+    transaction_id: 'TXN-' + U.depositRef,
     reference: 'nardo_' + U.depositRef,
+    client_reference_id: U.depositRef,
+    customer_id: String(U.student.id),
     metadata: { deposit_reference: U.depositRef, user_id: U.student.id }
   };
   const badSig = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET, '0'.repeat(64));
@@ -1022,9 +1031,16 @@ async function main() {
   check('Signed webhook with a mismatched currency is rejected (400)', wrongCurrency.status === 400, 'status ' + wrongCurrency.status);
   const wrongUser = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { metadata: { deposit_reference: U.depositRef, user_id: U.student2.id } }), NARDO_WEBHOOK_SECRET);
   check('Signed webhook with a mismatched user is rejected (400)', wrongUser.status === 400, 'status ' + wrongUser.status);
+  const wrongCustomer = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { customer_id: String(U.student2.id) }), NARDO_WEBHOOK_SECRET);
+  check('Signed webhook with a mismatched customer_id is rejected (400)', wrongCustomer.status === 400, 'status ' + wrongCustomer.status);
+  const missingTxn = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { transaction_id: undefined }), NARDO_WEBHOOK_SECRET);
+  check('Completed webhook without transaction_id is rejected (400)', missingTxn.status === 400, 'status ' + missingTxn.status);
+  const nonCompletedStatus = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { status: 'successful' }), NARDO_WEBHOOK_SECRET);
+  check('payment.completed with status other than completed does not credit', ok(nonCompletedStatus) && nonCompletedStatus.data && /no action taken/i.test(String(nonCompletedStatus.data.message || '')), JSON.stringify(nonCompletedStatus.data));
 
   const goodWebhook = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET);
   check('Signed payment.completed webhook credits the wallet (200)', ok(goodWebhook) && goodWebhook.data && goodWebhook.data.status === 'SUCCESSFUL' && goodWebhook.data.credited === true && Number(goodWebhook.data.newBalance) === 1840, 'status ' + goodWebhook.status + ' ' + JSON.stringify(goodWebhook.data));
+  check('Crediting webhook response logs the NardoPay transaction_id', ok(goodWebhook) && goodWebhook.data && goodWebhook.data.transactionId === baseWebhook.transaction_id);
   const dupWebhook = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET);
   check('Duplicate payment.completed webhook is idempotent', ok(dupWebhook) && dupWebhook.data && dupWebhook.data.credited === false && dupWebhook.data.duplicate === true && Number(dupWebhook.data.newBalance) === 1840, JSON.stringify(dupWebhook.data));
 
@@ -1050,17 +1066,42 @@ async function main() {
   const adminWalletAfterRepeat = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
   check('Developer fee is credited once (platform balance still UGX 160)', Number(adminWalletAfterRepeat.data.play_balance) === 160);
 
+  const idemDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX' }, tokens.PARENT);
+  const idemRef = idemDeposit.data && idemDeposit.data.referenceId;
+  const reusedTxn = await sendNardoWebhook(webhookUrl, {
+    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    transaction_id: baseWebhook.transaction_id,
+    client_reference_id: idemRef,
+    customer_id: String(U.student.id),
+    metadata: { deposit_reference: idemRef, user_id: U.student.id }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Reused NardoPay transaction_id is ignored for another top-up', ok(reusedTxn) && reusedTxn.data && reusedTxn.data.duplicate === true && reusedTxn.data.credited === false, JSON.stringify(reusedTxn.data));
+  const walletAfterReusedTxn = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Reused transaction_id leaves student balance at UGX 1,840', Number(walletAfterReusedTxn.data.play_balance) === 1840);
+  const adminAfterReusedTxn = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  check('Reused transaction_id credits no extra developer fee (platform balance still UGX 160)', Number(adminAfterReusedTxn.data.play_balance) === 160);
+  await sendNardoWebhook(webhookUrl, {
+    event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX',
+    transaction_id: 'TXN-FAIL-' + idemRef,
+    client_reference_id: idemRef,
+    metadata: { deposit_reference: idemRef, user_id: U.student.id }
+  }, NARDO_WEBHOOK_SECRET);
+
   const failDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX' }, tokens.PARENT);
   const failRef = failDeposit.data && failDeposit.data.referenceId;
   check('A second deposit starts PENDING with fee 80 and net 920', ok(failDeposit) && failDeposit.data && Number(failDeposit.data.fee) === 80 && Number(failDeposit.data.netAmount) === 920 && typeof failRef === 'string');
   const failWebhook = await sendNardoWebhook(webhookUrl, {
     event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX',
+    transaction_id: 'TXN-FAIL-' + failRef,
+    client_reference_id: failRef,
     reference: 'nardo_' + failRef,
     metadata: { deposit_reference: failRef, user_id: U.student.id }
   }, NARDO_WEBHOOK_SECRET);
   check('Signed payment.failed webhook marks the deposit FAILED', ok(failWebhook) && failWebhook.data && failWebhook.data.status === 'FAILED' && failWebhook.data.credited === false, JSON.stringify(failWebhook.data));
   const lateCompletion = await sendNardoWebhook(webhookUrl, {
     event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    transaction_id: 'TXN-LATE-' + failRef,
+    client_reference_id: failRef,
     reference: 'nardo_' + failRef,
     metadata: { deposit_reference: failRef, user_id: U.student.id }
   }, NARDO_WEBHOOK_SECRET);
@@ -1470,7 +1511,10 @@ async function main() {
   const subWebhookUrl = '/api/payments/nardo-subscription-webhook';
   const subWebhookBase = {
     event: 'payment.completed', status: 'completed', amount: 5000, currency: 'UGX',
+    transaction_id: 'TXN-' + subRef,
     reference: 'nardo_' + subRef,
+    client_reference_id: subRef,
+    customer_id: String(U.parent.id),
     metadata: { subscription_reference: subRef, parent_user_id: U.parent.id }
   };
   const subBadSig = await sendNardoWebhook(subWebhookUrl, subWebhookBase, NARDO_SUB_WEBHOOK_SECRET, 'f'.repeat(64));
@@ -1744,7 +1788,10 @@ async function main() {
   const financeDepositRef = financeDeposit.data && financeDeposit.data.referenceId;
   const financeWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
     event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    transaction_id: 'TXN-' + financeDepositRef,
     reference: 'nardo_' + financeDepositRef,
+    client_reference_id: financeDepositRef,
+    customer_id: String(U.student2.id),
     metadata: { deposit_reference: financeDepositRef, user_id: U.student2.id }
   }, NARDO_WEBHOOK_SECRET);
   check('Signed NardoPay webhook credits the finance deposit', ok(financeWebhook) && financeWebhook.data && financeWebhook.data.credited === true && Number(financeWebhook.data.newBalance) === 920, JSON.stringify(financeWebhook.data));
@@ -1763,7 +1810,10 @@ async function main() {
   check('Super admin starts a UGX 100 NardoPay deposit for the School B student (200)', ok(gammaDeposit) && gammaDeposit.data && gammaDeposit.data.status === 'PENDING', 'status ' + gammaDeposit.status);
   const gammaWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
     event: 'payment.completed', status: 'completed', amount: 100, currency: 'UGX',
+    transaction_id: 'TXN-' + (gammaDeposit.data && gammaDeposit.data.referenceId),
     reference: 'nardo_' + (gammaDeposit.data && gammaDeposit.data.referenceId),
+    client_reference_id: gammaDeposit.data && gammaDeposit.data.referenceId,
+    customer_id: String(gammaUserId),
     metadata: { deposit_reference: gammaDeposit.data && gammaDeposit.data.referenceId, user_id: gammaUserId }
   }, NARDO_WEBHOOK_SECRET);
   check('Signed webhook credits the School B student UGX 92 net', ok(gammaWebhook) && gammaWebhook.data && gammaWebhook.data.credited === true && Number(gammaWebhook.data.newBalance) === 92, JSON.stringify(gammaWebhook.data));

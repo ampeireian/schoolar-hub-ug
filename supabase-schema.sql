@@ -441,6 +441,7 @@ create index if not exists withdrawal_requests_teacher_phone_idx on public.withd
 create index if not exists payments_target_user_idx on public.payments (target_user_id);
 create index if not exists payments_status_idx      on public.payments (status);
 create index if not exists payments_phone_idx       on public.payments (phone);
+create index if not exists payments_provider_reference_idx on public.payments (provider_reference);
 
 create index if not exists subscriptions_parent_idx on public.subscriptions (parent_user_id);
 create index if not exists subscriptions_status_idx on public.subscriptions (status);
@@ -499,7 +500,9 @@ on conflict (key) do nothing;
 -- Returns a jsonb object:
 --   { found, credited, duplicate, failed, newBalance, wallet, fee, netAmount }
 -- ----------------------------------------------------------------------------
-create or replace function public.credit_nardopay_deposit(p_reference text)
+drop function if exists public.credit_nardopay_deposit(text);
+
+create or replace function public.credit_nardopay_deposit(p_reference text, p_transaction_id text default null)
 returns jsonb
 language plpgsql
 as $$
@@ -514,13 +517,20 @@ declare
   v_currency        text;
   v_new_balance     numeric(14,2);
   v_already         boolean := false;
+  v_conflict        boolean := false;
+  v_transaction_id  text;
   v_platform_new    numeric(14,2);
 begin
+  v_transaction_id := nullif(btrim(coalesce(p_transaction_id, '')), '');
+
   if p_reference is null or btrim(p_reference) = '' then
     return jsonb_build_object('found', false, 'failed', true, 'credited', false, 'duplicate', false);
   end if;
 
   perform pg_advisory_xact_lock(hashtext('deposit:' || p_reference));
+  if v_transaction_id is not null then
+    perform pg_advisory_xact_lock(hashtext('nardo-txn:' || v_transaction_id));
+  end if;
 
   select * into v_payment
   from public.payments
@@ -549,10 +559,16 @@ begin
   end if;
 
   if v_payment.credited = true then
+    if v_transaction_id is not null and v_payment.provider_reference is null then
+      update public.payments
+        set provider_reference = v_transaction_id
+        where reference_id = p_reference and provider_reference is null;
+    end if;
     return jsonb_build_object(
       'found', true, 'credited', false, 'duplicate', true, 'failed', false,
       'wallet', row_to_json(v_wallet)::jsonb,
-      'newBalance', v_wallet.play_balance
+      'newBalance', v_wallet.play_balance,
+      'transactionId', v_transaction_id
     );
   end if;
 
@@ -562,6 +578,23 @@ begin
       'wallet', row_to_json(v_wallet)::jsonb,
       'newBalance', v_wallet.play_balance
     );
+  end if;
+
+  if v_transaction_id is not null then
+    select exists (
+      select 1 from public.payments
+      where provider_reference = v_transaction_id
+        and reference_id <> p_reference
+    ) into v_conflict;
+
+    if v_conflict then
+      return jsonb_build_object(
+        'found', true, 'credited', false, 'duplicate', true, 'failed', false,
+        'wallet', row_to_json(v_wallet)::jsonb,
+        'newBalance', v_wallet.play_balance,
+        'transactionId', v_transaction_id
+      );
+    end if;
   end if;
 
   v_gross := round(coalesce(v_payment.amount, 0)::numeric, 2);
@@ -595,7 +628,8 @@ begin
     values (
       v_wallet.id, 'DEPOSIT', v_net, v_wallet.play_balance,
       coalesce(nullif(v_payment.provider, ''), 'NardoPay') || ' deposit of ' || v_gross::text || ' ' || v_currency ||
-        case when v_fee > 0 then ' after ' || v_fee::text || ' ' || v_currency || ' developer fee (8%)' else '' end,
+        case when v_fee > 0 then ' after ' || v_fee::text || ' ' || v_currency || ' developer fee (8%)' else '' end ||
+        case when v_transaction_id is not null then ' (NardoPay txn ' || v_transaction_id || ')' else '' end,
       p_reference
     );
   end if;
@@ -652,7 +686,8 @@ begin
         credited = true,
         fee = v_fee,
         net_amount = v_net,
-        completed_at = now()
+        completed_at = now(),
+        provider_reference = coalesce(v_transaction_id, provider_reference)
     where reference_id = p_reference;
 
   select * into v_wallet from public.wallets where id = v_wallet.id;
@@ -667,7 +702,8 @@ begin
     'amount', v_gross,
     'fee', v_fee,
     'netAmount', v_net,
-    'currency', v_currency
+    'currency', v_currency,
+    'transactionId', v_transaction_id
   );
 end;
 $$;

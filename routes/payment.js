@@ -38,6 +38,7 @@ const {
   listAllTransactions,
   createPayment,
   getPaymentByReference,
+  getPaymentByProviderReference,
   updatePaymentByReference,
   listAllPayments,
   createSubscription,
@@ -264,9 +265,13 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       redirect_url: redirectUrl,
       success_url: successUrl,
       cancel_url: cancelUrl,
+      customer_id: String(target.id),
+      client_reference_id: reference,
       metadata: {
         user_id: target.id,
-        deposit_reference: reference
+        customer_id: String(target.id),
+        deposit_reference: reference,
+        client_reference_id: reference
       }
     };
 
@@ -308,8 +313,7 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
     try {
       await updatePaymentByReference(reference, {
         provider_link_id: link && (link.link_id || link.id) ? String(link.link_id || link.id) : null,
-        provider_link_code: link && link.link_code ? String(link.link_code) : null,
-        provider_reference: link && link.reference ? String(link.reference) : null
+        provider_link_code: link && link.link_code ? String(link.link_code) : null
       });
     } catch (saveErr) { /* pending payment is already saved */ }
 
@@ -377,12 +381,20 @@ router.post('/nardo-webhook', async function (req, res, next) {
     }
     if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) metadata = {};
 
+    const clientReferenceId = String(eventData.client_reference_id || '').trim();
+    const customerId = String(eventData.customer_id || '').trim();
     const ref = String(
-      metadata.deposit_reference || metadata.depositReference || metadata.reference ||
+      clientReferenceId ||
+      metadata.deposit_reference || metadata.depositReference ||
+      metadata.client_reference_id || metadata.reference ||
       eventData.reference || ''
     ).trim();
     if (!ref) {
       return res.status(200).json({ message: 'Webhook acknowledged; no internal payment reference supplied.' });
+    }
+    if (clientReferenceId && metadata.deposit_reference &&
+        String(metadata.deposit_reference) !== clientReferenceId) {
+      return res.status(400).json({ message: 'Webhook reference fields do not match.' });
     }
 
     const paymentRecord = await getPaymentByReference(ref);
@@ -394,9 +406,15 @@ router.post('/nardo-webhook', async function (req, res, next) {
         String(metadata.user_id) !== String(paymentRecord.target_user_id)) {
       return res.status(400).json({ message: 'Webhook user does not match the stored payment.' });
     }
+    if (customerId && customerId !== String(paymentRecord.target_user_id)) {
+      return res.status(400).json({ message: 'Webhook customer does not match the stored payment.' });
+    }
+    if (metadata.customer_id !== undefined && metadata.customer_id !== null &&
+        String(metadata.customer_id) !== String(paymentRecord.target_user_id)) {
+      return res.status(400).json({ message: 'Webhook customer does not match the stored payment.' });
+    }
 
-    const isCompleted = eventName === 'payment.completed' &&
-      ['', 'completed', 'successful', 'success'].indexOf(statusRaw) !== -1;
+    const isCompleted = eventName === 'payment.completed' && statusRaw === 'completed';
     const isFailed = ['payment.failed', 'payment.cancelled', 'payment.canceled', 'payment.expired'].indexOf(eventName) !== -1 ||
       ['failed', 'cancelled', 'canceled', 'expired'].indexOf(statusRaw) !== -1;
 
@@ -415,11 +433,8 @@ router.post('/nardo-webhook', async function (req, res, next) {
       return res.status(400).json({ message: 'Webhook currency does not match the stored payment.' });
     }
 
-    const providerReference = String(eventData.transaction_id || eventData.reference || '').trim() || null;
-    if (paymentRecord.provider_reference && providerReference &&
-        String(paymentRecord.provider_reference) !== providerReference) {
-      return res.status(400).json({ message: 'Webhook transaction reference does not match the stored payment.' });
-    }
+    const transactionId = String(eventData.transaction_id || '').trim() || null;
+    const providerReference = transactionId || String(eventData.reference || '').trim() || null;
 
     if (isFailed) {
       if (paymentRecord.credited === true) {
@@ -446,6 +461,10 @@ router.post('/nardo-webhook', async function (req, res, next) {
       });
     }
 
+    if (!transactionId) {
+      return res.status(400).json({ message: 'Webhook is missing transaction_id.' });
+    }
+
     if (String(paymentRecord.status || '').toUpperCase() === 'FAILED' && paymentRecord.credited !== true) {
       return res.status(200).json({
         message: 'Payment is already marked failed; completion event ignored.',
@@ -455,15 +474,25 @@ router.post('/nardo-webhook', async function (req, res, next) {
       });
     }
 
-    const creditedResult = await creditDepositOnce(paymentRecord);
-    if (providerReference && !paymentRecord.provider_reference) {
-      try { await updatePaymentByReference(ref, { provider_reference: providerReference }); } catch (e) { /* best effort */ }
+    const existingByTransaction = await getPaymentByProviderReference(transactionId);
+    if (existingByTransaction && String(existingByTransaction.reference_id) !== ref) {
+      return res.status(200).json({
+        message: 'Webhook acknowledged; transaction_id was already processed for another payment.',
+        status: 'SUCCESSFUL',
+        reference: ref,
+        transactionId: transactionId,
+        credited: false,
+        duplicate: true
+      });
     }
+
+    const creditedResult = await creditDepositOnce(paymentRecord, { transactionId: transactionId });
 
     return res.status(200).json({
       message: creditedResult.credited ? 'Payment completed and wallet credited.' : 'Payment already credited.',
       status: 'SUCCESSFUL',
       reference: ref,
+      transactionId: transactionId,
       userId: paymentRecord.target_user_id,
       amount: expectedAmount,
       currency: expectedCurrency,
@@ -668,8 +697,7 @@ router.post('/nardo-subscription-webhook', async function (req, res, next) {
       return res.status(400).json({ message: 'Webhook parent does not match the stored subscription.' });
     }
 
-    const isCompleted = eventName === 'payment.completed' &&
-      ['', 'completed', 'successful', 'success'].indexOf(statusRaw) !== -1;
+    const isCompleted = eventName === 'payment.completed' && statusRaw === 'completed';
     const isFailed = ['payment.failed', 'payment.cancelled', 'payment.canceled', 'payment.expired'].indexOf(eventName) !== -1 ||
       ['failed', 'cancelled', 'canceled', 'expired'].indexOf(statusRaw) !== -1;
 
@@ -777,13 +805,8 @@ router.post('/status', requireAuth, async function (req, res, next) {
       return res.status(403).json({ message: 'You cannot check this payment status.' });
     }
 
-    let fresh = payment;
-    if (String(fresh.status || '').toUpperCase() === 'SUCCESSFUL' && fresh.credited !== true) {
-      try {
-        await creditDepositOnce(fresh);
-        fresh = (await getPaymentByReference(ref)) || fresh;
-      } catch (creditErr) { /* status endpoint stays read-safe */ }
-    }
+    /* Strictly read-only: only the verified NardoPay webhook may credit. */
+    const fresh = payment;
 
     let wallet = await getWalletByUserId(fresh.target_user_id);
     if (!wallet) wallet = await ensureWalletForUser(fresh.target_user_id);
