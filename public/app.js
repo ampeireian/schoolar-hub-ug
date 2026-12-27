@@ -702,22 +702,71 @@
     } catch (e) { /* ignore */ }
   }
 
-  function startNardoPayCheckout(data, userId) {
+  /* Open a blank tab synchronously from the user's click so pop-up
+   * blockers allow NardoPay checkout to open in another tab while this
+   * dashboard stays open. */
+  function openNardoPayTab() {
+    try {
+      var tab = window.open('about:blank', '_blank');
+      if (tab) {
+        try {
+          tab.document.title = 'Opening NardoPay...';
+          tab.document.body.innerHTML = '<p style="font-family:Segoe UI,system-ui,sans-serif;padding:32px;color:#2f3a36">Opening NardoPay secure checkout...</p>';
+        } catch (e) { /* ignore */ }
+      }
+      return tab || null;
+    } catch (e) { return null; }
+  }
+
+  function closeNardoPayTab(tab) {
+    try { if (tab && !tab.closed) tab.close(); } catch (e) { /* ignore */ }
+  }
+
+  function directNardoPayTab(tab, checkoutUrl) {
+    if (tab && !tab.closed) {
+      try { tab.location.href = checkoutUrl; return true; } catch (e) { /* try a fresh tab below */ }
+    }
+    var opened = null;
+    try { opened = window.open(checkoutUrl, '_blank'); } catch (e2) { opened = null; }
+    return Boolean(opened);
+  }
+
+  var pendingDepositPoll = null;
+
+  function nudgePendingDepositPoll() {
+    if (document.hidden) return;
+    try {
+      if (pendingDepositPoll && typeof pendingDepositPoll.nudge === 'function') pendingDepositPoll.nudge();
+    } catch (e) { /* ignore */ }
+    try {
+      if (pendingSubscriptionPoll && typeof pendingSubscriptionPoll.nudge === 'function') pendingSubscriptionPoll.nudge();
+    } catch (e2) { /* ignore */ }
+  }
+  window.addEventListener('focus', nudgePendingDepositPoll);
+  document.addEventListener('visibilitychange', nudgePendingDepositPoll);
+
+  function startNardoPayCheckout(data, userId, checkoutTab, onUpdate) {
     var referenceId = (data && (data.referenceId || data.reference)) || '';
     var checkoutUrl = (data && data.checkoutUrl) || '';
-    if (!referenceId || !checkoutUrl) return false;
+    if (!referenceId || !checkoutUrl) {
+      closeNardoPayTab(checkoutTab);
+      return false;
+    }
     savePendingDeposit({
       referenceId: referenceId,
       userId: String(userId),
       amount: Number(data.amount || 0),
       createdAt: Date.now()
     });
-    /* Hosted NardoPay checkout redirect. NardoPay redirects back to the
-     * role dashboard with ?payment=return (or ?payment=cancel) after the
-     * customer completes or cancels; the dashboard polls /api/payments/status
-     * and credits/shows the result. The wallet is credited only by a verified
-     * NardoPay webhook, never by the browser return alone. */
-    window.location.assign(checkoutUrl);
+    /* Hosted NardoPay checkout opens in another tab. This dashboard stays
+     * open and polls /api/payments/status until NardoPay's verified webhook
+     * credits the wallet; the browser return alone never credits it. */
+    if (!directNardoPayTab(checkoutTab, checkoutUrl)) {
+      clearPendingDeposit();
+      toast('Allow pop-ups for this site to open NardoPay checkout in a new tab.', 'error');
+      return false;
+    }
+    checkPendingDeposit([userId], onUpdate, { maxTries: 400, silentStart: true });
     return true;
   }
 
@@ -748,74 +797,136 @@
     try { localStorage.removeItem(PENDING_SUBSCRIPTION_KEY); } catch (e) { /* ignore */ }
   }
 
-  function startSubscriptionCheckout(data) {
+  function startSubscriptionCheckout(data, checkoutTab, onActive) {
     var referenceId = (data && (data.referenceId || data.reference)) || '';
     var checkoutUrl = (data && data.checkoutUrl) || '';
-    if (!referenceId || !checkoutUrl) return false;
+    if (!referenceId || !checkoutUrl) {
+      closeNardoPayTab(checkoutTab);
+      return false;
+    }
     savePendingSubscription({
       referenceId: referenceId,
       amount: Number(data.amount || 0),
       term: data.term || '',
       createdAt: Date.now()
     });
-    /* Hosted NardoPay checkout redirect. NardoPay redirects back to the
-     * parent portal with ?payment=return&subscription=1 (or ?payment=cancel)
-     * after the customer completes or cancels; checkPendingSubscription
-     * polls /api/payments/subscription/status and shows the result. */
-    window.location.assign(checkoutUrl);
+    /* Hosted NardoPay checkout opens in another tab. This dashboard stays
+     * open and checkPendingSubscription polls the stored subscription until
+     * NardoPay's verified webhook confirms it. */
+    if (!directNardoPayTab(checkoutTab, checkoutUrl)) {
+      clearPendingSubscription();
+      toast('Allow pop-ups for this site to open NardoPay checkout in a new tab.', 'error');
+      return false;
+    }
+    checkPendingSubscription(onActive, { maxTries: 400, silentStart: true });
     return true;
   }
 
-  function checkPendingSubscription(onActive) {
+  var pendingSubscriptionPoll = null;
+
+  function checkPendingSubscription(onActive, options) {
     var pending = loadPendingSubscription();
     if (!pending) return;
+    if (pendingSubscriptionPoll) {
+      try { pendingSubscriptionPoll.cancel(); } catch (e) { /* ignore */ }
+    }
+    var opts = options || {};
+    var maxTries = Number(opts.maxTries || 12);
     var tries = 0;
     var settled = false;
+    var timer = null;
+    var pollToken = { cancel: null, nudge: null };
+    pendingSubscriptionPoll = pollToken;
+
     function finish(active, message, type) {
       if (settled) return;
       settled = true;
+      if (timer) { window.clearTimeout(timer); timer = null; }
+      if (pendingSubscriptionPoll === pollToken) pendingSubscriptionPoll = null;
       if (active) clearPendingSubscription();
       toast(message, type);
       if (typeof onActive === 'function') onActive(active);
     }
+    function schedule() {
+      if (settled || tries >= maxTries) {
+        if (pendingSubscriptionPoll === pollToken) pendingSubscriptionPoll = null;
+        return;
+      }
+      timer = window.setTimeout(tick, 3000);
+    }
     function tick() {
       if (settled) return;
+      timer = null;
       tries += 1;
       api('/api/payments/subscription/status').then(function (res) {
+        if (settled) return;
         if (res && res.active === true) {
           finish(true, 'Subscription confirmed by NardoPay. Your account and linked students are unlocked.', 'success');
           return;
         }
-        if (tries < 12) window.setTimeout(tick, 3000);
-        else finish(false, 'Still waiting for NardoPay to confirm the subscription. Refresh in a moment.', 'info');
+        schedule();
       }).catch(function () {
-        if (tries < 12) window.setTimeout(tick, 3000);
+        schedule();
       });
     }
+    pollToken.cancel = function () {
+      settled = true;
+      if (timer) { window.clearTimeout(timer); timer = null; }
+      if (pendingSubscriptionPoll === pollToken) pendingSubscriptionPoll = null;
+    };
+    pollToken.nudge = function () {
+      if (settled || !timer) return;
+      window.clearTimeout(timer);
+      timer = null;
+      tick();
+    };
     cleanPaymentReturnQuery();
-    toast('Checking your NardoPay subscription payment...', 'info');
+    if (!opts.silentStart) toast('Checking your NardoPay subscription payment...', 'info');
     tick();
   }
 
-  function checkPendingDeposit(userIds, onUpdate) {
+  function checkPendingDeposit(userIds, onUpdate, options) {
     var pending = loadPendingDeposit();
     if (!pending) return;
     var allowed = (userIds || []).map(function (id) { return String(id); });
     if (allowed.length && allowed.indexOf(String(pending.userId)) === -1) return;
+    if (pendingDepositPoll && pendingDepositPoll.referenceId === pending.referenceId) return;
+    if (pendingDepositPoll) {
+      try { pendingDepositPoll.cancel(); } catch (e) { /* ignore */ }
+    }
 
+    var opts = options || {};
+    var maxTries = Number(opts.maxTries || 10);
+    var intervalMs = Number(opts.intervalMs || 3000);
     var tries = 0;
     var settled = false;
+    var timer = null;
+    var pollToken = { referenceId: pending.referenceId, cancel: null, nudge: null };
+    pendingDepositPoll = pollToken;
+
     function finish(message, type) {
       if (settled) return;
       settled = true;
+      if (timer) { window.clearTimeout(timer); timer = null; }
+      if (pendingDepositPoll === pollToken) pendingDepositPoll = null;
       clearPendingDeposit();
       toast(message, type);
       if (typeof onUpdate === 'function') onUpdate();
     }
+    function schedule() {
+      if (settled) return;
+      if (tries >= maxTries) {
+        if (pendingDepositPoll === pollToken) pendingDepositPoll = null;
+        return;
+      }
+      timer = window.setTimeout(tick, intervalMs);
+    }
     function tick() {
       if (settled) return;
+      timer = null;
       tries += 1;
       api('/api/payments/status', { method: 'POST', body: { referenceId: pending.referenceId } }).then(function (res) {
+        if (settled) return;
         var status = String((res && res.status) || '').toUpperCase();
         var credited = !!(res && res.credited);
         if (status === 'SUCCESSFUL' && credited) {
@@ -826,19 +937,34 @@
           finish('NardoPay payment was not completed (' + status + ').', 'error');
           return;
         }
-        if (tries < 10) window.setTimeout(tick, 3000);
+        schedule();
       }).catch(function (err) {
+        if (settled) return;
         var code = Number(err && err.status);
         if (code === 400) {
           finish(errorMessage(err), 'error');
           return;
         }
-        if (code === 401 || code === 403 || code === 404) return;
-        if (tries < 10) window.setTimeout(tick, 3000);
+        if (code === 401 || code === 403 || code === 404) {
+          if (pendingDepositPoll === pollToken) pendingDepositPoll = null;
+          return;
+        }
+        schedule();
       });
     }
+    pollToken.cancel = function () {
+      settled = true;
+      if (timer) { window.clearTimeout(timer); timer = null; }
+      if (pendingDepositPoll === pollToken) pendingDepositPoll = null;
+    };
+    pollToken.nudge = function () {
+      if (settled || !timer) return;
+      window.clearTimeout(timer);
+      timer = null;
+      tick();
+    };
     cleanPaymentReturnQuery();
-    toast('Checking your NardoPay payment status...', 'info');
+    if (!opts.silentStart) toast('Checking your NardoPay payment status...', 'info');
     tick();
   }
 
@@ -1752,14 +1878,22 @@
             return;
           }
           var original = payBtn.textContent;
+          var checkoutTab = openNardoPayTab();
           payBtn.disabled = true;
           payBtn.textContent = 'Opening NardoPay…';
           api('/api/payments/subscription', { method: 'POST', body: {} }).then(function (result) {
-            if (startSubscriptionCheckout(result)) return;
+            if (startSubscriptionCheckout(result, checkoutTab, function (active) {
+              if (active) window.location.reload();
+            })) {
+              payBtn.textContent = 'Waiting for payment…';
+              return;
+            }
+            closeNardoPayTab(checkoutTab);
             payBtn.disabled = false;
             payBtn.textContent = original;
             setAlert('#lockModalAlert', (result && result.message) || 'NardoPay did not return a checkout link.', 'error');
           }).catch(function (err) {
+            closeNardoPayTab(checkoutTab);
             payBtn.disabled = false;
             payBtn.textContent = original;
             setAlert('#lockModalAlert', errorMessage(err), 'error');
@@ -1772,7 +1906,7 @@
         if (pendingSub) {
           checkPendingSubscription(function (active) {
             if (active) window.location.reload();
-          });
+          }, { maxTries: 400 });
         }
       }
 
@@ -4003,7 +4137,7 @@
           '<div class="field">' +
             '<label for="depositAmount">Amount</label>' +
             '<div class="input-prefix-wrap"><span class="input-prefix">UGX</span><input id="depositAmount" class="input" type="number" inputmode="numeric" min="100" step="100" value="1000" data-autofocus></div>' +
-            '<span class="help">Deposits credit the play balance with the net amount after an ' + DEVELOPER_FEE_PERCENT + '% developer fee. You will be redirected to NardoPay secure checkout to complete payment; the wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
+            '<span class="help">Deposits credit the play balance with the net amount after an ' + DEVELOPER_FEE_PERCENT + '% developer fee. NardoPay secure checkout opens in a new tab so this dashboard stays open while you complete payment; the wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
           '</div>' +
           '<div class="row" aria-label="Quick deposit amounts">' +
             '<button type="button" class="chip js-deposit-quick" data-amount="1000">UGX 1,000</button>' +
@@ -4026,14 +4160,22 @@
         if (!isFinite(amount) || amount <= 0) { setAlert('#depositAlert', 'Enter a deposit amount greater than 0.', 'error'); return; }
         if (amount > 10000000) { setAlert('#depositAlert', 'Deposits cannot exceed UGX 10,000,000.', 'error'); return; }
         var btn = $('#depositConfirmBtn');
+        var checkoutTab = openNardoPayTab();
         setBusy(btn, true, 'Opening NardoPay...');
         api('/api/payments/nardo-deposit', { method: 'POST', body: { userId: child.id, amount: amount, currency: 'UGX' } })
           .then(function (data) {
             setBusy(btn, false, null, 'Continue to NardoPay');
-            if (startNardoPayCheckout(data, child.id)) return;
+            if (startNardoPayCheckout(data, child.id, checkoutTab, function () {
+              refreshParent();
+            })) {
+              closeModal();
+              return;
+            }
+            closeNardoPayTab(checkoutTab);
             setAlert('#depositAlert', (data && data.message) || 'NardoPay did not return a checkout link.', 'error');
           })
           .catch(function (err) {
+            closeNardoPayTab(checkoutTab);
             setBusy(btn, false, null, 'Continue to NardoPay');
             setAlert('#depositAlert', errorMessage(err), 'error');
           });
@@ -6771,13 +6913,18 @@
           $('#financeDepositAmount').focus();
           return;
         }
+        var checkoutTab = openNardoPayTab();
         setBusy(btn, true, 'Opening NardoPay...');
         api('/api/payments/nardo-deposit', { method: 'POST', body: { userId: userId, amount: amount, currency: 'UGX' } })
           .then(function (data) {
             setBusy(btn, false, null, 'Create NardoPay checkout');
-            if (startNardoPayCheckout(data, userId)) return;
+            if (startNardoPayCheckout(data, userId, checkoutTab, function () {
+              refreshFinance();
+            })) return;
+            closeNardoPayTab(checkoutTab);
             setAlert('#financeDepositAlert', (data && data.message) || 'NardoPay did not return a checkout link.', 'error');
           }).catch(function (err) {
+            closeNardoPayTab(checkoutTab);
             setBusy(btn, false, null, 'Create NardoPay checkout');
             setAlert('#financeDepositAlert', errorMessage(err), 'error');
           });
@@ -6883,7 +7030,7 @@
       });
     }
 
-    function sendManualCode() {
+    function sendManualCode(event) {
       var student = selectedManualStudent();
       setAlert('#manualAlert', '');
       if (!student) {
@@ -6891,29 +7038,25 @@
         if (manualStudentSel) manualStudentSel.focus();
         return;
       }
-      if (!student.phone_number) {
-        setAlert('#manualAlert', 'This student has no registered phone number. Ask the school administrator to add and verify the student\'s phone number first.', 'error');
-        return;
-      }
-      var btn = manualSendBtn;
-      setBusy(btn, true, 'Sending SMS...');
+      var btn = (event && event.currentTarget) || manualSendBtn;
+      var idleLabel = btn === manualResendBtn ? 'Resend code' : 'Send SMS code to my phone';
+      setBusy(btn, true, 'Sending SMS to your phone...');
       api('/api/payments/manual-deposit/send-code', { method: 'POST', body: { studentId: student.id } })
         .then(function (data) {
-          setBusy(btn, false, null, 'Send SMS code to student');
+          setBusy(btn, false, null, idleLabel);
           var step2 = $('#manualStep2');
           if (step2) step2.hidden = false;
           var codeInput = $('#manualCode');
           if (data && data.code && codeInput) {
             codeInput.value = data.code;
-            setAlert('#manualAlert', 'Development mode: the code for ' + student.username + ' is ' + data.code + '. It has been filled in below.', 'success');
+            setAlert('#manualAlert', 'Development mode: the code sent to your registered phone for ' + student.username + ' is ' + data.code + '. It has been filled in below.', 'success');
           } else {
-            setAlert('#manualAlert', (data && data.message) || 'Verification code sent by SMS to the student\'s registered phone.', 'success');
+            setAlert('#manualAlert', (data && data.message) || 'Verification code sent by SMS to your registered phone.', 'success');
           }
           if (codeInput) codeInput.focus();
         })
         .catch(function (err) {
-          setBusy(btn, false, null, 'Send SMS code to student');
-          if (btn === manualResendBtn) setBusy(btn, false, null, 'Resend code');
+          setBusy(btn, false, null, idleLabel);
           setAlert('#manualAlert', errorMessage(err), 'error');
         });
     }
@@ -6927,7 +7070,7 @@
         var code = val('manualCode');
         setAlert('#manualAlert', '');
         if (!student) { setAlert('#manualAlert', 'Choose a student first.', 'error'); return; }
-        if (!/^\d{6}$/.test(code)) { setAlert('#manualAlert', 'Enter the 6-digit code from the student\'s phone.', 'error'); $('#manualCode').focus(); return; }
+        if (!/^\d{6}$/.test(code)) { setAlert('#manualAlert', 'Enter the 6-digit code sent to your phone.', 'error'); $('#manualCode').focus(); return; }
         setBusy(manualVerifyBtn, true, 'Verifying...');
         api('/api/payments/manual-deposit/verify', { method: 'POST', body: { studentId: student.id, code: code } })
           .then(function (data) {

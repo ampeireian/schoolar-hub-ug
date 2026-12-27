@@ -1009,17 +1009,17 @@ async function resolveStudentForFinance(req, body) {
 
 /* ------------------------------------------------------------------ */
 /* POST /api/payments/manual-deposit/send-code                         */
-/* Sends a 6-digit code to the STUDENT'S registered phone.            */
+/* Sends a 6-digit code to the FINANCE ADMIN'S registered phone.       */
 /* ------------------------------------------------------------------ */
 router.post('/manual-deposit/send-code', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
   try {
     const body = req.body || {};
     const student = await resolveStudentForFinance(req, body);
-    const studentPhone = normalizeUgandaPhone(student.phone_number);
-    if (!studentPhone) {
+    const adminPhone = normalizeUgandaPhone(req.user.phone_number);
+    if (!adminPhone) {
       return res.status(400).json({
-        code: 'STUDENT_PHONE_REQUIRED',
-        message: 'This student has no registered phone number. Ask the school administrator to add and verify the student\'s phone number before adding funds manually.'
+        code: 'ADMIN_PHONE_REQUIRED',
+        message: 'Your finance admin account has no registered phone number. Add and verify your phone number in your profile before adding funds manually.'
       });
     }
     const configured = sms.isSmsConfigured();
@@ -1033,8 +1033,8 @@ router.post('/manual-deposit/send-code', requireAuth, requireRole('FINANCE_ADMIN
       const cooldownMs = Number(env.OTP_RESEND_COOLDOWN_SECONDS || 0) * 1000;
       if (cooldownMs > 0 && elapsed < cooldownMs) {
         return res.json({
-          message: 'A verification code was sent to the student recently. Please wait a moment before requesting another.',
-          phone: sms.maskPhone(studentPhone),
+          message: 'A verification code was sent to your registered phone recently. Please wait a moment before requesting another.',
+          phone: sms.maskPhone(adminPhone),
           delivery: configured ? 'sms' : 'dev',
           retryAfterSeconds: Math.ceil((cooldownMs - elapsed) / 1000),
           expiresAt: existing.expires_at,
@@ -1049,22 +1049,22 @@ router.post('/manual-deposit/send-code', requireAuth, requireRole('FINANCE_ADMIN
       adminId: req.user.id,
       purpose: 'MANUAL_DEPOSIT',
       targetUserId: student.id,
-      phoneNumber: studentPhone,
+      phoneNumber: adminPhone,
       codeHash: hashResetCode(code),
       payload: { studentId: student.id },
       expiresAt: expiresAt
     });
 
     const payload = {
-      message: 'Verification code sent by SMS to the student\'s registered phone ' + sms.maskPhone(studentPhone) + '. ' +
-        'After verification you can add funds to this student\'s wallet for 24 hours.',
-      phone: sms.maskPhone(studentPhone),
+      message: 'Verification code sent by SMS to your registered phone ' + sms.maskPhone(adminPhone) + '. ' +
+        'After verification you can add funds to ' + student.username + '\'s wallet for 24 hours.',
+      phone: sms.maskPhone(adminPhone),
       delivery: configured ? 'sms' : 'dev',
       expiresAt: expiresAt,
       student: publicUser(student)
     };
     if (configured) {
-      const sent = await sms.sendOtp(studentPhone, 'manual_deposit', code);
+      const sent = await sms.sendOtp(adminPhone, 'manual_deposit', code);
       if (!sent.ok) {
         await deleteActionVerification(verification.id);
         return res.status(502).json({ message: sent.error || 'Could not send the SMS right now. Please try again shortly.' });
@@ -1080,8 +1080,8 @@ router.post('/manual-deposit/send-code', requireAuth, requireRole('FINANCE_ADMIN
 
 /* ------------------------------------------------------------------ */
 /* POST /api/payments/manual-deposit/verify                            */
-/* Verifies the student's SMS code and opens a 24-hour grant for the   */
-/* finance admin (or super admin) to add funds to that student.        */
+/* Verifies the finance admin's SMS code and opens a 24-hour grant for */
+/* that admin to add funds to the selected student.                    */
 /* ------------------------------------------------------------------ */
 router.post('/manual-deposit/verify', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
   try {
@@ -1178,7 +1178,7 @@ router.post('/manual-deposit', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'
     if (!grant) {
       return res.status(403).json({
         code: 'SMS_GRANT_REQUIRED',
-        message: 'SMS verification is required before adding funds. Send and verify the code sent to the student\'s registered phone. A verification is valid for 24 hours.'
+        message: 'SMS verification is required before adding funds. Send and verify the code sent to your registered phone. A verification is valid for 24 hours.'
       });
     }
 
@@ -1204,7 +1204,7 @@ router.post('/manual-deposit', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'
       referenceId: referenceId,
       feeReference: 'MD-FEE-' + referenceId,
       feeDescription: 'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on manual deposit #' + referenceId,
-      phoneNumber: student.phone_number || null,
+      phoneNumber: grant.phone_number || req.user.phone_number || null,
       note: note,
       verificationId: null
     });

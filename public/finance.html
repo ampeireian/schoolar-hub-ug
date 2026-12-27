@@ -148,7 +148,7 @@
             <div class="card-head">
               <div>
                 <h2 id="financeDepositTitle">Top up a student wallet</h2>
-                <p>Start a NardoPay checkout for a student in your school. The wallet is credited with the net amount after the 8% developer fee only after NardoPay confirms payment with a verified webhook.</p>
+                <p>Start a NardoPay checkout for a student in your school. NardoPay secure checkout opens in a new tab so this dashboard stays open. The wallet is credited with the net amount after the 8% developer fee only after NardoPay confirms payment with a verified webhook.</p>
               </div>
             </div>
             <div id="financeDepositAlert" class="alert" role="alert" hidden></div>
@@ -173,7 +173,7 @@
             <hr class="divider">
             <div id="manualDepositBox" class="stack-sm mt-3">
               <h3>Add funds manually (SMS verified)</h3>
-              <p class="small muted">Add funds without NardoPay checkout. A 6-digit code is sent by SMS to the student's registered phone. After verification you can add funds to that student's wallet for 24 hours. The 8% developer fee applies and every manual deposit is kept permanently.</p>
+              <p class="small muted">Add funds without NardoPay checkout. A 6-digit code is sent by SMS to your registered finance admin phone number. After verification you can add funds to the selected student's wallet for 24 hours. The 8% developer fee applies and every manual deposit is kept permanently.</p>
               <div id="manualAlert" class="alert" role="alert" hidden></div>
               <div class="field">
                 <label for="manualStudent">Student</label>
@@ -194,10 +194,10 @@
                 <input id="manualNote" class="input" type="text" maxlength="300" placeholder="Reason for the manual deposit">
               </div>
               <div class="manual-deposit-steps">
-                <button type="button" class="btn" id="manualSendCodeBtn">Send SMS code to student</button>
+                <button type="button" class="btn" id="manualSendCodeBtn">Send SMS code to my phone</button>
                 <div id="manualStep2" class="stack-sm" hidden>
                   <div class="field">
-                    <label for="manualCode">6-digit code from the student's phone</label>
+                    <label for="manualCode">6-digit code sent to your phone</label>
                     <input id="manualCode" class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter the code">
                   </div>
                   <div class="row">

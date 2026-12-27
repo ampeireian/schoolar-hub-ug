@@ -404,6 +404,8 @@ async function main() {
   check('app.js wires class targeting, teacher analytics and class leaderboards', appJs.indexOf('quizClass') !== -1 && appJs.indexOf('js-quiz-results') !== -1 && appJs.indexOf('js-quiz-leaderboard') !== -1 && appJs.indexOf('/analytics') !== -1 && appJs.indexOf('/leaderboard') !== -1 && appJs.indexOf('openQuizAnalyticsModal') !== -1 && appJs.indexOf('openQuizLeaderboard') !== -1);
   check('app.js wires SMS OTP password reset and phone verification', appJs.indexOf('/api/auth/phone/send-code') !== -1 && appJs.indexOf('/api/auth/phone/verify') !== -1 && appJs.indexOf('phoneVerifyTopBtn') !== -1 && appJs.indexOf('Email or phone number') !== -1);
   check('app.js wires finance portal and central withdrawal management', appJs.indexOf('function initFinance') !== -1 && appJs.indexOf("page === 'finance'") !== -1 && appJs.indexOf('finance.html') !== -1 && appJs.indexOf('adminWithdrawalsBody') !== -1 && appJs.indexOf('financeDepositForm') !== -1);
+  check('app.js opens NardoPay checkout in a new tab while the dashboard stays open', appJs.indexOf('function openNardoPayTab') !== -1 && appJs.indexOf('function directNardoPayTab') !== -1 && appJs.indexOf("window.open('about:blank', '_blank')") !== -1 && appJs.indexOf('checkPendingDeposit([userId], onUpdate, { maxTries: 400, silentStart: true })') !== -1);
+  check('Manual deposit UI sends the SMS code to the finance admin own phone', appJs.indexOf('Send SMS code to my phone') !== -1 && appJs.indexOf('6-digit code sent to your phone') !== -1 && appJs.indexOf("from the student's phone") === -1);
   check('CSS styles the phone verification control', css.indexOf('.phone-verify-top') !== -1);
   check('teacher portal exposes class-targeted publishing controls', pageTexts['/teacher.html'].indexOf('id="quizClass"') !== -1 && pageTexts['/teacher.html'].indexOf('id="quizAllClasses"') !== -1);
   check('CSS styles analytics and leaderboard views', css.indexOf('.analytics-students') !== -1 && css.indexOf('.failure-bullets') !== -1 && css.indexOf('.leader-current') !== -1);
@@ -1710,6 +1712,9 @@ async function main() {
   const financeLogin = await login(financeEmail, financeReg.data && financeReg.data.temporaryPassword, 'FINANCE_ADMIN', U.codeA);
   check('Finance admin signs in for their selected school', ok(financeLogin) && financeLogin.data && financeLogin.data.user && financeLogin.data.user.role === 'FINANCE_ADMIN' && financeLogin.data.user.school_code === U.codeA, 'status ' + financeLogin.status);
   tokens.FINANCE = financeLogin.data && financeLogin.data.token;
+
+  const financeNoPhoneCode = await req('POST', '/api/payments/manual-deposit/send-code', { studentId: U.student.id }, tokens.FINANCE);
+  check('Manual deposit SMS verification uses the finance admin own phone (ADMIN_PHONE_REQUIRED when missing)', financeNoPhoneCode.status === 400 && financeNoPhoneCode.data && financeNoPhoneCode.data.code === 'ADMIN_PHONE_REQUIRED', 'status ' + financeNoPhoneCode.status);
 
   const financeUsers = await req('GET', '/api/users', null, tokens.FINANCE);
   const financeUserRows = ok(financeUsers) ? arr(financeUsers.data) : [];
