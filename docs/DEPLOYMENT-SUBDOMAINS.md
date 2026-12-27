@@ -55,7 +55,7 @@ Notes:
 | What you see | Meaning | Fix |
 | --- | --- | --- |
 | `It works! NodeJS 24.x` on every path of `https://schoolarhubug.com/` (including `/api/health` and `/login.html`) | LiteSpeed is running DirectAdmin's default starter Node.js app, not this repository's `server.js` | Upload the app files into the Node.js app root, set the startup file to `server.js`, run npm install and restart |
-| `This is a placeholder for the subdomain schools.schoolarhubug.com` (and same for `partnership` / `payments`) | Each subdomain has its own static document root with a placeholder `index.html`; requests never reach the main Node.js app | Make the subdomains domain pointers/aliases of `schoolarhubug.com` (or point each subdomain at the same Node app) so the `Host` header reaches Express |
+| `This is a placeholder for the subdomain schools.schoolarhubug.com` (and same for `partnership` / `payments`) | Each subdomain has its own static document root with a placeholder `index.html`; requests never reach the main Node.js app | Make the subdomains domain pointers/aliases of `schoolarhubug.com`, or run `scripts/setup-directadmin-subdomains.sh` (see Step 5 Option B) to serve the proper page and proxy `/api/*` |
 
 The `LiteSpeed applies application restarts through restart.txt; activation is deferred and is not verified by the Passenger API` message is informational, not an error.
 
@@ -136,11 +136,31 @@ Save and restart the app. In DirectAdmin press **Restart** in the Node.js screen
 
 ### Step 5 — Route the subdomains to the same Node app
 
-DirectAdmin-created subdomains get their own document root and placeholder page, which is why they do not reach the Express app. The clean fix is to make them aliases of the apex domain:
+DirectAdmin-created subdomains get their own document root and placeholder page, which is why they do not reach the Express app. There are two ways to fix this:
+
+**Option A — domain pointers (preferred when the package allows it):**
 
 1. In DirectAdmin, remove the standalone `schools`, `partnership` and `payments` subdomains (they only contain the placeholder page).
 2. Add each of `schools.schoolarhubug.com`, `partnership.schoolarhubug.com` and `payments.schoolarhubug.com` as a **domain pointer** / alias of `schoolarhubug.com` (DirectAdmin: domain pointers for the domain). Pointers use the apex vhost, so the same Node app receives the original `Host` header and `server.js` serves the right page at `/`.
 3. If the subdomains must remain separate domains, instead give each subdomain the same application root/startup file or reverse-proxy it to the main Node app while preserving the `Host` header. Never leave a `ProxyPreserveHost Off` proxy or a placeholder `index.html` in front.
+
+**Option B — per-subdomain pages + API proxy (used on the current package):**
+
+The current `schoolar` package has `domainptr: "0"`, so adding a domain pointer fails with `Cannot Create Another Domain Pointer: Your reseller has reached their assigned limit`. On this setup, keep the three subdomains as separate DirectAdmin subdomains and populate each subdomain document root instead:
+
+```bash
+# Run from the application root or upload the script and run it in DirectAdmin Terminal.
+bash scripts/setup-directadmin-subdomains.sh
+```
+
+The script copies the proper page (`public/schools.html`, `public/partnership.html`, `public/payments.html`) into each subdomain document root as `index.html` and under its own filename, copies the shared static assets (`style.css`, `app.js`, `logo.png`, `favicon.svg`, `login-hero.jpg`, `login-hero.webp`, `images/`), installs an `api-proxy.php` that forwards `/api/*` to `https://schoolarhubug.com` with cURL, and writes a subdomain `.htaccess` that:
+
+- rewrites `/api/*` to the local PHP proxy (same-origin API calls work on the subdomain);
+- serves the copied page and assets locally;
+- returns a `302` redirect to the canonical apex for every other path (`/login.html`, portals, legal pages, etc.);
+- sets the same Content-Security-Policy and related security headers.
+
+Re-run the script after deploying updates to `public/` so the copied subdomain pages and assets stay current. If the hosting provider later raises the domain-pointer limit, Option A becomes simpler because subdomain requests then reach the Node app directly.
 
 ### Step 6 — SSL
 
@@ -187,9 +207,10 @@ node -e "fetch('http://127.0.0.1:3000/login.html', {redirect:'manual', headers:{
 - **Apex or API shows 503 Service Unavailable:** LiteSpeed cannot start the Node process. Open `stderr.log` in the app root (or DirectAdmin's Node.js log viewer) and look for `SyntaxError`, `Cannot find module` or `Schoolar Hub failed to start`. Run `node --check server.js` to catch syntax errors, run `npm ci --omit=dev` (or DirectAdmin **Run NPM Install**) if modules are missing, confirm `server.js` is the startup file and `node_modules/express` exists, then touch `tmp/restart.txt` (`mkdir -p tmp && touch tmp/restart.txt`) or press **Restart** in DirectAdmin. After deploying the current `server.js`, a healthy start writes `[startup] Schoolar Hub UG backend running on LiteSpeed socket ...` to `stderr.log`.
 - **`/login.html` or other pages load but API calls fail with 404/503, or CSP headers are missing:** old copies of `public/` files are sitting in the app root and being served statically by LiteSpeed. Remove the root duplicates (Step 1) and apply the `.htaccess` protection (Step 2a) so Express serves every page and asset from `public/`.
 - **Old brown graduation-cap logo or favicon still shows after uploading new files:** two causes — either stale root-level `login.html` / `logo.png` / `favicon.svg` copies are bypassing Express (remove them per Step 1), or the browser cached the old `/favicon.ico`. The app now serves `/favicon.ico` from `public/logo.png` with `Cache-Control: no-cache`, and `public/favicon.svg` matches the current green/teal/navy brand. Purge LiteSpeed cache, restart the app in DirectAdmin, then hard-refresh (`Ctrl+F5`) or reopen the site in a private window.
-- **Subdomain shows `This is a placeholder for the subdomain ...`:** the subdomain still uses its own placeholder document root. Convert it to a domain pointer/alias of `schoolarhubug.com` (or proxy it to the main Node app with the original `Host` header) as described in Step 5.
+- **Subdomain shows `This is a placeholder for the subdomain ...`:** the subdomain still uses its own placeholder document root. Convert it to a domain pointer/alias of `schoolarhubug.com` (Step 5 Option A), or run `scripts/setup-directadmin-subdomains.sh` to populate each subdomain document root with its proper page, shared assets and `/api/*` PHP proxy (Step 5 Option B, required when the package has `domainptr=0`).
 - **Subdomain shows the landing page instead of its page:** the app is not receiving the `Host: schools.schoolarhubug.com` (or partnership/payments) header, or the `*_HOST` variable does not match. Check that the proxy preserves the original host.
 - **Subdomain redirects to apex at `/`:** a hosting-level redirect is configured for the subdomain; remove it so the Node app serves `/` on the subdomain.
 - **Styles or scripts missing on subdomain:** keep asset paths origin-relative (`/style.css`, `/app.js`, `/logo.png`); check `/style.css`, `/app.js`, `/logo.png` and `/images/*` reach the Node app, not a separate document root.
 - **Mixed-content or certificate warnings:** issue SSL covering every hostname/alias after DNS resolves.
 - **Partnership form fails on subdomain:** the form posts to `/api/public/partnerships/application` on the same origin; ensure `/api/*` is proxied to the Node app on the subdomain too.
+- **`403 Forbidden` (or TLS connection reset) for every path from one network while `/api/health` returns 200 from the server loopback:** the server's LiteSpeed CAPTCHA protection (`lsrecaptcha`) has temporarily blocked that public IP after too many failed/automated requests. Other networks can still reach the site. Switch network (for example mobile hotspot) or ask the hosting provider to unblock the IP / lower CAPTCHA sensitivity; `LsRecaptcha 0` cannot be set in `.htaccess` and must be changed in the vhost configuration or LSWS WebAdmin. Avoid repeated automated polling of the live site from the same IP.
