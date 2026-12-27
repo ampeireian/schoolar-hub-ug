@@ -41,6 +41,11 @@ const {
   getPaymentByProviderReference,
   updatePaymentByReference,
   listAllPayments,
+  createPaymentReceipt,
+  getPaymentReceiptByHash,
+  getPaymentReceiptByPaymentReference,
+  updatePaymentReceipt,
+  deletePaymentReceipt,
   createSubscription,
   getSubscriptionByReference,
   updateSubscriptionByReference,
@@ -65,6 +70,7 @@ const { computeDeveloperFee, sourceField, sourceLabel } = require('../walletServ
 const sms = require('../smsService');
 const { requireAuth, requireRole, optionalAuth } = require('../middleware/auth');
 const { normalizeUgandaPhone, validateWithdrawal } = require('../middleware/validation');
+const receiptScanner = require('../receiptScanner');
 const {
   subscriptionAmount,
   termForDate,
@@ -329,6 +335,259 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       status: 'PENDING',
       mode: 'live',
       provider: 'NardoPay'
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/receipt (auth; parent/owner of target wallet)    */
+/* Uploads a payment receipt, scans it for a payment reference,        */
+/* matches the server-owned payment record, rejects reused receipts    */
+/* and already-credited payments, then credits once atomically through */
+/* the same idempotent deposit path as the verified webhook.           */
+/* Raw body is captured by server.js before the JSON parser.           */
+/* ------------------------------------------------------------------ */
+function decodeReceiptFilename(headerValue) {
+  const raw = String(headerValue || '').trim();
+  if (!raw) return '';
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch (e) { decoded = raw; }
+  decoded = decoded.replace(/^.*[\\/]/, '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return decoded.slice(0, 200);
+}
+
+function compactReference(value) {
+  return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function formatUgxAmount(amount) {
+  return 'UGX ' + Number(amount || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+router.post('/receipt', requireAuth, async function (req, res, next) {
+  try {
+    const contentType = receiptScanner.normalizeMime(req.get('content-type') || '');
+    if (receiptScanner.ALLOWED_MIME_TYPES.indexOf(contentType) === -1) {
+      return res.status(415).json({
+        code: 'RECEIPT_UNSUPPORTED_TYPE',
+        message: 'Upload a PNG, JPG, WEBP, PDF or plain-text receipt (max 6 MB).'
+      });
+    }
+    const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buffer || !buffer.length) {
+      return res.status(400).json({ code: 'RECEIPT_EMPTY', message: 'Choose a receipt file to upload.' });
+    }
+    if (buffer.length > receiptScanner.MAX_RECEIPT_BYTES) {
+      return res.status(413).json({ code: 'RECEIPT_TOO_LARGE', message: 'Receipt files must be 6 MB or smaller.' });
+    }
+    const detectedMime = receiptScanner.detectFileType(buffer, contentType);
+    if (!detectedMime) {
+      return res.status(415).json({
+        code: 'RECEIPT_INVALID_FILE',
+        message: 'That file is not a valid image, PDF or text receipt.'
+      });
+    }
+
+    const filename = decodeReceiptFilename(req.get('x-file-name') || '');
+    const manualRaw = cleanReferenceInput(req.get('x-receipt-reference') || '');
+    if (manualRaw.error) {
+      return res.status(400).json({ code: 'RECEIPT_BAD_REFERENCE', message: manualRaw.error });
+    }
+    const manualReference = manualRaw.value;
+
+    const receiptHash = crypto.createHash('sha256').update(buffer).digest('hex');
+    const alreadyUploaded = await getPaymentReceiptByHash(receiptHash);
+    if (alreadyUploaded) {
+      return res.status(409).json({
+        code: 'RECEIPT_ALREADY_USED',
+        message: 'This receipt has already been used and the funds were already added. Upload a different receipt.'
+      });
+    }
+
+    const scan = await receiptScanner.scanReceipt({ buffer: buffer, mime: detectedMime });
+    let candidates = Array.isArray(scan.candidates) ? scan.candidates.slice() : [];
+
+    /* A manually entered reference is only used to prioritise a reference the
+     * scanner actually read on the receipt; it cannot bypass scanning. */
+    if (manualReference) {
+      const manualCompacted = compactReference(manualReference);
+      const scannedCompacted = compactReference(scan.text || '');
+      if (manualCompacted && scannedCompacted.indexOf(manualCompacted) !== -1) {
+        candidates = [manualReference].concat(candidates.filter(function (c) {
+          return compactReference(c) !== manualCompacted;
+        }));
+      }
+    }
+
+    if (!candidates.length) {
+      if (scan.error && !scan.ocrAvailable) {
+        return res.status(503).json({
+          code: 'RECEIPT_SCAN_UNAVAILABLE',
+          message: 'Receipt scanning for images is not available right now. Upload a PDF or text receipt instead, or try again later.'
+        });
+      }
+      if (detectedMime === 'application/pdf') {
+        return res.status(422).json({
+          code: 'RECEIPT_UNREADABLE',
+          message: 'We could not read a payment reference from this PDF. Upload a clearer copy or a screenshot of the receipt.'
+        });
+      }
+      return res.status(422).json({
+        code: 'RECEIPT_UNREADABLE',
+        message: 'We could not read a payment reference from this receipt. Upload a clearer image or PDF of the full receipt.'
+      });
+    }
+
+    let payment = null;
+    let matchedReference = null;
+    for (let i = 0; i < candidates.length && i < 15; i += 1) {
+      const candidate = String(candidates[i] || '').trim();
+      if (!candidate) continue;
+      let found = await getPaymentByReference(candidate);
+      if (!found) found = await getPaymentByProviderReference(candidate);
+      if (!found && candidate.toUpperCase() !== candidate) {
+        found = await getPaymentByReference(candidate.toUpperCase()) ||
+          await getPaymentByProviderReference(candidate.toUpperCase());
+      }
+      if (found) {
+        payment = found;
+        matchedReference = candidate;
+        break;
+      }
+    }
+    if (!payment) {
+      return res.status(422).json({
+        code: 'RECEIPT_NOT_MATCHED',
+        message: 'No Schoolar Hub deposit matches the reference on this receipt. Make sure the receipt is for a NardoPay checkout started from this portal and shows the full payment reference.'
+      });
+    }
+
+    const target = await getUserById(payment.target_user_id);
+    if (!target) {
+      return res.status(404).json({ code: 'RECEIPT_TARGET_MISSING', message: 'The wallet for this receipt no longer exists.' });
+    }
+    if (!canManageWallet(req.user, target)) {
+      return res.status(403).json({
+        code: 'RECEIPT_NOT_YOURS',
+        message: 'This receipt belongs to a payment for a wallet you do not manage.'
+      });
+    }
+
+    const paymentStatus = String(payment.status || 'PENDING').toUpperCase();
+    if (payment.credited === true || paymentStatus === 'SUCCESSFUL') {
+      return res.status(409).json({
+        code: 'RECEIPT_ALREADY_CREDITED',
+        message: 'Funds for this payment reference have already been added to the wallet. This receipt cannot be used again.'
+      });
+    }
+    if (paymentStatus === 'FAILED') {
+      return res.status(400).json({
+        code: 'RECEIPT_PAYMENT_FAILED',
+        message: 'That deposit payment failed and cannot be credited from a receipt.'
+      });
+    }
+
+    const existingForPayment = await getPaymentReceiptByPaymentReference(payment.reference_id);
+    if (existingForPayment) {
+      return res.status(409).json({
+        code: 'RECEIPT_ALREADY_USED',
+        message: 'A receipt has already been used for this payment reference. Upload a different receipt.'
+      });
+    }
+
+    const transactionId = payment.provider_reference ||
+      (String(matchedReference).toUpperCase() !== String(payment.reference_id).toUpperCase() ? matchedReference : null);
+
+    let claim = null;
+    try {
+      claim = await createPaymentReceipt({
+        payment_reference: payment.reference_id,
+        payment_id: payment.id || null,
+        uploaded_by: req.user.id,
+        target_user_id: payment.target_user_id,
+        receipt_reference: matchedReference,
+        receipt_sha256: receiptHash,
+        file_name: filename || null,
+        mime_type: detectedMime,
+        file_size: buffer.length,
+        scan_source: scan.source || 'unknown',
+        transaction_id: transactionId,
+        status: 'PENDING'
+      });
+    } catch (claimErr) {
+      if (claimErr && (claimErr.code === '23505' || claimErr.status === 409)) {
+        return res.status(409).json({
+          code: 'RECEIPT_ALREADY_USED',
+          message: 'This receipt or payment reference has already been used. Funds are only added once per payment.'
+        });
+      }
+      throw claimErr;
+    }
+
+    let creditResult;
+    try {
+      creditResult = await creditDepositOnce(payment, { transactionId: transactionId });
+    } catch (creditErr) {
+      await deletePaymentReceipt(claim.id).catch(function () { return null; });
+      throw creditErr;
+    }
+    if (!creditResult || creditResult.failed) {
+      await deletePaymentReceipt(claim.id).catch(function () { return null; });
+      return res.status(400).json({ code: 'RECEIPT_PAYMENT_FAILED', message: 'That deposit payment could not be credited.' });
+    }
+    if (creditResult.duplicate || !creditResult.credited) {
+      await deletePaymentReceipt(claim.id).catch(function () { return null; });
+      return res.status(409).json({
+        code: 'RECEIPT_ALREADY_CREDITED',
+        message: 'Funds for this payment reference have already been added to the wallet. This receipt cannot be used again.'
+      });
+    }
+
+    await updatePaymentReceipt(claim.id, {
+      status: 'CREDITED',
+      credited_at: new Date().toISOString(),
+      transaction_id: transactionId || null
+    }).catch(function () { return null; });
+
+    const gross = round2(Number(payment.amount || 0));
+    const fee = round2(Number(payment.fee !== undefined && payment.fee !== null ? payment.fee : computeDeveloperFee(gross)));
+    const net = round2(payment.net_amount !== undefined && payment.net_amount !== null ? payment.net_amount : (gross - fee));
+    const newBalance = round2(Number(creditResult.newBalance !== undefined ? creditResult.newBalance : (creditResult.wallet && creditResult.wallet.play_balance) || 0));
+
+    await createAdminAuditLog({
+      action: 'RECEIPT_CREDIT',
+      actorId: req.user.id,
+      targetUserId: payment.target_user_id,
+      details: {
+        payment_reference: payment.reference_id,
+        receipt_reference: matchedReference,
+        receipt_sha256: receiptHash,
+        amount: gross,
+        fee: fee,
+        net_amount: net,
+        scan_source: scan.source || 'unknown'
+      }
+    }).catch(function () { return null; });
+
+    return res.status(201).json({
+      message: 'Receipt matched payment ' + payment.reference_id + '. ' + formatUgxAmount(net) + ' was added to the play balance.',
+      credited: true,
+      referenceId: payment.reference_id,
+      paymentReference: payment.reference_id,
+      receiptReference: matchedReference,
+      targetUserId: payment.target_user_id,
+      amount: gross,
+      fee: fee,
+      netAmount: net,
+      newBalance: newBalance,
+      status: 'SUCCESSFUL',
+      scan: {
+        source: scan.source || 'unknown',
+        ocrUsed: scan.source === 'ocr',
+        reference: matchedReference
+      }
     });
   } catch (err) {
     return next(err);

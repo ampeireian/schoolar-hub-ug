@@ -140,6 +140,22 @@ async function sendNardoWebhook(webhookPath, payload, secret, signatureOverride)
     return { status: 0, data: null, text: '', error: err.message };
   }
 }
+async function uploadReceipt(buffer, contentType, extraHeaders, token) {
+  const headers = { Accept: 'application/json', 'Content-Type': contentType };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (extraHeaders) {
+    Object.keys(extraHeaders).forEach(function (k) { if (extraHeaders[k] !== undefined && extraHeaders[k] !== null) headers[k] = String(extraHeaders[k]); });
+  }
+  try {
+    const res = await fetch(BASE + '/api/payments/receipt', { method: 'POST', headers: headers, body: buffer });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+    return { status: res.status, data: data, text: text };
+  } catch (err) {
+    return { status: 0, data: null, text: '', error: err.message };
+  }
+}
 const BOOTSTRAP_EMAIL = String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
 const BOOTSTRAP_PASSWORD = String(process.env.BOOTSTRAP_ADMIN_PASSWORD || '');
 const EXPOSE_RESET_CODE = /^(1|true|yes|on)$/i.test(String(process.env.EXPOSE_RESET_CODE || '').trim());
@@ -444,7 +460,7 @@ async function main() {
   check('Schools page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(schoolsCsp) && /script-src-attr\s+'none'/.test(schoolsCsp) && /frame-ancestors\s+'none'/.test(schoolsCsp) && String(schoolsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
   check('Schools page has search controls and directory containers', ['id="schoolSearchForm"', 'id="schoolSearch"', 'id="schoolSearchClear"', 'id="schoolDirectoryStatus"', 'id="schoolDirectoryList"', 'role="search"', 'aria-live="polite"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page table of contents links to matching section anchors', ['before-you-search', 'school-directory', 'find-code', 'register-school', 'join-partnership', 'contact-schools'].every(function (id) { return schoolsText.indexOf('href="#' + id + '"') !== -1 && schoolsText.indexOf('id="' + id + '"') !== -1; }));
-  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css?v=2026122701"', 'src="/app.js?v=2026122701"', 'src="/logo.png?v=20261226"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
+  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css?v=2026122701"', 'src="/app.js?v=2026122702"', 'src="/logo.png?v=20261226"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page explains approved-only listings, sign-in codes and terms', ['Approved schools only', '8% developer fee', 'UGX 5,000 per term', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   const landingText = pageTexts['/index.html'];
   const loginText = pageTexts['/login.html'];
@@ -458,7 +474,7 @@ async function main() {
   const paymentsCsp = String(paymentsPageRes.headers.get('content-security-policy') || '');
   check('Payments page has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(paymentsText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(paymentsText));
   check('Payments page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(paymentsCsp) && /script-src-attr\s+'none'/.test(paymentsCsp) && /frame-ancestors\s+'none'/.test(paymentsCsp) && String(paymentsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
-  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css?v=2026122701"', 'src="/app.js?v=2026122701"', 'src="/logo.png?v=20261226"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
+  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css?v=2026122701"', 'src="/app.js?v=2026122702"', 'src="/logo.png?v=20261226"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
   check('Payments page table of contents links to matching section anchors', ['deposits', 'subscription', 'withdrawals', 'fees'].every(function (id) { return paymentsText.indexOf('href="#' + id + '"') !== -1 && paymentsText.indexOf('id="' + id + '"') !== -1; }));
   check('Payments page explains the 8% developer fee, UGX 5,000 term subscription, deposits and withdrawals', ['8% developer fee', 'UGX 5,000 per parent per term', 'UGX 400', 'UGX 4,600', 'UGX 160', 'UGX 1,840', 'UGX 800', 'UGX 9,200', 'Student deposits', 'Withdrawal requests', 'NardoPay', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
 
@@ -882,20 +898,33 @@ async function main() {
     });
   };
 
+  const futureExpiry = new Date(Date.now() + 7 * 86400000).toISOString();
+  const missingExpiryQuiz = await req('POST', '/api/quiz/quizzes', {
+    title: 'No Expiry Quiz', subjectId: U.subject.id, defaultTimeLimitSeconds: 30, className: 'S.2 West',
+    questions: makeQuestions(['A'])
+  }, tokens.TEACHER);
+  check('Publishing a quiz without an expiry date is rejected (400)', missingExpiryQuiz.status === 400 && /expir/i.test(String(missingExpiryQuiz.data && missingExpiryQuiz.data.message || '')), 'status ' + missingExpiryQuiz.status + ' ' + JSON.stringify(missingExpiryQuiz.data));
+  const pastExpiryQuiz = await req('POST', '/api/quiz/quizzes', {
+    title: 'Past Expiry Quiz', subjectId: U.subject.id, defaultTimeLimitSeconds: 30, className: 'S.2 West',
+    expiresAt: new Date(Date.now() - 86400000).toISOString(),
+    questions: makeQuestions(['A'])
+  }, tokens.TEACHER);
+  check('Publishing a quiz with a past expiry date is rejected (400)', pastExpiryQuiz.status === 400 && /expir/i.test(String(pastExpiryQuiz.data && pastExpiryQuiz.data.message || '')), 'status ' + pastExpiryQuiz.status);
+
   const invalidDefaultTime = await req('POST', '/api/quiz/quizzes', {
-    title: 'Too Fast Quiz', subjectId: U.subject.id, defaultTimeLimitSeconds: 4,
+    title: 'Too Fast Quiz', subjectId: U.subject.id, defaultTimeLimitSeconds: 4, expiresAt: futureExpiry,
     questions: makeQuestions(['A', 'B', 'C', 'D', 'A'])
   }, tokens.TEACHER);
   check('Default question time below 5 seconds is rejected (400)', invalidDefaultTime.status === 400, 'status ' + invalidDefaultTime.status);
   const invalidProblemTime = await req('POST', '/api/quiz/quizzes', {
-    title: 'Too Long Question', subjectId: U.subject.id, defaultTimeLimitSeconds: 30,
+    title: 'Too Long Question', subjectId: U.subject.id, defaultTimeLimitSeconds: 30, expiresAt: futureExpiry,
     questions: makeQuestions(['A'], [900])
   }, tokens.TEACHER);
   check('Per-question time above 600 seconds is rejected (400)', invalidProblemTime.status === 400, 'status ' + invalidProblemTime.status);
 
   const answers1 = ['A', 'B', 'C', 'D', 'A'];
   const quiz1Reg = await req('POST', '/api/quiz/quizzes', {
-    title: 'Algebra Check', subjectId: U.subject.id, defaultTimeLimitSeconds: 40, className: 'S.2 West',
+    title: 'Algebra Check', subjectId: U.subject.id, defaultTimeLimitSeconds: 40, className: 'S.2 West', expiresAt: futureExpiry,
     questions: makeQuestions(answers1, [90, undefined, undefined, undefined, undefined])
   }, tokens.TEACHER);
   check('Teacher publishes quiz 1 with custom timing (201)', quiz1Reg.status === 201, 'status ' + quiz1Reg.status);
@@ -907,14 +936,14 @@ async function main() {
   check('Other questions leave their override null', quiz1Reg.data && arr(quiz1Reg.data.questions)[1] && arr(quiz1Reg.data.questions)[1].time_limit_seconds === null);
 
   const quiz2Reg = await req('POST', '/api/quiz/quizzes', {
-    title: 'Weak Attempt Practice', subjectId: U.subject.id, defaultTimeLimitSeconds: 20, className: 'S.2 West',
+    title: 'Weak Attempt Practice', subjectId: U.subject.id, defaultTimeLimitSeconds: 20, className: 'S.2 West', expiresAt: futureExpiry,
     questions: makeQuestions(['A', 'A', 'A', 'A', 'A'])
   }, tokens.TEACHER);
   check('Teacher publishes quiz 2 (201)', quiz2Reg.status === 201, 'status ' + quiz2Reg.status);
   U.quiz2 = quiz2Reg.data && quiz2Reg.data.quiz;
 
   const quiz3Reg = await req('POST', '/api/quiz/quizzes', {
-    title: 'Double Payout Practice', subjectId: U.subject.id, defaultTimeLimitSeconds: 15, className: 'S.2 West',
+    title: 'Double Payout Practice', subjectId: U.subject.id, defaultTimeLimitSeconds: 15, className: 'S.2 West', expiresAt: futureExpiry,
     questions: makeQuestions(['A', 'A', 'A', 'A', 'A'])
   }, tokens.TEACHER);
   check('Teacher publishes quiz 3 (201)', quiz3Reg.status === 201, 'status ' + quiz3Reg.status);
@@ -924,13 +953,13 @@ async function main() {
   check('Quiz stores its target class and label', quiz1Reg.data && quiz1Reg.data.quiz && Array.isArray(quiz1Reg.data.quiz.target_classes) && quiz1Reg.data.quiz.target_classes[0] === 'S.2 West' && quiz1Reg.data.quiz.class_label === 'S.2 West',
     quiz1Reg.data && quiz1Reg.data.quiz && JSON.stringify(quiz1Reg.data.quiz.target_classes));
   const missingClassQuiz = await req('POST', '/api/quiz/quizzes', {
-    title: 'No Class Selected', subjectId: U.subject.id, defaultTimeLimitSeconds: 20,
+    title: 'No Class Selected', subjectId: U.subject.id, defaultTimeLimitSeconds: 20, expiresAt: futureExpiry,
     questions: makeQuestions(['A'])
   }, tokens.TEACHER);
   check('Publishing a quiz without a target class is rejected (400)', missingClassQuiz.status === 400, 'status ' + missingClassQuiz.status);
 
   const quizEastReg = await req('POST', '/api/quiz/quizzes', {
-    title: 'East Class Check', subjectId: U.subject.id, defaultTimeLimitSeconds: 25, className: 'S.1 East',
+    title: 'East Class Check', subjectId: U.subject.id, defaultTimeLimitSeconds: 25, className: 'S.1 East', expiresAt: futureExpiry,
     questions: makeQuestions(['A', 'B'])
   }, tokens.TEACHER);
   check('Teacher publishes a quiz for S.1 East (201)', quizEastReg.status === 201 && quizEastReg.data && quizEastReg.data.quiz && quizEastReg.data.quiz.class_label === 'S.1 East', 'status ' + quizEastReg.status);
@@ -1253,7 +1282,7 @@ async function main() {
   check('Developer platform balance is UGX 320 after quiz fees', Number(adminWalletAfterQuiz3.data.play_balance) === 320);
 
   const quiz4Reg = await req('POST', '/api/quiz/quizzes', {
-    title: 'One Question Balance Check', subjectId: U.subject.id, defaultTimeLimitSeconds: 10, className: 'S.2 West',
+    title: 'One Question Balance Check', subjectId: U.subject.id, defaultTimeLimitSeconds: 10, className: 'S.2 West', expiresAt: futureExpiry,
     questions: makeQuestions(['A'])
   }, tokens.TEACHER);
   check('Teacher publishes a one-question quiz (201)', quiz4Reg.status === 201, 'status ' + quiz4Reg.status);
@@ -2384,6 +2413,63 @@ async function main() {
   check('Failed backup imports leave no partial schools or users behind',
     arr(schoolsAfterInvalid.data).length === schoolCountBeforeInvalid && arr(usersAfterInvalid.data).length === userCountBeforeInvalid,
     'schools ' + arr(schoolsAfterInvalid.data).length + ', users ' + arr(usersAfterInvalid.data).length);
+
+  /* ------------------------------------------------------------------ */
+  group('16. Parent receipt upload: scan reference, match payment, reject reuse');
+  /* ------------------------------------------------------------------ */
+
+  const receiptDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX' }, tokens.PARENT);
+  const receiptRef = receiptDeposit.data && receiptDeposit.data.referenceId;
+  check('Receipt-flow deposit starts PENDING with a reference', ok(receiptDeposit) && typeof receiptRef === 'string' && receiptRef.indexOf('NP-') === 0, 'status ' + receiptDeposit.status);
+  const walletBeforeReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  const adminBeforeReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  const balanceBeforeReceipt = Number(walletBeforeReceipt.data && walletBeforeReceipt.data.play_balance);
+  const adminBeforeReceiptBalance = Number(adminBeforeReceipt.data && adminBeforeReceipt.data.play_balance);
+
+  const htmlReceipt = await uploadReceipt(Buffer.from('<html><body>' + receiptRef + '</body></html>', 'utf8'), 'text/plain', { 'X-File-Name': 'receipt.txt' }, tokens.PARENT);
+  check('Receipt upload rejects HTML disguised as text (415)', htmlReceipt.status === 415, 'status ' + htmlReceipt.status);
+  const badMimeReceipt = await uploadReceipt(Buffer.from('receipt', 'utf8'), 'text/html', {}, tokens.PARENT);
+  check('Receipt upload rejects unsupported content types (415)', badMimeReceipt.status === 415, 'status ' + badMimeReceipt.status);
+  const anonReceipt = await uploadReceipt(Buffer.from('Reference: ' + receiptRef, 'utf8'), 'text/plain', {}, null);
+  check('Anonymous receipt upload is rejected (401)', anonReceipt.status === 401, 'status ' + anonReceipt.status);
+
+  const noRefReceipt = await uploadReceipt(Buffer.from('NardoPay receipt\nAmount: UGX 1,000\nThank you', 'utf8'), 'text/plain', { 'X-File-Name': 'blank.txt' }, tokens.PARENT);
+  check('Receipt with no readable reference is rejected (422)', noRefReceipt.status === 422 && noRefReceipt.data && noRefReceipt.data.code === 'RECEIPT_UNREADABLE', 'status ' + noRefReceipt.status + ' ' + JSON.stringify(noRefReceipt.data));
+  const fakeRefReceipt = await uploadReceipt(Buffer.from('NardoPay receipt without a reference', 'utf8'), 'text/plain', { 'X-File-Name': 'fake.txt', 'X-Receipt-Reference': receiptRef }, tokens.PARENT);
+  check('Typed reference header cannot bypass scanning (422)', fakeRefReceipt.status === 422, 'status ' + fakeRefReceipt.status);
+  const unknownRefReceipt = await uploadReceipt(Buffer.from('NardoPay receipt\nReference: NP-UNKNOWN-0000000000\nStatus: completed', 'utf8'), 'text/plain', { 'X-File-Name': 'unknown.txt' }, tokens.PARENT);
+  check('Receipt whose reference matches no payment is rejected (422)', unknownRefReceipt.status === 422 && unknownRefReceipt.data && unknownRefReceipt.data.code === 'RECEIPT_NOT_MATCHED', 'status ' + unknownRefReceipt.status + ' ' + JSON.stringify(unknownRefReceipt.data));
+
+  const receiptBody = Buffer.from('NardoPay payment receipt\nReference: ' + receiptRef + '\nAmount: UGX 1,000\nStatus: Completed\nThank you for using NardoPay', 'utf8');
+  const otherParentReceipt = await uploadReceipt(receiptBody, 'text/plain', { 'X-File-Name': 'parent-b.txt' }, tokens.PARENT_B);
+  check('Another parent cannot use a receipt for a child they do not manage (403)', otherParentReceipt.status === 403 && otherParentReceipt.data && otherParentReceipt.data.code === 'RECEIPT_NOT_YOURS', 'status ' + otherParentReceipt.status + ' ' + JSON.stringify(otherParentReceipt.data));
+
+  const goodReceipt = await uploadReceipt(receiptBody, 'text/plain', { 'X-File-Name': 'receipt.txt' }, tokens.PARENT);
+  check('Parent uploads a receipt; reference is scanned and matched to the payment (201)',
+    goodReceipt.status === 201 && goodReceipt.data && goodReceipt.data.credited === true &&
+    goodReceipt.data.referenceId === receiptRef && Number(goodReceipt.data.amount) === 1000 &&
+    Number(goodReceipt.data.fee) === 80 && Number(goodReceipt.data.netAmount) === 920 &&
+    goodReceipt.data.scan && goodReceipt.data.scan.reference === receiptRef,
+    'status ' + goodReceipt.status + ' ' + JSON.stringify(goodReceipt.data));
+  const walletAfterReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Receipt credit adds the UGX 920 net exactly once', Number(walletAfterReceipt.data.play_balance) === balanceBeforeReceipt + 920,
+    balanceBeforeReceipt + ' -> ' + Number(walletAfterReceipt.data.play_balance));
+  const adminAfterReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  check('Receipt credit adds the UGX 80 developer fee once', Number(adminAfterReceipt.data.play_balance) === adminBeforeReceiptBalance + 80,
+    adminBeforeReceiptBalance + ' -> ' + Number(adminAfterReceipt.data.play_balance));
+
+  const reuseSameFile = await uploadReceipt(receiptBody, 'text/plain', { 'X-File-Name': 'receipt-again.txt' }, tokens.PARENT);
+  check('Re-uploading the same receipt is rejected (409 RECEIPT_ALREADY_USED)', reuseSameFile.status === 409 && reuseSameFile.data && reuseSameFile.data.code === 'RECEIPT_ALREADY_USED', 'status ' + reuseSameFile.status + ' ' + JSON.stringify(reuseSameFile.data));
+  const reuseSamePayment = await uploadReceipt(Buffer.from('NardoPay payment receipt\nReference: ' + receiptRef + '\nAmount: UGX 1,000\nStatus: Completed\nDuplicate copy', 'utf8'), 'text/plain', { 'X-File-Name': 'receipt-copy.txt' }, tokens.PARENT);
+  check('A different receipt for an already-credited payment is rejected (409 RECEIPT_ALREADY_CREDITED)', reuseSamePayment.status === 409 && reuseSamePayment.data && reuseSamePayment.data.code === 'RECEIPT_ALREADY_CREDITED', 'status ' + reuseSamePayment.status + ' ' + JSON.stringify(reuseSamePayment.data));
+
+  const walletAfterReceiptReuse = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Rejected receipt reuse leaves the wallet balance unchanged', Number(walletAfterReceiptReuse.data.play_balance) === balanceBeforeReceipt + 920);
+  const adminAfterReceiptReuse = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  check('Rejected receipt reuse credits no extra developer fee', Number(adminAfterReceiptReuse.data.play_balance) === adminBeforeReceiptBalance + 80);
+  const receiptTx = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id) + '/transactions', null, tokens.STUDENT);
+  check('Receipt-credited deposit appears once in wallet transactions',
+    arr(receiptTx.data).filter(function (t) { return String(t.trans_type).toUpperCase() === 'DEPOSIT' && String(t.reference_text) === receiptRef; }).length === 1);
 
   const logout = await req('POST', '/api/auth/logout', {}, tokens.ADMIN);
   check('Logout endpoint responds successfully', ok(logout), 'status ' + logout.status);

@@ -1515,7 +1515,10 @@
     var token = getToken();
     if (opts.auth !== false && token) headers['Authorization'] = 'Bearer ' + token;
     var fetchOptions = { method: opts.method || 'GET', headers: headers };
-    if (opts.body !== undefined && opts.body !== null) {
+    if (opts.rawBody !== undefined && opts.rawBody !== null) {
+      headers['Content-Type'] = opts.contentType || 'application/octet-stream';
+      fetchOptions.body = opts.rawBody;
+    } else if (opts.body !== undefined && opts.body !== null) {
       headers['Content-Type'] = 'application/json';
       fetchOptions.body = JSON.stringify(opts.body);
     }
@@ -3667,7 +3670,7 @@
 
     var state = {
       user: user, children: [], childWallets: {}, selectedChildId: null,
-      requests: [], transactions: [], chatMessages: [], loadToken: 0,
+      requests: [], transactions: [], chatMessages: [], loadToken: 0, txToken: 0,
       chatContacts: [], chatTargetId: null, performance: null, classFilter: '',
       refreshing: false, chatLoading: false
     };
@@ -3777,6 +3780,8 @@
       if (txBody) txBody.innerHTML = '<tr><td colspan="5"><div class="empty">No transactions to show yet.</div></td></tr>';
       var depositBtn = $('#depositBtn');
       if (depositBtn) depositBtn.disabled = true;
+      var uploadReceiptBtn = $('#uploadReceiptBtn');
+      if (uploadReceiptBtn) uploadReceiptBtn.disabled = true;
       var quizBtn = $('#parentQuizReportBtn');
       if (quizBtn) quizBtn.disabled = true;
       var stmtBtn = $('#parentStatementBtn');
@@ -3800,6 +3805,8 @@
       setText('#childSavings', money(wallet.savings_balance));
       var depositBtn = $('#depositBtn');
       if (depositBtn) depositBtn.disabled = false;
+      var uploadReceiptBtn = $('#uploadReceiptBtn');
+      if (uploadReceiptBtn) uploadReceiptBtn.disabled = false;
       var quizBtn = $('#parentQuizReportBtn');
       if (quizBtn) quizBtn.disabled = false;
       var stmtBtn = $('#parentStatementBtn');
@@ -3986,13 +3993,16 @@
       if (sel) sel.value = state.chatTargetId ? ('user:' + state.chatTargetId) : '';
       renderChat();
 
-      var token = ++state.loadToken;
+      /* Transactions use an independent token: loadChatMessages() increments
+       * state.loadToken right below, which used to invalidate this response
+       * and left the Recent transactions table empty. */
+      var txToken = ++state.txToken;
       parentApi('/api/wallet/' + encodeURIComponent(child.id) + '/transactions').then(function (transactions) {
-        if (token !== state.loadToken) return;
+        if (txToken !== state.txToken || !sameId(state.selectedChildId, child.id)) return;
         state.transactions = Array.isArray(transactions) ? transactions : [];
         renderTransactions();
       }).catch(function (err) {
-        if (token !== state.loadToken) return;
+        if (txToken !== state.txToken || !sameId(state.selectedChildId, child.id)) return;
         parentToastError(err);
       });
       loadChatMessages(state.chatTargetId);
@@ -4182,6 +4192,96 @@
       });
     }
 
+    function receiptFileType(file) {
+      var type = String((file && file.type) || '').toLowerCase();
+      if (type && type !== 'application/octet-stream') return type;
+      var name = String((file && file.name) || '').toLowerCase();
+      if (/\.png$/.test(name)) return 'image/png';
+      if (/\.jpe?g$/.test(name)) return 'image/jpeg';
+      if (/\.webp$/.test(name)) return 'image/webp';
+      if (/\.pdf$/.test(name)) return 'application/pdf';
+      if (/\.txt$/.test(name)) return 'text/plain';
+      return 'application/octet-stream';
+    }
+
+    function readFileAsArrayBuffer(file) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = function () { reject(new Error('Could not read the selected receipt file.')); };
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function openReceiptModal() {
+      var child = selectedChild();
+      if (!child) { toast('Select a linked child first.', 'error'); return; }
+      var wallet = state.childWallets[String(child.id)] || {};
+      var bodyHtml =
+        '<div class="stack-sm">' +
+          '<div class="row">' +
+            '<span class="avatar green" aria-hidden="true">' + esc(initials(child.username)) + '</span>' +
+            '<div class="grow"><div class="strong">' + esc(child.username) + '</div><div class="tiny muted">' + esc(child.class_name || 'Student') + ' · Play balance ' + esc(money(wallet.play_balance)) + '</div></div>' +
+          '</div>' +
+          '<div id="receiptAlert" class="alert error" role="alert" hidden></div>' +
+          '<div class="field">' +
+            '<label for="receiptFile">Payment receipt</label>' +
+            '<input id="receiptFile" class="input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,.png,.jpg,.jpeg,.webp,.pdf,.txt">' +
+            '<span class="help">PNG, JPG, WEBP, PDF or TXT, up to 6 MB. We scan the receipt for the payment reference, match it to this child\'s deposit record, and add the net funds once after the ' + DEVELOPER_FEE_PERCENT + '% developer fee.</span>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="receiptReference">Reference on receipt (optional)</label>' +
+            '<input id="receiptReference" class="input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. NP-XXXXXXXX-XXXXXXXXXX">' +
+            '<span class="help">Only helps pick the right reference when the scan sees more than one; it cannot replace the reference printed on the receipt.</span>' +
+          '</div>' +
+          '<div class="alert info">A receipt that has already been uploaded, or a payment whose funds were already added, is rejected. Only receipts whose reference matches a pending deposit for your child are accepted.</div>' +
+        '</div>';
+      openModal({
+        title: 'Upload payment receipt',
+        subtitle: (child.username || 'Child') + ' · scan & match receipt',
+        body: bodyHtml,
+        footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn" id="receiptUploadBtn">Scan receipt &amp; add funds</button>'
+      });
+      var uploadBtn = $('#receiptUploadBtn');
+      if (!uploadBtn) return;
+      uploadBtn.addEventListener('click', function () {
+        setAlert('#receiptAlert', '');
+        var fileInput = $('#receiptFile');
+        var file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+        if (!file) { setAlert('#receiptAlert', 'Choose a receipt image, PDF or text file first.', 'error'); if (fileInput) fileInput.focus(); return; }
+        if (file.size > 6 * 1024 * 1024) { setAlert('#receiptAlert', 'Receipt files must be 6 MB or smaller.', 'error'); return; }
+        var contentType = receiptFileType(file);
+        if (['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'application/pdf', 'text/plain'].indexOf(contentType) === -1) {
+          setAlert('#receiptAlert', 'Upload a PNG, JPG, WEBP, PDF or TXT receipt.', 'error');
+          return;
+        }
+        var reference = val('receiptReference');
+        setBusy(uploadBtn, true, 'Scanning receipt…');
+        readFileAsArrayBuffer(file).then(function (buffer) {
+          var headers = { 'X-File-Name': encodeURIComponent(String(file.name || 'receipt')) };
+          if (reference) headers['X-Receipt-Reference'] = reference;
+          return api('/api/payments/receipt', {
+            method: 'POST',
+            rawBody: buffer,
+            contentType: contentType,
+            headers: headers
+          });
+        }).then(function (data) {
+          setBusy(uploadBtn, false, null, 'Scan receipt & add funds');
+          closeModal();
+          toast((data && data.message) || 'Receipt matched and funds added.', 'success');
+          refreshParent();
+        }).catch(function (err) {
+          setBusy(uploadBtn, false, null, 'Scan receipt & add funds');
+          setAlert('#receiptAlert', errorMessage(err), 'error');
+          var refInput = $('#receiptReference');
+          if (err && err.data && (err.data.code === 'RECEIPT_UNREADABLE' || err.data.code === 'RECEIPT_NOT_MATCHED') && refInput) {
+            try { refInput.focus(); } catch (e) { /* ignore */ }
+          }
+        });
+      });
+    }
+
     function openPayoutModal(reqItem) {
       var gross = Number(reqItem.amount || 0);
       var fee = Math.round(gross * DEVELOPER_FEE_RATE * 100) / 100;
@@ -4338,6 +4438,8 @@
 
     var depositBtn = $('#depositBtn');
     if (depositBtn) depositBtn.addEventListener('click', openDepositModal);
+    var uploadReceiptBtn = $('#uploadReceiptBtn');
+    if (uploadReceiptBtn) uploadReceiptBtn.addEventListener('click', openReceiptModal);
     var parentQuizReportBtn = $('#parentQuizReportBtn');
     if (parentQuizReportBtn) {
       parentQuizReportBtn.addEventListener('click', function () {
@@ -5137,6 +5239,10 @@
         if (title.length < 3) { setAlert('#quizAlert', 'Quiz title must be at least 3 characters.', 'error'); $('#quizTitle').focus(); return; }
         if (!subjectId) { setAlert('#quizAlert', 'Choose a subject for the quiz.', 'error'); $('#quizSubject').focus(); return; }
         if (!allClasses && !className) { setAlert('#quizAlert', 'Choose the class that should receive this quiz, or tick "Publish to all classes".', 'error'); if (quizClassInput) quizClassInput.focus(); return; }
+        if (!expiresOn) { setAlert('#quizAlert', 'Choose the date when this quiz expires (Available until). Expiry is required.', 'error'); var expiryInput = $('#quizExpires'); if (expiryInput) expiryInput.focus(); return; }
+        var parsedExpiry = new Date(expiresOn + 'T23:59:59');
+        if (isNaN(parsedExpiry.getTime())) { setAlert('#quizAlert', 'Enter a valid quiz expiry date.', 'error'); var expiryInputBad = $('#quizExpires'); if (expiryInputBad) expiryInputBad.focus(); return; }
+        if (parsedExpiry.getTime() <= Date.now()) { setAlert('#quizAlert', 'Quiz expiry date must be in the future.', 'error'); var expiryInputPast = $('#quizExpires'); if (expiryInputPast) expiryInputPast.focus(); return; }
         if (!isFinite(defaultTime) || defaultTime < 5 || defaultTime > 600) { setAlert('#quizAlert', 'Default time per question must be between 5 and 600 seconds.', 'error'); $('#quizDefaultTime').focus(); return; }
 
         var questions = [];
@@ -5169,10 +5275,7 @@
         var payload = { title: title, subjectId: subjectId, schoolCode: schoolCode, teacherId: user.id, defaultTimeLimitSeconds: defaultTime, questions: questions };
         if (allClasses) payload.allClasses = true;
         else payload.classNames = [className];
-        if (expiresOn) {
-          var parsed = new Date(expiresOn + 'T23:59:59');
-          if (!isNaN(parsed.getTime())) payload.expiresAt = parsed.toISOString();
-        }
+        payload.expiresAt = parsedExpiry.toISOString();
         var btn = $('#quizSubmit');
         setBusy(btn, true, 'Publishing…');
         api('/api/quiz/quizzes', { method: 'POST', body: payload }).then(function (data) {

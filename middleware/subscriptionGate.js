@@ -17,6 +17,7 @@ const PAYMENT_EXEMPT_PREFIXES = [
   '/subscription',
   '/nardo-subscription-webhook',
   '/nardo-webhook',
+  '/receipt',
   '/status'
 ];
 

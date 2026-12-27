@@ -166,9 +166,9 @@
                     <span class="help">Only students in the selected class will see and attempt this quiz. Use the exact class name shown on student profiles.</span>
                   </div>
                   <div class="field">
-                    <label for="quizExpires">Available until <span class="optional">(optional)</span></label>
-                    <input id="quizExpires" class="input" type="date">
-                    <span class="help">Defaults to 30 days from today when left blank.</span>
+                    <label for="quizExpires">Available until</label>
+                    <input id="quizExpires" class="input" type="date" required aria-required="true">
+                    <span class="help">Required. Choose the date this quiz closes; students cannot start it after this date.</span>
                   </div>
                   <div class="field">
                     <label for="quizDefaultTime">Default time per question (seconds)</label>
@@ -254,6 +254,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122701"></script>
+  <script src="app.js?v=2026122702"></script>
 </body>
 </html>

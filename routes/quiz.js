@@ -289,15 +289,16 @@ router.post('/quizzes', requireAuth, requireRole('TEACHER', 'SCHOOL_ADMIN', 'ADM
         return res.status(403).json({ message: 'The selected subject belongs to a different school.' });
       }
 
-      let expiresAt = body.expiresAt || body.expires_at || null;
-      if (expiresAt) {
-        const parsed = new Date(expiresAt);
-        if (Number.isNaN(parsed.getTime())) throw httpError('Expiry date must be a valid date.');
-        if (parsed.getTime() <= Date.now()) throw httpError('Expiry date must be in the future.');
-        expiresAt = parsed.toISOString();
-      } else {
-        expiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
+      /* Expiry is mandatory: never silently default a quiz to 30 days. Both
+       * validateQuiz and this route reject a missing or past expiry date. */
+      const expiresInput = body.expiresAt !== undefined ? body.expiresAt : body.expires_at;
+      if (expiresInput === undefined || expiresInput === null || String(expiresInput).trim() === '') {
+        throw httpError('Set the date and time when this quiz expires (available until). Expiry is required.');
       }
+      const parsedExpiry = new Date(expiresInput);
+      if (Number.isNaN(parsedExpiry.getTime())) throw httpError('Expiry date must be a valid date.');
+      if (parsedExpiry.getTime() <= Date.now()) throw httpError('Expiry date must be in the future.');
+      const expiresAt = parsedExpiry.toISOString();
 
       let defaultTime = body.defaultTimeLimitSeconds !== undefined && body.defaultTimeLimitSeconds !== null && body.defaultTimeLimitSeconds !== ''
         ? Math.round(Number(body.defaultTimeLimitSeconds)) : 30;

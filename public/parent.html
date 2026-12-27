@@ -160,6 +160,7 @@
                 <div class="btn-row">
                   <button type="button" class="btn outline sm" id="parentQuizReportBtn" disabled>Download quiz report</button>
                   <button type="button" class="btn outline sm" id="parentStatementBtn" disabled>Download financial statement</button>
+                  <button type="button" class="btn outline" id="uploadReceiptBtn" disabled>Upload receipt</button>
                   <button type="button" class="btn forest" id="depositBtn" disabled>Deposit via NardoPay</button>
                 </div>
               </div>
@@ -181,7 +182,7 @@
                 </div>
               </div>
               <div class="alert info mt-4">
-                Deposits credit your child's play balance with the net amount after an 8% developer fee. NardoPay secure checkout opens in a new tab so this dashboard stays open while you complete payment; the wallet is credited only after NardoPay confirms with a verified webhook. Returning from checkout without paying does not credit the wallet.
+                Deposits credit your child's play balance with the net amount after an 8% developer fee. NardoPay secure checkout opens in a new tab so this dashboard stays open while you complete payment; the wallet is credited only after NardoPay confirms with a verified webhook. If NardoPay has already sent you a payment receipt, you can upload it here: we scan it for the payment reference, match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
               </div>
             </section>
 
@@ -311,6 +312,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122701"></script>
+  <script src="app.js?v=2026122702"></script>
 </body>
 </html>

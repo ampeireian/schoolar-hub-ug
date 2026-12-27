@@ -66,7 +66,7 @@ const COLLECTIONS = [
   'payments', 'subscriptions', 'password_resets', 'phone_verifications',
   'action_verifications', 'manual_deposit_grants', 'admin_edit_grants',
   'manual_deposits', 'wallet_revocations', 'admin_audit_logs',
-  'parent_link_requests'
+  'parent_link_requests', 'payment_receipts'
 ];
 
 const memStore = {};
@@ -1447,6 +1447,99 @@ async function listAllPayments() {
     return result.rows;
   }, async function () {
     return clone(memStore.payments.slice().sort(function (a, b) { return Number(b.id) - Number(a.id); }));
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Payment receipts (parent receipt-upload audit + reuse protection)   */
+/* ------------------------------------------------------------------ */
+
+async function createPaymentReceipt(data) {
+  const payload = {
+    payment_reference: String(data.payment_reference || '').trim(),
+    payment_id: data.payment_id === undefined ? null : data.payment_id,
+    uploaded_by: data.uploaded_by,
+    target_user_id: data.target_user_id,
+    receipt_reference: String(data.receipt_reference || '').trim(),
+    receipt_sha256: String(data.receipt_sha256 || '').trim().toLowerCase(),
+    file_name: data.file_name ? String(data.file_name).slice(0, 200) : null,
+    mime_type: data.mime_type ? String(data.mime_type) : null,
+    file_size: data.file_size === undefined || data.file_size === null ? null : Number(data.file_size),
+    scan_source: data.scan_source ? String(data.scan_source) : null,
+    transaction_id: data.transaction_id ? String(data.transaction_id) : null,
+    status: String(data.status || 'PENDING').toUpperCase(),
+    created_at: data.created_at || nowIso(),
+    credited_at: data.credited_at || null
+  };
+  return withLive(async function (pool) {
+    const ins = insertParts('payment_receipts', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
+  }, async function () {
+    const duplicate = memStore.payment_receipts.find(function (r) {
+      return String(r.receipt_sha256) === payload.receipt_sha256 ||
+        String(r.payment_reference) === payload.payment_reference;
+    });
+    if (duplicate) {
+      const err = new Error('This receipt or payment reference has already been used.');
+      err.status = 409;
+      err.code = 'RECEIPT_ALREADY_USED';
+      throw err;
+    }
+    const row = Object.assign({ id: nextId('payment_receipts', 'payment_receipts') }, payload);
+    memStore.payment_receipts.push(row);
+    return clone(row);
+  });
+}
+
+async function getPaymentReceiptByHash(sha256) {
+  const hash = String(sha256 || '').trim().toLowerCase();
+  if (!hash) return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payment_receipts where receipt_sha256 = $1 limit 1', [hash]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.payment_receipts.find(function (r) { return String(r.receipt_sha256) === hash; });
+    return row ? clone(row) : null;
+  });
+}
+
+async function getPaymentReceiptByPaymentReference(referenceId) {
+  const ref = String(referenceId || '').trim();
+  if (!ref) return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payment_receipts where payment_reference = $1 limit 1', [ref]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.payment_receipts.find(function (r) { return String(r.payment_reference) === ref; });
+    return row ? clone(row) : null;
+  });
+}
+
+async function updatePaymentReceipt(id, patch) {
+  const cleanPatch = pick(patch || {}, [
+    'status', 'transaction_id', 'credited_at', 'receipt_reference', 'scan_source'
+  ]);
+  if (cleanPatch.status) cleanPatch.status = String(cleanPatch.status).toUpperCase();
+  return withLive(async function () {
+    const row = await runUpdate('payment_receipts', cleanPatch, 'id', id);
+    return row || null;
+  }, async function () {
+    const row = memStore.payment_receipts.find(function (r) { return sameValue(r.id, id); });
+    if (!row) return null;
+    Object.assign(row, cleanPatch);
+    return clone(row);
+  });
+}
+
+async function deletePaymentReceipt(id) {
+  return withLive(async function (pool) {
+    await pool.query('delete from public.payment_receipts where id = $1', [id]);
+    return true;
+  }, async function () {
+    const index = memStore.payment_receipts.findIndex(function (r) { return sameValue(r.id, id); });
+    if (index !== -1) memStore.payment_receipts.splice(index, 1);
+    return true;
   });
 }
 
@@ -2907,6 +3000,11 @@ module.exports = {
   getPaymentByProviderReference,
   updatePaymentByReference,
   listAllPayments,
+  createPaymentReceipt,
+  getPaymentReceiptByHash,
+  getPaymentReceiptByPaymentReference,
+  updatePaymentReceipt,
+  deletePaymentReceipt,
   withLockDb,
   creditDepositOnce,
 

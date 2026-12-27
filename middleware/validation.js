@@ -252,6 +252,17 @@ function validateQuiz(req, res, next) {
     const d = Number(b.durationMinutes);
     if (!Number.isFinite(d) || d < 1 || d > 240) return bad(res, 'Quiz duration must be between 1 and 240 minutes.');
   }
+  const rawExpiry = b.expiresAt !== undefined ? b.expiresAt : b.expires_at;
+  if (isBlank(rawExpiry)) {
+    return bad(res, 'Set the date and time when this quiz expires (available until). Expiry is required.');
+  }
+  const expiryDate = new Date(rawExpiry);
+  if (Number.isNaN(expiryDate.getTime())) {
+    return bad(res, 'Quiz expiry must be a valid date and time.');
+  }
+  if (expiryDate.getTime() <= Date.now()) {
+    return bad(res, 'Quiz expiry must be in the future.');
+  }
   const targetClasses = normalizeClassNames(
     b.classNames !== undefined ? b.classNames
       : b.targetClasses !== undefined ? b.targetClasses
