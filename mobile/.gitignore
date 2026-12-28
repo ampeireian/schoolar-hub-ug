@@ -1,0 +1,39 @@
+# Dependencies and generated web bundle
+node_modules/
+www/
+dist/
+
+# Local build output and signing secrets (never commit these)
+android/keystore/
+android/keystore.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# iOS generated files
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+ios/App/DerivedData/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+
+# Test screenshots
+test/artifacts/
+
+# Logs
+*.log

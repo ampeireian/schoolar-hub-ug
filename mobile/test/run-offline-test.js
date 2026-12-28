@@ -1,0 +1,368 @@
+'use strict';
+
+/*
+ * Browser test for the mobile offline layer.
+ *
+ * It serves the generated mobile/www bundle from a local HTTP server, injects
+ * test-only Capacitor + API mocks (test/mock-runtime.js), and drives real
+ * Chrome (puppeteer-core). It verifies:
+ *   1. API calls are routed to https://schoolarhubug.com.
+ *   2. Online GET responses populate the device cache.
+ *   3. An offline reload renders the student dashboard from cached data.
+ *   4. Uncached GETs and all mutations are rejected with clear 503 JSON errors.
+ *   5. The offline banner and back-online banner behave correctly.
+ *   6. Cache entries are isolated per signed-in session.
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { createServer } = require('./server');
+
+function loadPuppeteer() {
+  const candidates = [
+    'puppeteer-core',
+    path.join(process.env.APPDATA || '', 'npm', 'node_modules', 'puppeteer-core')
+  ];
+  for (const candidate of candidates) {
+    try { return require(candidate); } catch (e) { /* try next */ }
+  }
+  throw new Error('puppeteer-core is required to run this test.');
+}
+
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/usr/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+].filter(Boolean);
+
+function findChrome() {
+  for (const candidate of CHROME_CANDIDATES) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  throw new Error('No Chrome or Edge executable found.');
+}
+
+const STUDENT = {
+  id: 6,
+  username: 'Test Student',
+  role: 'STUDENT',
+  school_code: 'SCH-001',
+  school_name: 'KATARGA PRIMARY SCHOOL',
+  class_name: 'P4',
+  parent_id: null,
+  phone_verified: true,
+  phone_number: '0700123456',
+  email: 'student@example.test'
+};
+const TOKEN = 'test-token-abcdef123456';
+
+const results = [];
+function check(name, detail) {
+  results.push({ name, detail });
+  console.log('PASS ' + name + (detail ? ' - ' + detail : ''));
+}
+
+(async () => {
+  const puppeteer = loadPuppeteer();
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = 'http://127.0.0.1:' + port;
+  const artifacts = path.join(__dirname, 'artifacts');
+  fs.mkdirSync(artifacts, { recursive: true });
+
+  const browser = await puppeteer.launch({
+    executablePath: findChrome(),
+    headless: 'new',
+    args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--font-render-hinting=none']
+  });
+
+  const pageErrors = [];
+  const consoleErrors = [];
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.evaluateOnNewDocument((student, token) => {
+      try {
+        if (!localStorage.getItem('schoolarUser')) localStorage.setItem('schoolarUser', JSON.stringify(student));
+        if (!localStorage.getItem('schoolarToken')) localStorage.setItem('schoolarToken', token);
+      } catch (e) { /* about:blank */ }
+    }, STUDENT, TOKEN);
+
+    // -------- 1. Online load ------------------------------------------------
+    await page.goto(base + '/student.html', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => document.querySelector('#statPlay') && /12,000/.test(document.querySelector('#statPlay').textContent),
+      { timeout: 15000 }
+    );
+    await page.waitForFunction(
+      () => /Fractions Check/.test((document.querySelector('#quizList') || {}).textContent || ''),
+      { timeout: 15000 }
+    );
+    const onlineState = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter((k) => k.indexOf('schoolarMobileCache:v1:') === 0);
+      const banner = document.getElementById('schoolar-mobile-banner');
+      return {
+        play: document.querySelector('#statPlay').textContent.trim(),
+        savings: document.querySelector('#statSavings').textContent.trim(),
+        quizzes: document.querySelector('#statQuizzes').textContent.trim(),
+        attempts: document.querySelector('#statAttempts').textContent.trim(),
+        greeting: document.querySelector('#studentGreeting').textContent.trim(),
+        bannerVisible: !!(banner && getComputedStyle(banner).display !== 'none'),
+        cacheKeys: keys.length,
+        requests: window.__testRequests.map((r) => ({ method: r.method, path: r.path, offline: r.offline }))
+      };
+    });
+    assert(/12,000/.test(onlineState.play), 'play balance should render');
+    assert(/3,000/.test(onlineState.savings), 'savings balance should render');
+    assert.strictEqual(onlineState.quizzes, '1');
+    assert.strictEqual(onlineState.attempts, '1');
+    assert(/Karibu, Test\./.test(onlineState.greeting), 'student greeting should render');
+    assert.strictEqual(onlineState.bannerVisible, false, 'banner should stay hidden online');
+    assert(onlineState.requests.length >= 5, 'expected API requests');
+    assert(onlineState.requests.every((r) => r.offline === false), 'online requests should reach API');
+    assert(onlineState.requests.some((r) => r.path.indexOf('/api/quiz/quizzes?schoolCode=SCH-001') === 0), 'quizzes endpoint called with school code');
+    check('Online student dashboard loads live API data', onlineState.requests.length + ' API requests rewritten to production origin');
+
+    await page.waitForFunction(() => {
+      const keys = Object.keys(localStorage).filter((k) => k.indexOf('schoolarMobileCache:v1:') === 0);
+      return keys.length >= 5;
+    }, { timeout: 10000 });
+    const cacheInfo = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter((k) => k.indexOf('schoolarMobileCache:v1:') === 0);
+      const sample = keys.find((k) => k.indexOf('/api/quiz/quizzes') !== -1);
+      return { keys, sampleKey: sample || '', sampleBody: sample ? JSON.parse(localStorage.getItem(sample)).body : '' };
+    });
+    assert(cacheInfo.keys.every((k) => decodeURIComponent(k).indexOf('6:STUDENT:SCH-001:abcdef123456') !== -1), 'cache keys should include session fingerprint');
+    assert(/Fractions Check/.test(cacheInfo.sampleBody), 'cached quiz payload should be stored');
+    check('Online GET responses cached on device', cacheInfo.keys.length + ' cache entries');
+
+    await page.screenshot({ path: path.join(artifacts, 'student-online.png') });
+
+    // -------- 1b. Raw binary receipt upload uses native file bridge --------
+    const receiptUpload = await page.evaluate(async () => {
+      const bytes = new Uint8Array(256);
+      for (let i = 0; i < 256; i += 1) bytes[i] = i;
+      const res = await fetch('/api/payments/receipt', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'image/png',
+          'X-File-Name': 'receipt.png',
+          'X-Receipt-Reference': 'NP-TEST-0001',
+          'Authorization': 'Bearer test-token-abcdef123456'
+        },
+        body: bytes.buffer
+      });
+      const data = await res.json();
+      const firstUpload = window.__lastReceiptUpload;
+      const blob = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' });
+      const blobRes = await fetch('/api/payments/receipt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/png', 'X-File-Name': 'blob.png' },
+        body: blob
+      });
+      const blobData = await blobRes.json();
+      return {
+        status: res.status,
+        data,
+        firstUpload,
+        calls: window.__nativeHttpCalls,
+        blobStatus: blobRes.status,
+        blobData,
+        secondUpload: window.__lastReceiptUpload
+      };
+    });
+    assert.strictEqual(receiptUpload.status, 200, 'receipt upload should succeed online');
+    assert.strictEqual(receiptUpload.data.message, 'Receipt matched and funds added.');
+    assert.strictEqual(receiptUpload.calls.length, 2, 'both binary uploads should use native bridge');
+    assert.strictEqual(receiptUpload.calls[0].plugin, 'CapacitorHttp');
+    assert.strictEqual(receiptUpload.calls[0].method, 'request');
+    assert.strictEqual(receiptUpload.calls[0].httpMethod, 'POST');
+    assert.strictEqual(receiptUpload.calls[0].dataType, 'file', 'binary body must use raw file dataType');
+    assert.strictEqual(receiptUpload.calls[0].url, 'https://schoolarhubug.com/api/payments/receipt');
+    assert.strictEqual(receiptUpload.calls[0].headers['content-type'], 'image/png');
+    assert.strictEqual(receiptUpload.calls[0].headers['x-file-name'], 'receipt.png');
+    assert.strictEqual(receiptUpload.calls[0].headers['x-receipt-reference'], 'NP-TEST-0001');
+    assert.strictEqual(receiptUpload.calls[0].headers['authorization'], 'Bearer test-token-abcdef123456');
+    assert.strictEqual(receiptUpload.firstUpload.error, undefined, 'base64 payload should decode');
+    assert.strictEqual(receiptUpload.firstUpload.bytes.length, 256, 'all 256 binary bytes must arrive');
+    assert(receiptUpload.firstUpload.bytes.every((b, i) => b === i), 'every byte value 0-255 must be preserved exactly');
+    assert.strictEqual(receiptUpload.blobStatus, 200, 'Blob upload should succeed');
+    assert.deepStrictEqual(receiptUpload.secondUpload.bytes, [137, 80, 78, 71, 13, 10, 26, 10], 'Blob bytes must be preserved');
+    check('Binary receipt uploads preserve exact bytes (ArrayBuffer and Blob)', 'sent as base64 with dataType "file" to https://schoolarhubug.com');
+
+    // -------- 2. Offline reload from cache ----------------------------------
+    await page.evaluate(() => localStorage.setItem('__testOffline', '1'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => document.querySelector('#statPlay') && /12,000/.test(document.querySelector('#statPlay').textContent),
+      { timeout: 15000 }
+    );
+    await page.waitForFunction(
+      () => /Fractions Check/.test((document.querySelector('#quizList') || {}).textContent || ''),
+      { timeout: 15000 }
+    );
+    const offlineState = await page.evaluate(() => {
+      const banner = document.getElementById('schoolar-mobile-banner');
+      return {
+        play: document.querySelector('#statPlay').textContent.trim(),
+        savings: document.querySelector('#statSavings').textContent.trim(),
+        quizzes: document.querySelector('#statQuizzes').textContent.trim(),
+        attempts: document.querySelector('#statAttempts').textContent.trim(),
+        quizList: document.querySelector('#quizList').textContent,
+        bannerVisible: !!(banner && getComputedStyle(banner).display !== 'none'),
+        bannerText: banner ? banner.textContent : '',
+        bannerClass: banner ? banner.className : '',
+        bannerDisplay: banner ? getComputedStyle(banner).display : 'missing',
+        bodyPaddingBottom: getComputedStyle(document.body).paddingBottom,
+        bodyHasBannerClass: document.body.classList.contains('schoolar-mobile-banner-on'),
+        requests: window.__testRequests.map((r) => ({ method: r.method, path: r.path, offline: r.offline }))
+      };
+    });
+    assert(/12,000/.test(offlineState.play), 'cached play balance should render offline');
+    assert(/3,000/.test(offlineState.savings), 'cached savings should render offline');
+    assert.strictEqual(offlineState.quizzes, '1');
+    assert.strictEqual(offlineState.attempts, '1');
+    assert(/Fractions Check/.test(offlineState.quizList), 'cached quiz list should render offline');
+    assert(offlineState.bannerVisible, 'offline banner should be visible');
+    assert(/^Offline - showing saved data synced at /.test(offlineState.bannerText.trim()), 'offline banner should mention last sync time: ' + offlineState.bannerText);
+    assert(offlineState.bodyHasBannerClass, 'body should reserve space for banner');
+    assert(offlineState.requests.some((r) => r.offline === true), 'offline load should have attempted network calls');
+    check('Offline reload renders saved dashboard data', offlineState.bannerText.trim());
+
+    await page.screenshot({ path: path.join(artifacts, 'student-offline.png') });
+
+    // -------- 3. Cached GET / uncached GET / mutation offline ---------------
+    const offlineApi = await page.evaluate(async () => {
+      const cached = await fetch('/api/chat/quota');
+      const cachedJson = await cached.json();
+      const uncached = await fetch('/api/never-cached-endpoint');
+      const uncachedJson = await uncached.json();
+      const mutation = await fetch('/api/chat/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ receiverId: 1, message: 'hello while offline' })
+      });
+      const mutationJson = await mutation.json();
+      const putMutation = await fetch('/api/auth/profile', { method: 'PUT', body: '{}' });
+      const putJson = await putMutation.json();
+      const binaryMutation = await fetch('/api/payments/receipt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/png', 'X-File-Name': 'offline.png' },
+        body: new Uint8Array([1, 2, 3, 4]).buffer
+      });
+      const binaryJson = await binaryMutation.json();
+      return {
+        cachedStatus: cached.status,
+        cachedHeader: cached.headers.get('X-Schoolar-Offline-Cache'),
+        cachedJson,
+        uncachedStatus: uncached.status,
+        uncachedHeader: uncached.headers.get('X-Schoolar-Offline'),
+        uncachedJson,
+        mutationStatus: mutation.status,
+        mutationJson,
+        putStatus: putMutation.status,
+        putJson,
+        binaryStatus: binaryMutation.status,
+        binaryJson
+      };
+    });
+    assert.strictEqual(offlineApi.cachedStatus, 200, 'cached GET should return 200 offline');
+    assert.strictEqual(offlineApi.cachedHeader, '1', 'cached response should carry cache header');
+    assert.strictEqual(offlineApi.cachedJson.remaining, 2, 'cached JSON body should be intact');
+    assert.strictEqual(offlineApi.uncachedStatus, 503, 'uncached GET should return 503 offline');
+    assert.strictEqual(offlineApi.uncachedHeader, '1');
+    assert(/You are offline and this screen has not been saved/.test(offlineApi.uncachedJson.error), 'uncached error message');
+    assert.strictEqual(offlineApi.mutationStatus, 503, 'POST should return 503 offline');
+    assert.strictEqual(offlineApi.mutationJson.error, 'You are offline. This change was not saved. Reconnect to the internet and try again.');
+    assert.strictEqual(offlineApi.putStatus, 503, 'PUT should return 503 offline');
+    assert(/This change was not saved/.test(offlineApi.putJson.error));
+    assert.strictEqual(offlineApi.binaryStatus, 503, 'binary receipt upload should return 503 offline');
+    assert.strictEqual(offlineApi.binaryJson.error, 'You are offline. This change was not saved. Reconnect to the internet and try again.');
+    check('Offline API handling: cached GET served, uncached GET and mutations rejected', '503 JSON errors are explicit and user-friendly');
+
+    // -------- 4. Session cache isolation ------------------------------------
+    const isolation = await page.evaluate(async (student) => {
+      const before = await fetch('/api/chat/quota');
+      localStorage.setItem('schoolarToken', 'different-session-token-999999');
+      const otherSession = await fetch('/api/chat/quota');
+      const otherJson = await otherSession.json();
+      localStorage.setItem('schoolarToken', 'test-token-abcdef123456');
+      const otherUser = Object.assign({}, student, { id: 7 });
+      localStorage.setItem('schoolarUser', JSON.stringify(otherUser));
+      localStorage.setItem('schoolarToken', 'test-token-abcdef123456');
+      const otherUserRes = await fetch('/api/quiz/quizzes?schoolCode=SCH-001');
+      const otherUserJson = await otherUserRes.json();
+      localStorage.setItem('schoolarUser', JSON.stringify(student));
+      const restored = await fetch('/api/chat/quota');
+      return {
+        before: before.status,
+        otherSession: otherSession.status,
+        otherError: otherJson.error,
+        otherUser: otherUserRes.status,
+        otherUserError: otherUserJson.error,
+        restored: restored.status
+      };
+    }, STUDENT);
+    assert.strictEqual(isolation.before, 200);
+    assert.strictEqual(isolation.otherSession, 503, 'new token must not see previous cache');
+    assert(/not been saved/.test(isolation.otherError));
+    assert.strictEqual(isolation.otherUser, 503, 'different user must not see previous cache');
+    assert(/not been saved/.test(isolation.otherUserError));
+    assert.strictEqual(isolation.restored, 200, 'original session cache still works');
+    check('Cache entries are isolated per signed-in session', 'token and user changes cannot read another session cache');
+
+    // -------- 5. Back online banner -----------------------------------------
+    await page.evaluate(() => localStorage.setItem('__testOffline', '0'));
+    const recovered = await page.evaluate(async () => {
+      const res = await fetch('/api/chat/quota');
+      const body = await res.json();
+      const banner = document.getElementById('schoolar-mobile-banner');
+      return {
+        status: res.status,
+        remaining: body.remaining,
+        bannerText: banner ? banner.textContent.trim() : '',
+        bannerClass: banner ? banner.className : ''
+      };
+    });
+    assert.strictEqual(recovered.status, 200);
+    assert.strictEqual(recovered.remaining, 2);
+    assert(/^Back online - syncing latest data\./.test(recovered.bannerText), 'back-online banner shown: ' + recovered.bannerText);
+    assert(/is-visible/.test(recovered.bannerClass) && /is-online/.test(recovered.bannerClass));
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    const afterHide = await page.evaluate(() => {
+      const banner = document.getElementById('schoolar-mobile-banner');
+      return {
+        visible: !!(banner && getComputedStyle(banner).display !== 'none'),
+        bodyHasClass: document.body.classList.contains('schoolar-mobile-banner-on')
+      };
+    });
+    assert.strictEqual(afterHide.visible, false, 'back-online banner should auto-hide');
+    assert.strictEqual(afterHide.bodyHasClass, false, 'body padding class should be removed');
+    check('Back-online banner appears and auto-hides', '2.2s after reconnection');
+
+    // -------- 6. No runtime errors ------------------------------------------
+    const relevantConsoleErrors = consoleErrors.filter((e) => !/favicon|404 \(Not Found\)/i.test(e));
+    assert.strictEqual(pageErrors.length, 0, 'page errors: ' + pageErrors.join(' | '));
+    assert.strictEqual(relevantConsoleErrors.length, 0, 'console errors: ' + relevantConsoleErrors.join(' | '));
+    check('No uncaught page errors during test');
+
+    console.log('\nALL ' + results.length + ' OFFLINE CHECKS PASSED');
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+})().catch((err) => {
+  console.error('\nOFFLINE TEST FAILED:', err && err.stack ? err.stack : err);
+  process.exitCode = 1;
+});

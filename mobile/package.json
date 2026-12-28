@@ -1,0 +1,29 @@
+{
+  "name": "schoolar-hub-ug-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Official Schoolar Hub UG Android and iOS app with offline data cache.",
+  "scripts": {
+    "prepare:web": "node scripts/prepare-web.js",
+    "sync": "npm run prepare:web && npx cap sync",
+    "sync:android": "npm run prepare:web && npx cap sync android",
+    "sync:ios": "npm run prepare:web && npx cap copy ios",
+    "assets": "python scripts/generate-assets.py",
+    "build:android:debug": "npm run sync:android && cd android && gradlew.bat assembleDebug",
+    "build:android:release": "npm run sync:android && cd android && gradlew.bat assembleRelease",
+    "build:android": "npm run build:android:release",
+    "test:offline": "node test/run-offline-test.js",
+    "open:android": "npx cap open android",
+    "open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "6.2.4",
+    "@capacitor/core": "6.2.4",
+    "@capacitor/ios": "6.2.4",
+    "@capacitor/splash-screen": "6.0.4",
+    "@capacitor/status-bar": "6.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.4"
+  }
+}
