@@ -23,6 +23,63 @@
   function $(selector, root) { return (root || document).querySelector(selector); }
   function $$(selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); }
 
+  /* ------------------------------------------------------------------ */
+  /* Responsive tables: on small screens each row becomes a labelled card */
+  /* ------------------------------------------------------------------ */
+
+  var responsiveTableTimer = null;
+
+  function enhanceResponsiveTables(scope) {
+    var root = scope || document;
+    var tables = root.querySelectorAll ? root.querySelectorAll('table.table') : [];
+    Array.prototype.forEach.call(tables, function (table) {
+      table.setAttribute('data-responsive', '1');
+      var headers = table.querySelectorAll('thead tr:first-child th');
+      var labels = [];
+      for (var h = 0; h < headers.length; h++) {
+        var label = String(headers[h].textContent || '').replace(/\s+/g, ' ').trim();
+        if (!label && headers[h].querySelector('input[type="checkbox"]')) label = 'Select';
+        labels.push(label);
+      }
+      var rows = table.querySelectorAll('tbody tr');
+      for (var r = 0; r < rows.length; r++) {
+        var cells = rows[r].children;
+        var isMessageRow = cells.length === 1 && cells[0].hasAttribute('colspan');
+        for (var c = 0; c < cells.length; c++) {
+          var cell = cells[c];
+          if (cell.getAttribute('data-cell-ready') === '1') continue;
+          if (isMessageRow) {
+            cell.setAttribute('data-label', '');
+            cell.classList.add('cell-empty');
+          } else {
+            cell.setAttribute('data-label', labels[c] || '');
+          }
+          var value = document.createElement('div');
+          value.className = 'table-cell-value';
+          while (cell.firstChild) value.appendChild(cell.firstChild);
+          cell.appendChild(value);
+          cell.setAttribute('data-cell-ready', '1');
+        }
+      }
+    });
+  }
+
+  function scheduleResponsiveTables() {
+    if (responsiveTableTimer) return;
+    responsiveTableTimer = window.setTimeout(function () {
+      responsiveTableTimer = null;
+      enhanceResponsiveTables(document);
+    }, 30);
+  }
+
+  function initResponsiveTables() {
+    enhanceResponsiveTables(document);
+    if (window.MutationObserver && document.body) {
+      var observer = new MutationObserver(function () { scheduleResponsiveTables(); });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
   function setText(target, text) {
     var el = typeof target === 'string' ? $(target) : target;
     if (!el) return;
@@ -2459,9 +2516,22 @@
       reduceMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     } catch (e) { reduceMotion = false; }
 
+    function loadSlideImage(i) {
+      var slide = slides[i];
+      if (!slide) return;
+      var img = slide.querySelector('img[data-src]');
+      if (!img) return;
+      var src = img.getAttribute('data-src');
+      if (src) {
+        img.setAttribute('src', src);
+        img.removeAttribute('data-src');
+      }
+    }
+
     function render() {
       slides.forEach(function (slide, i) {
         var active = i === index;
+        if (active) loadSlideImage(i);
         slide.classList.toggle('is-active', active);
         if (active) slide.removeAttribute('aria-hidden');
         else slide.setAttribute('aria-hidden', 'true');
@@ -2527,6 +2597,13 @@
 
     render();
     start();
+    /* Warm the next slide once the first screen has finished loading so the
+     * first transition is instant without blocking the initial page load. */
+    function warmNextSlide() {
+      loadSlideImage((index + 1) % slides.length);
+    }
+    if (document.readyState === 'complete') window.setTimeout(warmNextSlide, 1200);
+    else window.addEventListener('load', function () { window.setTimeout(warmNextSlide, 1200); }, { once: true });
   }
 
   function initCareersPage() {
@@ -5447,12 +5524,12 @@
 
     function renderProfile() {
       var school = state.school || {};
-      setText('#profileName', school.name || user.school_name || '—');
-      setText('#profileCode', school.code || schoolCode || '—');
-      setText('#profileOwner', school.owner_name || user.username || '—');
-      setText('#profileEmail', school.owner_email || user.email || '—');
+      setText('#schoolProfileName', school.name || user.school_name || '—');
+      setText('#schoolProfileCode', school.code || schoolCode || '—');
+      setText('#schoolProfileOwner', school.owner_name || user.username || '—');
+      setText('#schoolProfileEmail', school.owner_email || user.email || '—');
       var approved = school.approved === true || (school.approved === undefined && user.approved !== false);
-      setText('#profileStatus', approved ? 'Approved' : 'Pending approval');
+      setText('#schoolProfileStatus', approved ? 'Approved' : 'Pending approval');
       var badge = $('#profileStatusBadge');
       if (badge) {
         badge.className = 'badge ' + (approved ? 'green' : 'gold');
@@ -7423,6 +7500,7 @@
 
   function boot() {
     bindModalChrome();
+    initResponsiveTables();
     var page = (document.body && document.body.getAttribute('data-page')) || '';
     if (page === 'login') initLogin();
     else if (page === 'landing') initLandingPage();

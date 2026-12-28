@@ -282,6 +282,8 @@ app.use(express.static(publicDir, {
   setHeaders: function (res, filePath) {
     if (/\.(html|js|css)$/i.test(filePath) || /(?:^|[\\/])(?:logo\.png|favicon\.(?:svg|ico))$/i.test(filePath)) {
       res.setHeader('Cache-Control', 'no-cache, max-age=0, must-revalidate');
+    } else if (/\.(png|jpe?g|webp|gif|svg|ico|woff2?)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=2592000');
     }
   }
 }));

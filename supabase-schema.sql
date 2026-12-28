@@ -417,10 +417,13 @@ alter table public.users add constraint users_role_check
 -- ----------------------------------------------------------------------------
 -- Indexes
 -- ----------------------------------------------------------------------------
+create index if not exists schools_code_upper_idx on public.schools (upper(code));
 create index if not exists users_school_code_idx      on public.users (school_code);
 create index if not exists users_role_idx             on public.users (role);
 create index if not exists users_parent_id_idx        on public.users (parent_id);
 create index if not exists users_role_school_idx      on public.users (role, school_code);
+create index if not exists users_school_code_upper_idx on public.users (upper(school_code));
+create index if not exists users_role_upper_idx       on public.users (upper(role));
 create index if not exists users_phone_idx            on public.users (phone_number);
 create unique index if not exists users_email_school_idx
   on public.users (lower(email), coalesce(school_code, ''));
@@ -462,6 +465,8 @@ create index if not exists chat_messages_sender_time_idx on public.chat_messages
 create index if not exists withdrawal_requests_student_idx on public.withdrawal_requests (student_id);
 create index if not exists withdrawal_requests_school_idx  on public.withdrawal_requests (school_code);
 create index if not exists withdrawal_requests_status_idx  on public.withdrawal_requests (status);
+create index if not exists withdrawal_requests_school_upper_idx on public.withdrawal_requests (upper(school_code));
+create index if not exists withdrawal_requests_status_upper_idx on public.withdrawal_requests (upper(status));
 create index if not exists withdrawal_requests_teacher_phone_idx on public.withdrawal_requests (teacher_phone);
 
 create index if not exists payments_target_user_idx on public.payments (target_user_id);
@@ -472,6 +477,8 @@ create index if not exists payments_provider_reference_idx on public.payments (p
 create index if not exists subscriptions_parent_idx on public.subscriptions (parent_user_id);
 create index if not exists subscriptions_status_idx on public.subscriptions (status);
 create index if not exists subscriptions_expires_idx on public.subscriptions (expires_at);
+create index if not exists subscriptions_parent_status_expiry_idx
+  on public.subscriptions (parent_user_id, upper(status), expires_at desc);
 
 create unique index if not exists password_resets_email_school_idx
   on public.password_resets (lower(email), coalesce(school_code, ''));

@@ -1793,18 +1793,34 @@ async function deletePhoneVerification(userId) {
 /* Platform maintenance lock                                           */
 /* ------------------------------------------------------------------ */
 
+/* The lock flag is read by the subscription gate on every gated API call.
+ * A short in-process cache removes one redundant database round trip from
+ * parallel dashboard loads while still picking up changes within 2 seconds.
+ * setLockState clears the cache immediately for the same process. */
+const LOCK_STATE_CACHE_MS = 2000;
+let lockStateCache = null;
+let lockStateCacheAt = 0;
+
 async function getLockState() {
-  return withLive(async function (pool) {
+  if (lockStateCache && (Date.now() - lockStateCacheAt) < LOCK_STATE_CACHE_MS) {
+    return clone(lockStateCache);
+  }
+  const state = await withLive(async function (pool) {
     const result = await pool.query("select value from public.platform_settings where key = 'webapp_lock' limit 1");
     if (!result.rows.length || !result.rows[0].value) return clone(memLockState);
     return Object.assign(clone(memLockState), result.rows[0].value);
   }, async function () {
     return clone(memLockState);
   });
+  lockStateCache = clone(state);
+  lockStateCacheAt = Date.now();
+  return state;
 }
 
 async function setLockState(patch) {
   const next = Object.assign({}, memLockState, patch || {});
+  lockStateCache = null;
+  lockStateCacheAt = 0;
   return withLive(async function (pool) {
     await pool.query(
       "insert into public.platform_settings (key, value, updated_at) values ('webapp_lock', $1::jsonb, now()) " +
@@ -1812,9 +1828,13 @@ async function setLockState(patch) {
       [JSON.stringify(next)]
     );
     memLockState = clone(next);
+    lockStateCache = clone(memLockState);
+    lockStateCacheAt = Date.now();
     return clone(memLockState);
   }, async function () {
     memLockState = next;
+    lockStateCache = clone(memLockState);
+    lockStateCacheAt = Date.now();
     return clone(memLockState);
   });
 }
