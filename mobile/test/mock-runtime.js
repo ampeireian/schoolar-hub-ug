@@ -6,13 +6,70 @@
   window.__testRequests = [];
   window.__nativeHttpCalls = [];
   window.__lastReceiptUpload = null;
+  window.__testNotifications = [];
+  window.__testNotificationChannels = [];
+  window.__testPermissionRequests = 0;
+  window.__testBrowserOpens = [];
+  window.__testPluginListeners = {};
+
   var originalFetch = window.fetch.bind(window);
+
+  function rememberListener(pluginName, methodName, options) {
+    if (methodName !== 'addListener') return;
+    var args = Array.isArray(options) ? options : [];
+    var eventName = String(args[0] || '');
+    window.__testPluginListeners[pluginName + ':' + eventName] = args[1] || null;
+  }
+
+  function pluginResult() {
+    return Promise.resolve({ remove: function () { return Promise.resolve(); } });
+  }
 
   window.Capacitor = {
     isNativePlatform: function () { return true; },
     getPlatform: function () { return 'android'; },
     nativePromise: function (pluginName, methodName, options) {
       options = options || {};
+      if (pluginName === 'LocalNotifications') {
+        rememberListener(pluginName, methodName, options);
+        if (methodName === 'createChannel') {
+          window.__testNotificationChannels.push(options);
+          return Promise.resolve();
+        }
+        if (methodName === 'checkPermissions') {
+          return Promise.resolve({ display: localStorage.getItem('__testNotifyPermission') || 'prompt' });
+        }
+        if (methodName === 'requestPermissions') {
+          window.__testPermissionRequests += 1;
+          localStorage.setItem('__testNotifyPermission', 'granted');
+          return Promise.resolve({ display: 'granted' });
+        }
+        if (methodName === 'schedule') {
+          var list = (options && options.notifications) || [];
+          list.forEach(function (notification) { window.__testNotifications.push(notification); });
+          return Promise.resolve({ notifications: list.map(function (notification) { return { id: notification.id }; }) });
+        }
+        if (methodName === 'addListener') return pluginResult();
+        return Promise.reject(new Error('Unexpected LocalNotifications call: ' + methodName));
+      }
+      if (pluginName === 'Browser') {
+        rememberListener(pluginName, methodName, options);
+        if (methodName === 'open') {
+          window.__testBrowserOpens.push({
+            url: options.url,
+            toolbarColor: options.toolbarColor,
+            presentationStyle: options.presentationStyle
+          });
+          return Promise.resolve();
+        }
+        if (methodName === 'addListener') return pluginResult();
+        if (methodName === 'close') return Promise.resolve();
+        return Promise.reject(new Error('Unexpected Browser call: ' + methodName));
+      }
+      if (pluginName !== 'CapacitorHttp' || methodName !== 'request') {
+        return Promise.reject(new Error('Unexpected native call: ' + pluginName + '/' + methodName));
+      }
+
       var call = {
         plugin: pluginName,
         method: methodName,
@@ -26,7 +83,7 @@
       if (localStorage.getItem('__testOffline') === '1') {
         return Promise.reject(new Error('Failed to connect (simulated offline native HTTP)'));
       }
-      if (pluginName === 'CapacitorHttp' && methodName === 'request' && options.url === 'https://schoolarhubug.com/api/payments/receipt') {
+      if (options.url === 'https://schoolarhubug.com/api/payments/receipt') {
         try {
           var raw = atob(options.data || '');
           var bytes = [];
@@ -72,6 +129,14 @@
     teacher_name: 'Teacher A'
   };
 
+  window.__testData = {
+    chatMessages: [],
+    quizzes: [QUIZ],
+    withdrawals: [],
+    users: [],
+    paymentResult: { referenceId: 'NP-TEST-1', status: 'PENDING' }
+  };
+
   function json(data, status) {
     return new Response(JSON.stringify(data), {
       status: status || 200,
@@ -81,11 +146,14 @@
 
   function route(method, path) {
     if (path === '/api/payments/subscription/status') return { data: { isLocked: false, active: true } };
+    if (path === '/api/auth/login' && method === 'POST') {
+      return { data: { token: 'login-token-abcdef123456', user: STUDENT, message: 'Welcome back' } };
+    }
     if (path === '/api/auth/schools' || path === '/api/public/schools') {
       return { data: [{ code: 'SCH-001', name: 'KATARGA PRIMARY SCHOOL' }] };
     }
     if (path === '/api/wallet/6') return { data: { play_balance: 12000, savings_balance: 3000 } };
-    if (path.indexOf('/api/quiz/quizzes') === 0) return { data: [QUIZ] };
+    if (path === '/api/quiz/quizzes' && method === 'GET') return { data: window.__testData.quizzes.slice() };
     if (path === '/api/quiz/attempts/6') {
       return {
         data: [{
@@ -95,7 +163,16 @@
         }]
       };
     }
-    if (path === '/api/users/6/withdrawal-requests') return { data: [] };
+    if (path.indexOf('/api/chat/messages/') === 0 && method === 'GET') {
+      return { data: window.__testData.chatMessages.slice() };
+    }
+    if (path === '/api/payments/status' && method === 'POST') {
+      return { data: window.__testData.paymentResult };
+    }
+    if (path === '/api/users/6/withdrawal-requests' || path === '/api/payments/withdraw-requests') {
+      return { data: window.__testData.withdrawals.slice() };
+    }
+    if (path === '/api/users' && method === 'GET') return { data: window.__testData.users.slice() };
     if (path === '/api/chat/quota') return { data: { limit: 2, sent: 0, remaining: 2 } };
     if (path === '/api/users/6') return { data: STUDENT };
     if (method !== 'GET') return { status: 400, data: { error: 'Mock runtime does not implement ' + method + ' ' + path + ' in this test.' } };

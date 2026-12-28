@@ -34,6 +34,10 @@
       "style": "DARK",
       "overlaysWebView": false,
       "backgroundColor": "#f5f6f8"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_schoolar",
+      "iconColor": "#0D7F8F"
     }
   }
 }
