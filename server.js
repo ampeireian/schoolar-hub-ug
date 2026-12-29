@@ -152,7 +152,7 @@ app.get('/api/health', function (req, res) {
   res.json({
     status: healthStatus,
     name: env.APP_NAME,
-    version: '1.0.0',
+    version: '1.1.0',
     timestamp: new Date().toISOString(),
     environment: env.NODE_ENV,
     mode: state.reachable ? 'live' : (production ? 'unavailable' : 'in-memory'),
