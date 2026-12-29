@@ -3,11 +3,13 @@
 /**
  * Payment-receipt scanner.
  *
- * Reads a parent's uploaded receipt (plain text, PDF or image) and extracts
- * candidate payment-reference strings so the caller can match them against
- * the server-owned payments table.
+ * Reads a parent's uploaded receipt (plain text, HTML, PDF or image) and
+ * extracts candidate payment-reference strings so the caller can match them
+ * against the server-owned payments table. NardoPay downloads receipts as
+ * standalone HTML pages with a UUID reference, so HTML receipts are parsed as
+ * text and never rendered or echoed back.
  *
- * Text/PDF receipts are parsed directly. Images are OCR'd with tesseract.js
+ * Text/HTML/PDF receipts are parsed directly. Images are OCR'd with tesseract.js
  * when installed (optional at runtime so the server still boots without it;
  * an image upload then returns a clear "could not scan" error).
  *
@@ -29,7 +31,9 @@ const ALLOWED_MIME_TYPES = [
   'image/jpg',
   'image/webp',
   'application/pdf',
-  'text/plain'
+  'text/plain',
+  'text/html',
+  'application/xhtml+xml'
 ];
 
 function normalizeMime(value) {
@@ -66,7 +70,64 @@ function detectFileType(buffer, declaredMime) {
     if (head.indexOf('<html') === 0 || head.indexOf('<!doctype') === 0 || head.indexOf('<script') === 0) return null;
     return 'text/plain';
   }
+  if (declared === 'text/html' || declared === 'application/xhtml+xml') {
+    /* NardoPay downloads its receipts as standalone HTML files. Accept real
+     * HTML documents only (not random binary bytes declared as HTML); the
+     * content is stripped to plain text and never rendered or saved. */
+    const head = buffer.slice(0, 2048).toString('utf8').replace(/^\uFEFF/, '').trim().toLowerCase();
+    if (head.indexOf('<!doctype html') === 0 || head.indexOf('<html') === 0 ||
+        head.indexOf('<html') !== -1 || head.indexOf('<body') !== -1) {
+      return 'text/html';
+    }
+    return null;
+  }
   return null;
+}
+
+function decodeHtmlEntities(value) {
+  const named = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+    ndash: '-', mdash: '-', rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"',
+    hellip: '...', copy: '(c)', reg: '(R)', trade: 'TM'
+  };
+  return String(value || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi, function (match, entity) {
+    const lower = entity.toLowerCase();
+    if (lower.charAt(0) === '#') {
+      const isHex = lower.charAt(1) === 'x';
+      const code = parseInt(lower.slice(isHex ? 2 : 1), isHex ? 16 : 10);
+      if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+        try { return String.fromCodePoint(code); } catch (e) { return ' '; }
+      }
+      return ' ';
+    }
+    return Object.prototype.hasOwnProperty.call(named, lower) ? named[lower] : ' ';
+  });
+}
+
+/**
+ * Convert an HTML receipt (such as a NardoPay downloaded receipt) into plain
+ * text for reference scanning. Removes scripts/styles/comments and tags,
+ * decodes entities, and keeps block/cell boundaries on separate lines.
+ * Never returns markup.
+ */
+function extractHtmlText(input) {
+  let raw = Buffer.isBuffer(input) ? input.toString('utf8') : String(input || '');
+  raw = raw.replace(/^\uFEFF/, '').slice(0, 400000);
+  raw = raw
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|template|svg|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\/\s*(p|div|tr|li|h[1-6]|section|article|header|footer|table|title|body)\s*>/gi, '\n')
+    .replace(/<\s*(td|th)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ');
+  const text = decodeHtmlEntities(raw)
+    .replace(/\u00a0/g, ' ')
+    .replace(/\r/g, '')
+    .split('\n')
+    .map(function (line) { return line.replace(/[ \t\f\v]+/g, ' ').trim(); })
+    .filter(Boolean)
+    .join('\n');
+  return text.slice(0, MAX_SCAN_TEXT);
 }
 
 function normalizeReferenceToken(value) {
@@ -87,8 +148,9 @@ function looksLikeReference(token) {
 
 /**
  * Extract candidate payment references from free text (receipt OCR text,
- * PDF text, filename, etc.). Ordered: NP- deposit references first, then
- * other hyphen/underscore reference-like tokens.
+ * HTML/PDF text, etc.). Ordered: NP- deposit references first, then
+ * NardoPay UUID references (shown as "Reference" on the dashboard and
+ * receipts), then other hyphen/underscore reference-like tokens.
  */
 function extractReferenceCandidates(input) {
   const rawText = String(input || '');
@@ -111,11 +173,17 @@ function extractReferenceCandidates(input) {
   let m;
   while ((m = npRe.exec(text))) push(m[0].replace(/[\u2010-\u2015\u2212]/g, '-'));
 
-  /* Generic hyphenated / underscored tokens (NardoPay transaction IDs, etc.). */
+  /* NardoPay UUID references (dashboard "Reference" and downloaded receipts).
+   * Extract the full UUID as one token, allowing OCR to split it across
+   * newlines/extra spaces. Hyphens are normalized to ASCII "-". */
   const normalized = text
     .replace(/[\u2010-\u2015\u2212]/g, '-')
     .replace(/\s*-\s*/g, '-')
     .replace(/\s*_\s*/g, '_');
+  const uuidRe = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+  while ((m = uuidRe.exec(normalized))) push(m[0]);
+
+  /* Generic hyphenated / underscored tokens (NardoPay transaction IDs, etc.). */
   const genericRe = /\b[A-Za-z0-9]{2,}(?:[-_][A-Za-z0-9]{2,}){1,4}\b/g;
   while ((m = genericRe.exec(normalized))) {
     if (looksLikeReference(m[0])) push(m[0]);
@@ -272,6 +340,12 @@ async function scanReceipt(input) {
   if (mime === 'text/plain') {
     text = buffer.toString('utf8').slice(0, MAX_SCAN_TEXT);
     source = 'text';
+  } else if (mime === 'text/html' || mime === 'application/xhtml+xml') {
+    /* NardoPay downloads standalone HTML receipts. Strip markup so only the
+     * visible text (Reference, amounts, etc.) is scanned; the HTML is never
+     * echoed back or stored. */
+    text = extractHtmlText(buffer).slice(0, MAX_SCAN_TEXT);
+    source = 'html';
   } else if (mime === 'application/pdf') {
     text = extractPdfText(buffer).slice(0, MAX_SCAN_TEXT);
     source = 'pdf';
@@ -297,6 +371,7 @@ module.exports = {
   MAX_RECEIPT_BYTES: 6 * 1024 * 1024,
   normalizeMime,
   detectFileType,
+  extractHtmlText,
   extractReferenceCandidates,
   extractPdfText,
   scanReceipt

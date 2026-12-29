@@ -223,6 +223,7 @@ create table if not exists public.payments (
   provider_link_id   text,
   provider_link_code text,
   provider_reference text,
+  provider_receipt_reference text,
   created_at         timestamptz   not null default now(),
   completed_at       timestamptz
 );
@@ -407,6 +408,7 @@ alter table public.payments add column if not exists currency text not null defa
 alter table public.payments add column if not exists provider_link_id text;
 alter table public.payments add column if not exists provider_link_code text;
 alter table public.payments add column if not exists provider_reference text;
+alter table public.payments add column if not exists provider_receipt_reference text;
 alter table public.payments alter column provider set default 'NardoPay';
 alter table public.payments alter column mode set default 'live';
 
@@ -473,6 +475,7 @@ create index if not exists payments_target_user_idx on public.payments (target_u
 create index if not exists payments_status_idx      on public.payments (status);
 create index if not exists payments_phone_idx       on public.payments (phone);
 create index if not exists payments_provider_reference_idx on public.payments (provider_reference);
+create index if not exists payments_provider_receipt_reference_idx on public.payments (provider_receipt_reference);
 
 create index if not exists subscriptions_parent_idx on public.subscriptions (parent_user_id);
 create index if not exists subscriptions_status_idx on public.subscriptions (status);

@@ -1385,6 +1385,7 @@ async function createPayment(data) {
     provider_link_id: data.provider_link_id || null,
     provider_link_code: data.provider_link_code || null,
     provider_reference: data.provider_reference || null,
+    provider_receipt_reference: data.provider_receipt_reference || null,
     created_at: data.created_at || nowIso(),
     completed_at: data.completed_at || null
   };
@@ -1423,6 +1424,21 @@ async function getPaymentByProviderReference(providerReference) {
   });
 }
 
+/* NardoPay's dashboard/receipt "Reference" UUID (the webhook `reference`
+ * field), distinct from `transaction_id` stored in provider_reference and
+ * from the created link id/code. */
+async function getPaymentByProviderReceiptReference(receiptReference) {
+  const ref = String(receiptReference || '').trim();
+  if (!ref) return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payments where provider_receipt_reference = $1 limit 1', [ref]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.payments.find(function (p) { return String(p.provider_receipt_reference || '') === ref; });
+    return row ? clone(row) : null;
+  });
+}
+
 async function getPaymentByProviderLinkId(linkId) {
   const id = String(linkId || '').trim();
   if (!id) return null;
@@ -1451,7 +1467,8 @@ async function updatePaymentByReference(referenceId, patch) {
   const ref = String(referenceId || '').trim();
   const cleanPatch = pick(patch || {}, [
     'status', 'credited', 'completed_at', 'fee', 'net_amount', 'currency',
-    'provider_link_id', 'provider_link_code', 'provider_reference', 'phone'
+    'provider_link_id', 'provider_link_code', 'provider_reference',
+    'provider_receipt_reference', 'phone'
   ]);
   if (cleanPatch.status) cleanPatch.status = String(cleanPatch.status).toUpperCase();
   return withLive(async function () {
@@ -3054,6 +3071,7 @@ module.exports = {
   createPayment,
   getPaymentByReference,
   getPaymentByProviderReference,
+  getPaymentByProviderReceiptReference,
   getPaymentByProviderLinkId,
   getPaymentByProviderLinkCode,
   updatePaymentByReference,

@@ -112,10 +112,14 @@ app.use(cors(function (req, callback) {
  * the global JSON parser consumes the request stream. */
 app.use('/api/payments/nardo-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
 app.use('/api/payments/nardo-subscription-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
-/* Parent payment receipts are uploaded as raw binary (image/PDF/text) so the
- * receipt scanner can read them without parsing multipart form-data. */
+/* Parent payment receipts are uploaded as raw files (image/PDF/HTML/text) so
+ * the receipt scanner can read them without parsing multipart form-data.
+ * NardoPay downloaded receipts are standalone text/html documents. */
 app.use('/api/payments/receipt', bodyParser.raw({
-  type: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'application/pdf', 'text/plain'],
+  type: [
+    'image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'application/pdf',
+    'text/plain', 'text/html', 'application/xhtml+xml'
+  ],
   limit: '6mb'
 }));
 

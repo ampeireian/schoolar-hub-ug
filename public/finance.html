@@ -217,7 +217,7 @@
               <div class="card-head" style="margin-bottom: 16px;">
                 <div>
                   <h2 id="financeDepositsTitle">School NardoPay deposits</h2>
-                  <p>Track deposits for students at your school by friendly NP-... reference. Download PDF receipts for credited deposits; pending or failed deposits show the next step for the parent or finance team.</p>
+                  <p>Track deposits for students at your school by friendly NP-... reference. Search also accepts NardoPay UUID references printed on receipts or the dashboard. Download PDF receipts for credited deposits; pending or failed deposits show the next step for the parent or finance team.</p>
                 </div>
                 <button type="button" class="btn outline sm" id="financeDepositsRefreshBtn">Refresh deposits</button>
               </div>
@@ -307,12 +307,12 @@
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
                 <h2 id="financeSearchTitle">Search transactions</h2>
-                <p>Find any NardoPay payment, manual deposit, wallet ledger entry or revocation by transaction ID, reference or the phone number used to pay.</p>
+                <p>Find any NardoPay payment, manual deposit, wallet ledger entry or revocation by transaction ID, NP-... reference, NardoPay Reference UUID or the phone number used to pay.</p>
               </div>
             </div>
             <form id="financeSearchForm" class="toolbar" novalidate>
-              <label class="sr-only" for="financeTxSearch">Transaction ID, reference or phone number</label>
-              <input id="financeTxSearch" class="input" type="search" placeholder="e.g. NP-... or 0700123456" autocomplete="off">
+              <label class="sr-only" for="financeTxSearch">Transaction ID, reference, NardoPay UUID or phone number</label>
+              <input id="financeTxSearch" class="input" type="search" placeholder="e.g. NP-..., NardoPay UUID or 0700123456" autocomplete="off">
               <button type="submit" class="btn" id="financeTxSearchBtn">Search</button>
             </form>
             <div id="financeSearchAlert" class="alert" role="alert" hidden></div>

@@ -134,7 +134,7 @@ curl -s -i -X POST https://schoolarhubug.com/api/payments/nardo-webhook \
   -d '{}' | head -n 20
 ```
 
-Then re-send a test webhook from the NardoPay dashboard or wait for the next deposit. Check the app logs for `[nardo-webhook]` rejection lines. Pending payments can be verified by uploading the NardoPay receipt in the parent/finance portal; once the webhook path is reachable, the signed webhook credits the wallet automatically.
+Then re-send a test webhook from the NardoPay dashboard or wait for the next deposit. Check the app logs for `[nardo-webhook]` rejection lines. Pending payments can be verified by uploading the NardoPay receipt in the parent/finance portal (the downloaded HTML receipt or a PDF/image/TXT copy showing the NardoPay Reference UUID is accepted); once the webhook path is reachable, the signed webhook credits the wallet automatically.
 
 ### Step 3 — Install dependencies
 

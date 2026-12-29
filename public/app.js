@@ -4464,13 +4464,14 @@
     }
 
     function receiptFileType(file) {
-      var type = String((file && file.type) || '').toLowerCase();
+      var type = String((file && file.type) || '').toLowerCase().split(';')[0].trim();
       if (type && type !== 'application/octet-stream') return type;
       var name = String((file && file.name) || '').toLowerCase();
       if (/\.png$/.test(name)) return 'image/png';
       if (/\.jpe?g$/.test(name)) return 'image/jpeg';
       if (/\.webp$/.test(name)) return 'image/webp';
       if (/\.pdf$/.test(name)) return 'application/pdf';
+      if (/\.x?html?$/.test(name)) return 'text/html';
       if (/\.txt$/.test(name)) return 'text/plain';
       return 'application/octet-stream';
     }
@@ -4497,13 +4498,13 @@
           '<div id="receiptAlert" class="alert error" role="alert" hidden></div>' +
           '<div class="field">' +
             '<label for="receiptFile">Payment receipt</label>' +
-            '<input id="receiptFile" class="input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,.png,.jpg,.jpeg,.webp,.pdf,.txt">' +
-            '<span class="help">PNG, JPG, WEBP, PDF or TXT, up to 6 MB. We scan the receipt for the payment reference, match it to this child\'s deposit record, and add the net funds once after the ' + DEVELOPER_FEE_PERCENT + '% developer fee.</span>' +
+            '<input id="receiptFile" class="input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/html,application/xhtml+xml,.png,.jpg,.jpeg,.webp,.pdf,.txt,.html,.htm">' +
+            '<span class="help">PNG, JPG, WEBP, PDF, HTML or TXT, up to 6 MB. NardoPay downloaded receipts (HTML) are supported. We scan the receipt for the payment reference (the NP-... reference or the NardoPay Reference UUID), match it to this child\'s deposit record, and add the net funds once after the ' + DEVELOPER_FEE_PERCENT + '% developer fee.</span>' +
           '</div>' +
           '<div class="field">' +
             '<label for="receiptReference">Reference on receipt (optional)</label>' +
-            '<input id="receiptReference" class="input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. NP-XXXXXXXX-XXXXXXXXXX">' +
-            '<span class="help">Only helps pick the right reference when the scan sees more than one; it cannot replace the reference printed on the receipt.</span>' +
+            '<input id="receiptReference" class="input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. NP-XXXXXXXX-XXXXXXXXXX or NardoPay UUID">' +
+            '<span class="help">Use the NP-... reference from your deposit list or the NardoPay UUID shown as Reference on the receipt or dashboard. It only helps pick the right reference when the scan sees more than one; it cannot replace the reference printed on the receipt.</span>' +
           '</div>' +
           '<div class="alert info">A receipt that has already been uploaded, or a payment whose funds were already added, is rejected. Only receipts whose reference matches a pending deposit for your child are accepted.</div>' +
         '</div>';
@@ -4519,11 +4520,11 @@
         setAlert('#receiptAlert', '');
         var fileInput = $('#receiptFile');
         var file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
-        if (!file) { setAlert('#receiptAlert', 'Choose a receipt image, PDF or text file first.', 'error'); if (fileInput) fileInput.focus(); return; }
+        if (!file) { setAlert('#receiptAlert', 'Choose a receipt image, PDF, HTML or text file first.', 'error'); if (fileInput) fileInput.focus(); return; }
         if (file.size > 6 * 1024 * 1024) { setAlert('#receiptAlert', 'Receipt files must be 6 MB or smaller.', 'error'); return; }
         var contentType = receiptFileType(file);
-        if (['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'application/pdf', 'text/plain'].indexOf(contentType) === -1) {
-          setAlert('#receiptAlert', 'Upload a PNG, JPG, WEBP, PDF or TXT receipt.', 'error');
+        if (['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'application/pdf', 'text/plain', 'text/html', 'application/xhtml+xml'].indexOf(contentType) === -1) {
+          setAlert('#receiptAlert', 'Upload a PNG, JPG, WEBP, PDF, HTML or TXT receipt.', 'error');
           return;
         }
         var reference = val('receiptReference');
@@ -7561,7 +7562,7 @@
         var q = val('financeTxSearch');
         var btn = $('#financeTxSearchBtn');
         setAlert('#financeSearchAlert', '');
-        if (!q) { setAlert('#financeSearchAlert', 'Enter a transaction ID, reference or phone number.', 'error'); $('#financeTxSearch').focus(); return; }
+        if (!q) { setAlert('#financeSearchAlert', 'Enter a transaction ID, NP-... reference, NardoPay UUID or phone number.', 'error'); $('#financeTxSearch').focus(); return; }
         setBusy(btn, true, 'Searching...');
         api('/api/payments/search?q=' + encodeURIComponent(q))
           .then(function (data) {

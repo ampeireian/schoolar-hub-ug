@@ -39,6 +39,7 @@ const {
   createPayment,
   getPaymentByReference,
   getPaymentByProviderReference,
+  getPaymentByProviderReceiptReference,
   getPaymentByProviderLinkId,
   getPaymentByProviderLinkCode,
   updatePaymentByReference,
@@ -288,6 +289,7 @@ async function lookupPaymentAnyReference(rawRef, allowUppercase) {
   let payment = await getPaymentByReference(ref);
   if (!payment && allowUppercase) payment = await getPaymentByReference(ref.toUpperCase());
   if (!payment) payment = await getPaymentByProviderReference(ref);
+  if (!payment) payment = await getPaymentByProviderReceiptReference(ref);
   if (!payment) payment = await getPaymentByProviderLinkId(ref);
   if (!payment) payment = await getPaymentByProviderLinkCode(ref);
   return payment;
@@ -621,7 +623,7 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
     if (receiptScanner.ALLOWED_MIME_TYPES.indexOf(contentType) === -1) {
       return res.status(415).json({
         code: 'RECEIPT_UNSUPPORTED_TYPE',
-        message: 'Upload a PNG, JPG, WEBP, PDF or plain-text receipt (max 6 MB).'
+        message: 'Upload a PNG, JPG, WEBP, PDF, HTML or plain-text receipt (max 6 MB).'
       });
     }
     const buffer = Buffer.isBuffer(req.body) ? req.body : null;
@@ -635,7 +637,7 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
     if (!detectedMime) {
       return res.status(415).json({
         code: 'RECEIPT_INVALID_FILE',
-        message: 'That file is not a valid image, PDF or text receipt.'
+        message: 'That file is not a valid image, PDF, HTML or text receipt.'
       });
     }
 
@@ -674,18 +676,24 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
       if (scan.error && !scan.ocrAvailable) {
         return res.status(503).json({
           code: 'RECEIPT_SCAN_UNAVAILABLE',
-          message: 'Receipt scanning for images is not available right now. Upload a PDF or text receipt instead, or try again later.'
+          message: 'Receipt scanning for images is not available right now. Upload the HTML, PDF or TXT receipt instead, or try again later.'
         });
       }
       if (detectedMime === 'application/pdf') {
         return res.status(422).json({
           code: 'RECEIPT_UNREADABLE',
-          message: 'We could not read a payment reference from this PDF. Upload a clearer copy or a screenshot of the receipt.'
+          message: 'We could not read a payment reference from this PDF. Upload a clearer copy or the original HTML/TXT receipt.'
+        });
+      }
+      if (detectedMime === 'text/html') {
+        return res.status(422).json({
+          code: 'RECEIPT_UNREADABLE',
+          message: 'We could not read a payment reference from this HTML receipt. Upload the full receipt emailed or downloaded from NardoPay.'
         });
       }
       return res.status(422).json({
         code: 'RECEIPT_UNREADABLE',
-        message: 'We could not read a payment reference from this receipt. Upload a clearer image or PDF of the full receipt.'
+        message: 'We could not read a payment reference from this receipt. Upload the full receipt as an image, PDF, HTML or TXT file.'
       });
     }
 
@@ -707,7 +715,7 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
     if (!payment) {
       return res.status(422).json({
         code: 'RECEIPT_NOT_MATCHED',
-        message: 'No Schoolar Hub deposit matches the reference on this receipt. Make sure the receipt is for a NardoPay checkout started from this portal and shows the full payment reference.'
+        message: 'No Schoolar Hub deposit matches the reference on this receipt. Use the NardoPay receipt for a checkout started from this portal; the reference may be the NP-... reference shown in your deposit list or the NardoPay UUID printed as Reference on the receipt or dashboard.'
       });
     }
 
@@ -921,7 +929,7 @@ router.get('/receipt/:reference', requireAuth, async function (req, res, next) {
     if (!payment) {
       return res.status(404).json({
         code: 'RECEIPT_NOT_FOUND',
-        message: 'No payment matches receipt reference ' + rawRef + '. Check the reference printed on your deposit confirmation.'
+        message: 'No payment matches receipt reference ' + rawRef + '. Check the NP-... reference in your deposit list or the NardoPay Reference UUID on the receipt.'
       });
     }
     const allowed = await canViewPaymentForCaller(req.user, payment);
@@ -1098,6 +1106,15 @@ router.post('/nardo-webhook', async function (req, res, next) {
     const isFailed = ['payment.failed', 'payment.cancelled', 'payment.canceled', 'payment.expired'].indexOf(eventName) !== -1 ||
       ['failed', 'cancelled', 'canceled', 'expired'].indexOf(statusRaw) !== -1;
 
+    /* Store the NardoPay dashboard/receipt "Reference" UUID as soon as a
+     * verified webhook for this payment arrives (including pending events),
+     * so a later receipt upload showing that UUID can be matched even if the
+     * completion webhook is missed. */
+    if (eventRef && String(paymentRecord.provider_receipt_reference || '') !== eventRef) {
+      await updatePaymentByReference(ref, { provider_receipt_reference: eventRef }).catch(function () { return null; });
+      paymentRecord.provider_receipt_reference = eventRef;
+    }
+
     if (!isCompleted && !isFailed) {
       return res.status(200).json({ message: 'Webhook acknowledged; no action taken.' });
     }
@@ -1135,7 +1152,8 @@ router.post('/nardo-webhook', async function (req, res, next) {
         await updatePaymentByReference(ref, {
           status: 'FAILED',
           completed_at: new Date().toISOString(),
-          provider_reference: providerReference || paymentRecord.provider_reference || null
+          provider_reference: providerReference || paymentRecord.provider_reference || null,
+          provider_receipt_reference: eventRef || paymentRecord.provider_receipt_reference || null
         });
       }
       return res.status(200).json({
@@ -1187,6 +1205,14 @@ router.post('/nardo-webhook', async function (req, res, next) {
     const newBalance = creditedResult && creditedResult.newBalance !== undefined && creditedResult.newBalance !== null
       ? round2(creditedResult.newBalance)
       : round2(Number((creditedResult && creditedResult.wallet && creditedResult.wallet.play_balance) || 0));
+
+    /* Persist the NardoPay dashboard/receipt "Reference" UUID so an uploaded
+     * HTML/PDF receipt showing that UUID can be matched to this payment. */
+    if (eventRef) {
+      await updatePaymentByReference(ref, {
+        provider_receipt_reference: eventRef
+      }).catch(function () { return null; });
+    }
 
     return res.status(200).json({
       message: creditedResult && creditedResult.credited ? 'Payment completed and wallet credited.' : 'Payment already credited.',
@@ -2222,7 +2248,7 @@ router.get('/search', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async 
       const p = payments[i];
       const owner = userMap[String(p.target_user_id)] || null;
       if (callerRole === 'FINANCE_ADMIN' && !owner) continue;
-      const idMatch = [p.reference_id, p.provider_reference, p.provider_link_id, p.provider_link_code, p.id]
+      const idMatch = [p.reference_id, p.provider_reference, p.provider_receipt_reference, p.provider_link_id, p.provider_link_code, p.id]
         .some(function (v) { return v !== null && v !== undefined && String(v).toLowerCase().indexOf(ql) !== -1; });
       const phoneMatch = phoneMatchesQuery(query, p.phone) || (owner && phoneMatchesQuery(query, owner.phone_number));
       if (!idMatch && !phoneMatch) continue;

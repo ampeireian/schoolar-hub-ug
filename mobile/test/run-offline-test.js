@@ -204,6 +204,24 @@ function check(name, detail) {
         body: blob
       });
       const blobData = await blobRes.json();
+      const secondUpload = window.__lastReceiptUpload;
+      const htmlBody = '<!doctype html><html><head><style>.x{background:url("https://cdn.example/99999999-9999-4999-8999-999999999999.png")}</style></head><body><div class="row"><span>Reference</span><span>14543e1e-328c-41fa-957f-06d86cda052f</span></div></body></html>';
+      const htmlRes = await fetch('/api/payments/receipt', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/html',
+          'X-File-Name': 'nardopay-receipt.html',
+          'X-Receipt-Reference': '14543e1e-328c-41fa-957f-06d86cda052f',
+          'Authorization': 'Bearer test-token-abcdef123456'
+        },
+        body: new Blob([htmlBody], { type: 'text/html' })
+      });
+      const htmlData = await htmlRes.json();
+      const htmlUpload = window.__lastReceiptUpload;
+      let htmlDecoded = '';
+      try {
+        htmlDecoded = htmlUpload && !htmlUpload.error ? String.fromCharCode.apply(null, htmlUpload.bytes) : '';
+      } catch (e) { htmlDecoded = ''; }
       return {
         status: res.status,
         data,
@@ -211,12 +229,16 @@ function check(name, detail) {
         calls: window.__nativeHttpCalls,
         blobStatus: blobRes.status,
         blobData,
-        secondUpload: window.__lastReceiptUpload
+        secondUpload,
+        htmlStatus: htmlRes.status,
+        htmlData,
+        htmlUpload,
+        htmlMatches: htmlDecoded === htmlBody
       };
     });
     assert.strictEqual(receiptUpload.status, 200, 'receipt upload should succeed online');
     assert.strictEqual(receiptUpload.data.message, 'Receipt matched and funds added.');
-    assert.strictEqual(receiptUpload.calls.length, 2, 'both binary uploads should use native bridge');
+    assert.strictEqual(receiptUpload.calls.length, 3, 'ArrayBuffer, Blob and HTML uploads should use native bridge');
     assert.strictEqual(receiptUpload.calls[0].plugin, 'CapacitorHttp');
     assert.strictEqual(receiptUpload.calls[0].method, 'request');
     assert.strictEqual(receiptUpload.calls[0].httpMethod, 'POST');
@@ -231,7 +253,12 @@ function check(name, detail) {
     assert(receiptUpload.firstUpload.bytes.every((b, i) => b === i), 'every byte value 0-255 must be preserved exactly');
     assert.strictEqual(receiptUpload.blobStatus, 200, 'Blob upload should succeed');
     assert.deepStrictEqual(receiptUpload.secondUpload.bytes, [137, 80, 78, 71, 13, 10, 26, 10], 'Blob bytes must be preserved');
-    check('Binary receipt uploads preserve exact bytes (ArrayBuffer and Blob)', 'sent as base64 with dataType "file" to https://schoolarhubug.com');
+    assert.strictEqual(receiptUpload.htmlStatus, 200, 'HTML receipt upload should succeed online');
+    assert.strictEqual(receiptUpload.calls[2].headers['content-type'], 'text/html');
+    assert.strictEqual(receiptUpload.calls[2].headers['x-file-name'], 'nardopay-receipt.html');
+    assert.strictEqual(receiptUpload.calls[2].headers['x-receipt-reference'], '14543e1e-328c-41fa-957f-06d86cda052f');
+    assert.strictEqual(receiptUpload.htmlMatches, true, 'HTML receipt body must arrive byte-for-byte');
+    check('Binary and HTML receipt uploads preserve exact bytes (ArrayBuffer, Blob and HTML) over the native bridge', 'sent as base64 with dataType "file" to https://schoolarhubug.com');
 
     // -------- 1c. Local notifications ---------------------------------------
     const notifyState = await page.evaluate(async () => {

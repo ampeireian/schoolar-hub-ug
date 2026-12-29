@@ -182,7 +182,7 @@
                 </div>
               </div>
               <div class="alert info mt-4">
-                Deposits credit your child's play balance with the net amount after an 8% developer fee. NardoPay secure checkout opens in a new tab so this dashboard stays open while you complete payment; the wallet is credited only after NardoPay confirms with a verified webhook. If NardoPay has already sent you a payment receipt, you can upload it here: we scan it for the payment reference, match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
+                Deposits credit your child's play balance with the net amount after an 8% developer fee. NardoPay secure checkout opens in a new tab so this dashboard stays open while you complete payment; the wallet is credited only after NardoPay confirms with a verified webhook. If NardoPay has already sent you a payment receipt (HTML, PDF, image or TXT), you can upload it here: we scan it for the payment reference (the NP-... reference or the NardoPay Reference UUID shown on the receipt/dashboard), match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
               </div>
               <div id="parentDepositGuidance" class="alert warning mt-4" role="status" hidden></div>
             </section>
@@ -192,7 +192,7 @@
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
                     <h2 id="parentDepositsTitle">NardoPay deposits</h2>
-                    <p>Track each deposit by its friendly NP-... reference. Download a PDF receipt for credited deposits; pending or failed deposits show what to do next.</p>
+                    <p>Track each deposit by its friendly NP-... reference and download a PDF receipt for credited deposits; pending or failed deposits show what to do next. When uploading a NardoPay receipt, its printed Reference UUID is accepted too.</p>
                   </div>
                   <button type="button" class="btn outline sm" id="parentDepositsRefreshBtn">Refresh deposits</button>
                 </div>

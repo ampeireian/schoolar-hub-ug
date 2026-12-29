@@ -2507,8 +2507,10 @@ async function main() {
 
   const htmlReceipt = await uploadReceipt(Buffer.from('<html><body>' + receiptRef + '</body></html>', 'utf8'), 'text/plain', { 'X-File-Name': 'receipt.txt' }, tokens.PARENT);
   check('Receipt upload rejects HTML disguised as text (415)', htmlReceipt.status === 415, 'status ' + htmlReceipt.status);
-  const badMimeReceipt = await uploadReceipt(Buffer.from('receipt', 'utf8'), 'text/html', {}, tokens.PARENT);
+  const badMimeReceipt = await uploadReceipt(Buffer.from('receipt', 'utf8'), 'application/zip', {}, tokens.PARENT);
   check('Receipt upload rejects unsupported content types (415)', badMimeReceipt.status === 415, 'status ' + badMimeReceipt.status);
+  const fakeHtmlReceipt = await uploadReceipt(Buffer.from('plain text that is not HTML', 'utf8'), 'text/html', { 'X-File-Name': 'fake.html' }, tokens.PARENT);
+  check('Receipt upload rejects non-HTML bodies declared as text/html (415)', fakeHtmlReceipt.status === 415 && fakeHtmlReceipt.data && fakeHtmlReceipt.data.code === 'RECEIPT_INVALID_FILE', 'status ' + fakeHtmlReceipt.status + ' ' + JSON.stringify(fakeHtmlReceipt.data));
   const anonReceipt = await uploadReceipt(Buffer.from('Reference: ' + receiptRef, 'utf8'), 'text/plain', {}, null);
   check('Anonymous receipt upload is rejected (401)', anonReceipt.status === 401, 'status ' + anonReceipt.status);
 
@@ -2549,6 +2551,78 @@ async function main() {
   const receiptTx = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id) + '/transactions', null, tokens.STUDENT);
   check('Receipt-credited deposit appears once in wallet transactions',
     arr(receiptTx.data).filter(function (t) { return String(t.trans_type).toUpperCase() === 'DEPOSIT' && String(t.reference_text) === receiptRef; }).length === 1);
+
+  const uuidDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 400, currency: 'UGX' }, tokens.PARENT);
+  const uuidDepositRef = uuidDeposit.data && uuidDeposit.data.referenceId;
+  const receiptUuid = '14543e1e-328c-41fa-957f-06d86cda052f';
+  check('Deposit for HTML/UUID receipt test starts PENDING', ok(uuidDeposit) && typeof uuidDepositRef === 'string' && uuidDepositRef.indexOf('NP-') === 0, 'status ' + uuidDeposit.status);
+  const pendingUuidWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
+    event: 'payment.pending', status: 'pending', amount: 400, currency: 'UGX', livemode: NARDO_LIVEMODE,
+    transaction_id: 'TXN-PENDING-' + uuidDepositRef,
+    reference: receiptUuid,
+    client_reference_id: uuidDepositRef,
+    metadata: { deposit_reference: uuidDepositRef, user_id: U.student.id }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Signed pending webhook stores the NardoPay receipt Reference UUID without crediting',
+    ok(pendingUuidWebhook) && pendingUuidWebhook.data && /no action taken/i.test(String(pendingUuidWebhook.data.message || '')),
+    'status ' + pendingUuidWebhook.status + ' ' + JSON.stringify(pendingUuidWebhook.data));
+  const walletAfterPendingUuid = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Pending webhook with a UUID reference leaves the wallet unchanged', Number(walletAfterPendingUuid.data && walletAfterPendingUuid.data.play_balance) === balanceBeforeReceipt + 920);
+
+  const walletBeforeHtmlReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  const adminBeforeHtmlReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  const balanceBeforeHtmlReceipt = Number(walletBeforeHtmlReceipt.data && walletBeforeHtmlReceipt.data.play_balance);
+  const adminBalanceBeforeHtmlReceipt = Number(adminBeforeHtmlReceipt.data && adminBeforeHtmlReceipt.data.play_balance);
+
+  const decoyOnlyHtml = [
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<title>Receipt - 99999999-9999-4999-8999-999999999999</title>',
+    '<style>.logo{background:url("https://cdn.example/88888888-8888-4888-8888-888888888888.png")}</style>',
+    '</head><body>',
+    '<img src="https://cdn.example/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.png" alt="SCHOOLAR HUB UG">',
+    '<p>NardoPay receipt with no visible payment reference.</p>',
+    '</body></html>'
+  ].join('\n');
+  const decoyHtmlReceipt = await uploadReceipt(Buffer.from(decoyOnlyHtml, 'utf8'), 'text/html', { 'X-File-Name': 'decoy.html' }, tokens.PARENT);
+  check('HTML receipt UUIDs in tags/styles/attributes are ignored (422 RECEIPT_UNREADABLE)',
+    decoyHtmlReceipt.status === 422 && decoyHtmlReceipt.data && decoyHtmlReceipt.data.code === 'RECEIPT_UNREADABLE',
+    'status ' + decoyHtmlReceipt.status + ' ' + JSON.stringify(decoyHtmlReceipt.data));
+
+  const nardoHtmlReceipt = [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head><meta charset="utf-8" /><title>Receipt - ' + receiptUuid + '</title>',
+    '<style>.page{background:url("https://cdn.example/99999999-9999-4999-8999-999999999999.png")}</style></head>',
+    '<body>',
+    '<div class="page">',
+    '<div class="hero"><img src="https://cdn.example/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.png" alt="SCHOOLAR HUB UG" />',
+    '<p>Paid to SCHOOLAR HUB UG</p><h1 class="amount">UGX 462.00</h1><div class="badge">Payment successful</div></div>',
+    '<div class="body"><p>Hi ABANGIRA JAMES NIXON, thanks for your payment for <strong>Payment</strong>.</p>',
+    '<div class="row"><span class="k">Merchant</span><span class="v">SCHOOLAR HUB UG</span></div>',
+    '<div class="row"><span class="k">Method</span><span class="v">mobile money</span></div>',
+    '<div class="row"><span class="k">Date</span><span class="v">12/27/2026, 3:58:41 PM</span></div>',
+    '<div class="row"><span class="k">Reference</span><span class="v mono">' + receiptUuid + '</span></div>',
+    '<div class="row"><span class="k">Settled</span><span class="v">UGX 400.00</span></div>',
+    '<div class="total"><span class="k">Total paid</span><span class="v">UGX 462.00</span></div>',
+    '</div></div>',
+    '</body></html>'
+  ].join('\n');
+  const htmlGoodReceipt = await uploadReceipt(Buffer.from(nardoHtmlReceipt, 'utf8'), 'text/html', {
+    'X-File-Name': 'nardopay-receipt-' + receiptUuid + '.html'
+  }, tokens.PARENT);
+  check('HTML NardoPay receipt with a NardoPay UUID reference scans and credits the pending deposit (201)',
+    htmlGoodReceipt.status === 201 && htmlGoodReceipt.data && htmlGoodReceipt.data.credited === true &&
+    htmlGoodReceipt.data.referenceId === uuidDepositRef && Number(htmlGoodReceipt.data.amount) === 400 &&
+    Number(htmlGoodReceipt.data.fee) === 32 && Number(htmlGoodReceipt.data.netAmount) === 368 &&
+    htmlGoodReceipt.data.scan && htmlGoodReceipt.data.scan.source === 'html' &&
+    htmlGoodReceipt.data.scan.reference === receiptUuid,
+    'status ' + htmlGoodReceipt.status + ' ' + JSON.stringify(htmlGoodReceipt.data));
+  const walletAfterHtmlReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('HTML receipt credit adds the UGX 368 net exactly once', Number(walletAfterHtmlReceipt.data && walletAfterHtmlReceipt.data.play_balance) === balanceBeforeHtmlReceipt + 368,
+    balanceBeforeHtmlReceipt + ' -> ' + Number(walletAfterHtmlReceipt.data && walletAfterHtmlReceipt.data.play_balance));
+  const adminAfterHtmlReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
+  check('HTML receipt credit adds the UGX 32 developer fee once', Number(adminAfterHtmlReceipt.data && adminAfterHtmlReceipt.data.play_balance) === adminBalanceBeforeHtmlReceipt + 32,
+    adminBalanceBeforeHtmlReceipt + ' -> ' + Number(adminAfterHtmlReceipt.data && adminAfterHtmlReceipt.data.play_balance));
 
   /* ------------------------------------------------------------------ */
   group('17. Deposit history, friendly receipts, provider-link webhooks and search');
@@ -2663,6 +2737,14 @@ async function main() {
     parentTxt.text.indexOf('Receipt reference: ' + U.depositRef) !== -1 && parentTxt.text.indexOf('UGX 1,840') !== -1,
     'status ' + parentTxt.status + ' ' + parentTxt.disposition);
 
+  const uuidRefReceipt = await fetchReceipt(receiptUuid, tokens.PARENT);
+  check('Receipt download works by the NardoPay Reference UUID and keeps the friendly NP-... filename',
+    uuidRefReceipt.status === 200 && /^application\/pdf/.test(uuidRefReceipt.contentType) &&
+    uuidRefReceipt.buf.slice(0, 5).toString('ascii') === '%PDF-' &&
+    uuidRefReceipt.disposition.indexOf('SchoolarHub-Receipt-' + uuidDepositRef + '.pdf') !== -1 &&
+    !/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(uuidRefReceipt.disposition),
+    'status ' + uuidRefReceipt.status + ' ' + uuidRefReceipt.disposition);
+
   const studentOwnReceipt = await fetchReceipt(U.depositRef, tokens.STUDENT);
   check('Student can download the receipt for their own credited deposit', studentOwnReceipt.status === 200 && studentOwnReceipt.buf.slice(0, 5).toString('ascii') === '%PDF-');
   const financeReceipt = await fetchReceipt(financeDepositRef, tokens.FINANCE);
@@ -2720,6 +2802,13 @@ async function main() {
     : null;
   check('Searching by the provider transaction ID still returns the friendly NP- reference without echoing a UUID description',
     providerSearchRow && providerSearchRow.reference === U.depositRef && providerSearchRow.description === 'NardoPay deposit', JSON.stringify(providerSearchRow));
+  const adminSearchReceiptUuid = await req('GET', '/api/payments/search?q=' + encodeURIComponent(receiptUuid), null, tokens.ADMIN);
+  const receiptUuidSearchRow = ok(adminSearchReceiptUuid) && Array.isArray(adminSearchReceiptUuid.data.results)
+    ? adminSearchReceiptUuid.data.results.find(function (r) { return r.kind === 'NARDO_DEPOSIT' && r.reference === uuidDepositRef; })
+    : null;
+  check('Searching by the NardoPay Reference UUID returns the friendly NP-... deposit reference',
+    receiptUuidSearchRow && receiptUuidSearchRow.reference === uuidDepositRef && receiptUuidSearchRow.description === 'NardoPay deposit',
+    JSON.stringify(receiptUuidSearchRow));
 
   const logout = await req('POST', '/api/auth/logout', {}, tokens.ADMIN);
   check('Logout endpoint responds successfully', ok(logout), 'status ' + logout.status);
