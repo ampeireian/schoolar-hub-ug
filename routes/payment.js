@@ -62,6 +62,12 @@ const {
   incrementActionVerificationAttempts,
   markActionVerificationVerified,
   deleteActionVerification,
+  createDepositConfirmation,
+  getLatestDepositConfirmation,
+  listDepositConfirmationsByReferences,
+  incrementDepositConfirmationAttempts,
+  markDepositConfirmationConfirmed,
+  deleteDepositConfirmation,
   createManualDepositGrant,
   getActiveManualDepositGrant,
   applyManualDeposit,
@@ -429,6 +435,124 @@ async function markPaymentFailed(referenceId) {
   } catch (err) { /* best effort */ }
 }
 
+/* ================================================================== */
+/* SMS deposit confirmation for NardoPay deposits                     */
+/* Sends the friendly NP-... reference and a 6-digit confirmation     */
+/* code to the payer's registered phone. Codes are stored only as     */
+/* salted hashes with expiry and attempt limits. Confirming records   */
+/* the payer's confirmation and NEVER credits a wallet by itself;     */
+/* crediting still requires the signed NardoPay webhook or a finance/ */
+/* admin reconciliation after a verified SMS confirmation.            */
+/* ================================================================== */
+
+const DEPOSIT_CONFIRMATION_MAX_ATTEMPTS = 5;
+
+function canConfirmDeposit(caller, payment) {
+  if (!caller || !payment) return false;
+  return sameValue(payment.initiated_by, caller.id) || sameValue(payment.target_user_id, caller.id);
+}
+
+function depositConfirmationSummary(entry) {
+  if (!entry) return null;
+  return {
+    phone: entry.phone_number ? sms.maskPhone(entry.phone_number) : null,
+    sentAt: entry.created_at || null,
+    expiresAt: entry.expires_at || null,
+    confirmed: Boolean(entry.confirmed_at),
+    confirmedAt: entry.confirmed_at || null
+  };
+}
+
+async function sendDepositConfirmationCode(req, payment, options) {
+  const opts = options || {};
+  const reference = String(payment.reference_id || payment.referenceId || '').trim();
+  const status = String(payment.status || 'PENDING').toUpperCase();
+  if (status === 'FAILED') {
+    return {
+      sent: false,
+      code: 'PAYMENT_FAILED',
+      message: 'NardoPay did not complete this payment. A confirmation code cannot be sent for a failed deposit.'
+    };
+  }
+  if (status === 'SUCCESSFUL' && payment.credited === true) {
+    return {
+      sent: false,
+      code: 'PAYMENT_ALREADY_CREDITED',
+      message: 'This deposit is already confirmed by NardoPay and credited. No confirmation code is needed.'
+    };
+  }
+  const phone = normalizeUgandaPhone(req.user && req.user.phone_number);
+  if (!phone) {
+    return {
+      sent: false,
+      code: 'PHONE_REQUIRED',
+      message: 'Add your own phone number in your profile before requesting an SMS deposit confirmation code.'
+    };
+  }
+  const configured = sms.isSmsConfigured();
+  if (!configured && !env.EXPOSE_RESET_CODE) {
+    return {
+      sent: false,
+      code: 'SMS_NOT_CONFIGURED',
+      message: 'SMS deposit confirmation is not configured on this platform yet.'
+    };
+  }
+  const existing = await getLatestDepositConfirmation(reference, req.user.id);
+  if (existing && existing.confirmed_at) {
+    return Object.assign(depositConfirmationSummary(existing), {
+      sent: false,
+      alreadyConfirmed: true,
+      code: 'DEPOSIT_ALREADY_CONFIRMED',
+      message: 'Deposit ' + reference + ' is already confirmed by SMS.'
+    });
+  }
+  if (existing && existing.created_at && !env.EXPOSE_RESET_CODE && !opts.ignoreCooldown) {
+    const elapsed = Date.now() - new Date(existing.created_at).getTime();
+    const cooldownMs = Number(env.OTP_RESEND_COOLDOWN_SECONDS || 0) * 1000;
+    if (cooldownMs > 0 && elapsed < cooldownMs) {
+      return Object.assign(depositConfirmationSummary(existing), {
+        sent: true,
+        cooldown: true,
+        message: 'A confirmation code was sent to your registered phone recently. Please wait a moment before requesting another.',
+        retryAfterSeconds: Math.ceil((cooldownMs - elapsed) / 1000)
+      });
+    }
+  }
+  const code = generateOtp();
+  const expiresAt = otpExpiryIso();
+  const entry = await createDepositConfirmation({
+    paymentId: payment.id || null,
+    referenceId: reference,
+    userId: req.user.id,
+    phoneNumber: phone,
+    codeHash: hashResetCode(code),
+    expiresAt: expiresAt
+  });
+  const payload = {
+    sent: true,
+    referenceId: reference,
+    phone: sms.maskPhone(phone),
+    delivery: configured ? 'sms' : 'dev',
+    expiresAt: expiresAt,
+    confirmed: false,
+    message: 'Confirmation code sent by SMS to ' + sms.maskPhone(phone) + ' for deposit ' + reference + '.'
+  };
+  if (configured) {
+    const sent = await sms.sendOtp(phone, 'deposit_confirmation', code, { reference: reference });
+    if (!sent.ok) {
+      await deleteDepositConfirmation(entry.id);
+      return {
+        sent: false,
+        code: 'DEPOSIT_CONFIRMATION_SEND_FAILED',
+        message: sent.error || 'Could not send the SMS right now. Please try again shortly.'
+      };
+    }
+    if (sent.status === 'sandbox') payload.delivery = 'sandbox';
+  }
+  if (env.EXPOSE_RESET_CODE) payload.code = code;
+  return payload;
+}
+
 
 
 /* ------------------------------------------------------------------ */
@@ -482,7 +606,7 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       return res.status(503).json({ message: 'NardoPay webhook URL is not configured.' });
     }
 
-    await createPayment({
+    const paymentRecord = await createPayment({
       reference_id: reference,
       target_user_id: target.id,
       initiated_by: req.user.id,
@@ -581,6 +705,21 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       });
     } catch (saveErr) { /* pending payment is already saved */ }
 
+    let smsConfirmation = null;
+    try {
+      smsConfirmation = await sendDepositConfirmationCode(req, paymentRecord || { reference_id: reference, status: 'PENDING', credited: false });
+    } catch (smsErr) {
+      safeWebhookLog('deposit', 'warn', 'SMS confirmation could not be sent', {
+        reference: reference,
+        error: truncateForLog(smsErr && smsErr.message)
+      });
+      smsConfirmation = {
+        sent: false,
+        code: 'DEPOSIT_CONFIRMATION_SEND_FAILED',
+        message: 'Could not send the SMS confirmation code right now. Open the deposit list to resend.'
+      };
+    }
+
     return res.json({
       message: 'NardoPay checkout link ready. Complete payment on NardoPay; your wallet is credited once NardoPay confirms.',
       checkoutUrl: checkoutUrl,
@@ -592,7 +731,248 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       currency: currency,
       status: 'PENDING',
       mode: 'live',
-      provider: 'NardoPay'
+      provider: 'NardoPay',
+      smsConfirmation: smsConfirmation
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/deposit-confirmation/send (auth; payer only)     */
+/* Sends the NP-... reference and a 6-digit confirmation code by SMS  */
+/* to the caller's registered phone. Never credits.                    */
+/* ------------------------------------------------------------------ */
+router.post('/deposit-confirmation/send', requireAuth, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const rawRef = String(body.referenceId || body.reference || body.reference_id || '').trim();
+    if (!rawRef) {
+      return res.status(400).json({ code: 'DEPOSIT_REFERENCE_REQUIRED', message: 'Enter the NP-... deposit reference shown in your SMS.' });
+    }
+    const payment = await lookupPaymentAnyReference(rawRef, true);
+    if (!payment) {
+      return res.status(404).json({ code: 'PAYMENT_NOT_FOUND', message: 'No deposit matches reference ' + rawRef + '.' });
+    }
+    if (!canConfirmDeposit(req.user, payment)) {
+      return res.status(403).json({ code: 'DEPOSIT_CONFIRMATION_FORBIDDEN', message: 'You can only request an SMS confirmation code for your own deposit.' });
+    }
+    const result = await sendDepositConfirmationCode(req, payment);
+    if (!result.sent) {
+      let status = 400;
+      if (result.code === 'PAYMENT_FAILED' || result.code === 'PAYMENT_ALREADY_CREDITED' || result.code === 'DEPOSIT_ALREADY_CONFIRMED') status = 409;
+      else if (result.code === 'SMS_NOT_CONFIGURED') status = 503;
+      else if (result.code === 'DEPOSIT_CONFIRMATION_SEND_FAILED') status = 502;
+      return res.status(status).json(Object.assign({}, result, { referenceId: payment.reference_id }));
+    }
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/deposit-confirmation/verify (auth; payer only)   */
+/* Verifies the SMS code for a stored NardoPay deposit reference.      */
+/* Records the payer's confirmation and returns the real payment       */
+/* status; it NEVER credits the wallet by itself.                     */
+/* ------------------------------------------------------------------ */
+router.post('/deposit-confirmation/verify', requireAuth, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const rawRef = String(body.referenceId || body.reference || body.reference_id || '').trim();
+    if (!rawRef) {
+      return res.status(400).json({ code: 'DEPOSIT_REFERENCE_REQUIRED', message: 'Enter the NP-... deposit reference shown in your SMS.' });
+    }
+    const code = String(body.code || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ code: 'DEPOSIT_CONFIRMATION_CODE_INVALID', message: 'Enter the 6-digit confirmation code sent by SMS.' });
+    }
+    const payment = await lookupPaymentAnyReference(rawRef, true);
+    if (!payment) {
+      return res.status(404).json({ code: 'PAYMENT_NOT_FOUND', message: 'No deposit matches reference ' + rawRef + '.' });
+    }
+    if (!canConfirmDeposit(req.user, payment)) {
+      return res.status(403).json({ code: 'DEPOSIT_CONFIRMATION_FORBIDDEN', message: 'You can only confirm your own deposit.' });
+    }
+    const ref = String(payment.reference_id);
+    const entry = await getLatestDepositConfirmation(ref, req.user.id);
+    if (!entry) {
+      return res.status(400).json({ code: 'DEPOSIT_CONFIRMATION_INVALID', message: 'Invalid or expired verification code. Request a new code and try again.' });
+    }
+    let confirmedAt = entry.confirmed_at || null;
+    let alreadyConfirmed = Boolean(entry.confirmed_at);
+    if (!alreadyConfirmed) {
+      if (!entry.expires_at || new Date(entry.expires_at).getTime() <= Date.now()) {
+        await deleteDepositConfirmation(entry.id);
+        return res.status(400).json({ code: 'DEPOSIT_CONFIRMATION_EXPIRED', message: 'Invalid or expired verification code. Request a new code and try again.' });
+      }
+      const matches = safeEqualHex(hashResetCode(code), entry.code_hash);
+      if (!matches) {
+        const updated = await incrementDepositConfirmationAttempts(entry.id);
+        if (updated && Number(updated.attempts || 0) >= DEPOSIT_CONFIRMATION_MAX_ATTEMPTS) {
+          await deleteDepositConfirmation(entry.id);
+        }
+        return res.status(400).json({ code: 'DEPOSIT_CONFIRMATION_INVALID', message: 'Invalid or expired verification code. Request a new code and try again.' });
+      }
+      const marked = await markDepositConfirmationConfirmed(entry.id);
+      confirmedAt = (marked && marked.confirmed_at) || new Date().toISOString();
+      try {
+        await createAdminAuditLog({
+          actorId: req.user.id,
+          action: 'DEPOSIT_CONFIRMED_BY_SMS',
+          targetUserId: payment.target_user_id,
+          details: { referenceId: ref, paymentId: payment.id || null, phone: sms.maskPhone(entry.phone_number) }
+        });
+      } catch (auditErr) { /* best-effort audit */ }
+    }
+
+    const fresh = (await getPaymentByReference(ref)) || payment;
+    const status = String(fresh.status || 'PENDING').toUpperCase();
+    const credited = fresh.credited === true && status === 'SUCCESSFUL';
+    const guidance = paymentStatusGuidance(fresh);
+    let message;
+    let nextStep;
+    if (credited) {
+      message = 'Deposit ' + ref + ' is already confirmed by NardoPay and credited.';
+      nextStep = guidance.nextStep;
+    } else if (status === 'FAILED') {
+      message = 'Deposit ' + ref + ' was confirmed by SMS, but NardoPay marked this payment failed.';
+      nextStep = guidance.nextStep;
+    } else if (status === 'SUCCESSFUL' && !credited) {
+      message = 'Deposit ' + ref + ' is confirmed by SMS. NardoPay reported the payment; finance or support can complete the wallet credit.';
+      nextStep = 'Do not pay again. Keep reference ' + ref + ' and contact schoolarhubug@gmail.com or your school finance admin.';
+    } else {
+      message = 'Deposit reference ' + ref + ' is confirmed by SMS. Your wallet is credited only after NardoPay confirms the payment.';
+      nextStep = 'If you already paid and it stays pending, your school finance admin can reconcile it using this SMS confirmation, or upload your NardoPay receipt. Do not pay twice.';
+    }
+    let wallet = await getWalletByUserId(fresh.target_user_id);
+    if (!wallet) wallet = await ensureWalletForUser(fresh.target_user_id);
+    return res.json({
+      confirmed: true,
+      alreadyConfirmed: alreadyConfirmed,
+      smsConfirmed: true,
+      smsConfirmedAt: confirmedAt,
+      referenceId: ref,
+      status: status,
+      credited: credited,
+      provider: paymentProviderName(fresh),
+      currency: String(fresh.currency || 'UGX').toUpperCase(),
+      amount: round2(Number(fresh.amount || 0)),
+      fee: round2(Number(fresh.fee || 0)),
+      netAmount: round2(Number(fresh.net_amount !== undefined && fresh.net_amount !== null ? fresh.net_amount : fresh.amount || 0)),
+      newBalance: round2(Number(wallet.play_balance || 0)),
+      code: guidance.code,
+      message: message,
+      nextStep: nextStep,
+      guidance: { code: guidance.code, message: message, nextStep: nextStep },
+      receiptPath: '/api/payments/receipt/' + encodeURIComponent(ref)
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /api/payments/deposit-confirmation/reconcile                   */
+/* Finance admin / super admin reconciliation of a pending NardoPay    */
+/* deposit after the payer has verified the SMS confirmation code.     */
+/* Uses the same idempotent credit path as the verified webhook and    */
+/* writes an audit log entry. Only NardoPay deposits are supported.    */
+/* ------------------------------------------------------------------ */
+router.post('/deposit-confirmation/reconcile', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const rawRef = String(body.referenceId || body.reference || body.reference_id || '').trim();
+    if (!rawRef) {
+      return res.status(400).json({ code: 'DEPOSIT_REFERENCE_REQUIRED', message: 'Enter the NP-... deposit reference to reconcile.' });
+    }
+    const payment = await lookupPaymentAnyReference(rawRef, true);
+    if (!payment) {
+      return res.status(404).json({ code: 'PAYMENT_NOT_FOUND', message: 'No deposit matches reference ' + rawRef + '.' });
+    }
+    if (!/nardo/i.test(String(payment.provider || ''))) {
+      return res.status(400).json({ code: 'UNSUPPORTED_PROVIDER', message: 'Only NardoPay deposits can be reconciled here.' });
+    }
+    const callerRole = String(req.user.role || '').toUpperCase();
+    if (callerRole === 'FINANCE_ADMIN') {
+      const owner = await getUserById(payment.target_user_id);
+      if (!req.user.school_code || !owner || !owner.school_code || !sameValue(req.user.school_code, owner.school_code)) {
+        return res.status(403).json({ code: 'RECONCILE_FORBIDDEN', message: 'You can only reconcile deposits for students in your own school.' });
+      }
+    }
+    const ref = String(payment.reference_id);
+    const status = String(payment.status || 'PENDING').toUpperCase();
+    if (status === 'FAILED') {
+      const guidance = paymentStatusGuidance(payment);
+      return res.status(409).json({
+        code: guidance.code, message: guidance.message, nextStep: guidance.nextStep,
+        status: status, credited: false, referenceId: ref
+      });
+    }
+    if (status === 'SUCCESSFUL' && payment.credited === true) {
+      let wallet = await getWalletByUserId(payment.target_user_id);
+      if (!wallet) wallet = await ensureWalletForUser(payment.target_user_id);
+      return res.json({
+        message: 'Deposit ' + ref + ' is already credited.',
+        status: 'SUCCESSFUL', referenceId: ref, credited: false, duplicate: true,
+        newBalance: round2(Number(wallet.play_balance || 0))
+      });
+    }
+    const confirmations = await listDepositConfirmationsByReferences([ref]);
+    const confirmedEntry = confirmations.find(function (c) { return Boolean(c.confirmed_at); });
+    if (!confirmedEntry) {
+      return res.status(403).json({
+        code: 'SMS_CONFIRMATION_REQUIRED',
+        message: 'The payer must confirm this deposit with the SMS confirmation code before it can be reconciled.'
+      });
+    }
+    const current = (await getPaymentByReference(ref)) || payment;
+    const result = await creditDepositOnce(current, {
+      transactionId: current.provider_reference || payment.provider_reference || null
+    });
+    if (result && result.failed) {
+      const guidance = paymentStatusGuidance(current);
+      return res.status(409).json({
+        code: guidance.code, message: guidance.message, nextStep: guidance.nextStep,
+        status: 'FAILED', credited: false, referenceId: ref
+      });
+    }
+    const newBalance = result && result.newBalance !== undefined && result.newBalance !== null
+      ? round2(result.newBalance)
+      : round2(Number((result && result.wallet && result.wallet.play_balance) || 0));
+    const note = body.note ? String(body.note).trim().slice(0, 300) : null;
+    try {
+      await createAdminAuditLog({
+        actorId: req.user.id,
+        action: 'NARDO_DEPOSIT_RECONCILED',
+        targetUserId: current.target_user_id,
+        details: {
+          referenceId: ref,
+          amount: round2(Number(current.amount || 0)),
+          fee: round2(Number(current.fee || 0)),
+          netAmount: round2(Number(current.net_amount || 0)),
+          note: note,
+          smsConfirmedBy: confirmedEntry.user_id,
+          smsConfirmedAt: confirmedEntry.confirmed_at
+        }
+      });
+    } catch (auditErr) { /* best-effort audit */ }
+    const credited = Boolean(result && result.credited);
+    return res.json({
+      message: credited
+        ? 'NardoPay deposit ' + ref + ' confirmed by SMS and credited to the wallet.'
+        : 'Deposit ' + ref + ' was already credited.',
+      status: 'SUCCESSFUL',
+      referenceId: ref,
+      credited: credited,
+      duplicate: !credited,
+      amount: round2(Number(current.amount || 0)),
+      fee: round2(Number(current.fee || 0)),
+      netAmount: round2(Number(current.net_amount || 0)),
+      newBalance: newBalance,
+      reconciledBySms: true
     });
   } catch (err) {
     return next(err);
@@ -872,6 +1252,16 @@ router.get('/deposits', requireAuth, async function (req, res, next) {
       financeTargetIds = new Set(schoolUsers.map(function (u) { return String(u.id); }));
     }
     const all = await listAllPayments();
+    const confirmationRows = await listDepositConfirmationsByReferences(all.map(function (p) { return String(p.reference_id); }));
+    const confirmationByRef = {};
+    confirmationRows.forEach(function (c) {
+      const key = String(c.reference_id || '');
+      if (!key) return;
+      const prev = confirmationByRef[key];
+      if (!prev) { confirmationByRef[key] = c; return; }
+      if (Boolean(c.confirmed_at) && !prev.confirmed_at) { confirmationByRef[key] = c; return; }
+      if (Boolean(c.confirmed_at) === Boolean(prev.confirmed_at) && Number(c.id) > Number(prev.id)) confirmationByRef[key] = c;
+    });
     const ownerCache = {};
     const rows = [];
     for (let i = 0; i < all.length && rows.length < 100; i += 1) {
@@ -879,6 +1269,7 @@ router.get('/deposits', requireAuth, async function (req, res, next) {
       let allowed = role === 'ADMIN' || canViewPayment(req.user, payment);
       if (!allowed && financeTargetIds) allowed = financeTargetIds.has(String(payment.target_user_id));
       if (!allowed) continue;
+      const confirmation = confirmationByRef[String(payment.reference_id)] || null;
       const ownerKey = String(payment.target_user_id);
       if (!(ownerKey in ownerCache)) {
         try { ownerCache[ownerKey] = await getUserById(payment.target_user_id); }
@@ -906,6 +1297,14 @@ router.get('/deposits', requireAuth, async function (req, res, next) {
         targetUserId: payment.target_user_id,
         targetName: (owner && owner.username) || 'Account',
         schoolCode: (owner && owner.school_code) || null,
+        initiatedBy: payment.initiated_by || null,
+        canConfirm: canConfirmDeposit(req.user, payment),
+        canReconcile: (role === 'FINANCE_ADMIN' || role === 'ADMIN') &&
+          /nardo/i.test(String(payment.provider || '')) &&
+          !(credited) && status !== 'FAILED',
+        smsConfirmed: Boolean(confirmation && confirmation.confirmed_at),
+        smsConfirmedAt: confirmation ? (confirmation.confirmed_at || null) : null,
+        smsConfirmation: confirmation ? depositConfirmationSummary(confirmation) : null,
         code: guidance.code,
         message: guidance.message,
         nextStep: guidance.nextStep,
@@ -1640,6 +2039,8 @@ router.post('/status', requireAuth, async function (req, res, next) {
     if (!wallet) wallet = await ensureWalletForUser(fresh.target_user_id);
     const finalStatus = String(fresh.status || 'PENDING').toUpperCase();
     const guidance = paymentStatusGuidance(fresh);
+    const confirmationRows = await listDepositConfirmationsByReferences([String(fresh.reference_id)]);
+    const confirmation = confirmationRows.find(function (c) { return Boolean(c.confirmed_at); }) || confirmationRows[0] || null;
     return res.json({
       referenceId: fresh.reference_id,
       status: finalStatus,
@@ -1652,6 +2053,10 @@ router.post('/status', requireAuth, async function (req, res, next) {
       phone: fresh.phone || null,
       credited: fresh.credited === true,
       newBalance: round2(Number(wallet.play_balance || 0)),
+      canConfirm: canConfirmDeposit(req.user, fresh),
+      smsConfirmed: Boolean(confirmation && confirmation.confirmed_at),
+      smsConfirmedAt: confirmation ? (confirmation.confirmed_at || null) : null,
+      smsConfirmation: confirmation ? depositConfirmationSummary(confirmation) : null,
       code: guidance.code,
       message: guidance.message,
       nextStep: guidance.nextStep,

@@ -64,9 +64,9 @@ const COLLECTIONS = [
   'schools', 'users', 'wallets', 'subjects', 'quizzes', 'questions',
   'quiz_attempts', 'transactions', 'chat_messages', 'withdrawal_requests',
   'payments', 'subscriptions', 'password_resets', 'phone_verifications',
-  'action_verifications', 'manual_deposit_grants', 'admin_edit_grants',
-  'manual_deposits', 'wallet_revocations', 'admin_audit_logs',
-  'parent_link_requests', 'payment_receipts'
+  'action_verifications', 'deposit_confirmations', 'manual_deposit_grants',
+  'admin_edit_grants', 'manual_deposits', 'wallet_revocations',
+  'admin_audit_logs', 'parent_link_requests', 'payment_receipts'
 ];
 
 const memStore = {};
@@ -2467,6 +2467,123 @@ async function deleteActionVerification(id) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* SMS deposit confirmations (hashed codes; verify never credits)      */
+/* ------------------------------------------------------------------ */
+
+async function createDepositConfirmation(data) {
+  const payload = {
+    payment_id: data.paymentId === undefined || data.paymentId === null ? null : data.paymentId,
+    reference_id: String(data.referenceId || ''),
+    user_id: data.userId,
+    phone_number: String(data.phoneNumber || ''),
+    code_hash: String(data.codeHash || ''),
+    expires_at: data.expiresAt,
+    attempts: 0,
+    confirmed_at: null,
+    created_at: nowIso()
+  };
+  return withLive(async function (pool) {
+    await pool.query(
+      'delete from public.deposit_confirmations where reference_id = $1 and user_id = $2 and confirmed_at is null',
+      [payload.reference_id, payload.user_id]
+    );
+    const ins = insertParts('deposit_confirmations', payload);
+    const result = await pool.query(ins.sql, ins.params);
+    return result.rows[0];
+  }, async function () {
+    memStore.deposit_confirmations = memStore.deposit_confirmations.filter(function (r) {
+      return !(sameValue(r.reference_id, payload.reference_id) && sameValue(r.user_id, payload.user_id) && !r.confirmed_at);
+    });
+    const row = Object.assign({ id: nextId('deposit_confirmations', 'deposit_confirmations') }, payload);
+    memStore.deposit_confirmations.push(row);
+    return clone(row);
+  });
+}
+
+async function getLatestDepositConfirmation(referenceId, userId) {
+  const ref = String(referenceId || '');
+  const filterUser = userId !== undefined && userId !== null && userId !== '';
+  return withLive(async function (pool) {
+    const params = [ref];
+    let sql = 'select * from public.deposit_confirmations where reference_id = $1';
+    if (filterUser) {
+      params.push(userId);
+      sql += ' and user_id = $' + params.length;
+    }
+    sql += ' order by id desc limit 1';
+    const result = await pool.query(sql, params);
+    return result.rows[0] || null;
+  }, async function () {
+    let found = null;
+    memStore.deposit_confirmations.forEach(function (r) {
+      if (!sameValue(r.reference_id, ref)) return;
+      if (filterUser && !sameValue(r.user_id, userId)) return;
+      if (!found || Number(r.id) > Number(found.id)) found = r;
+    });
+    return found ? clone(found) : null;
+  });
+}
+
+async function listDepositConfirmationsByReferences(referenceIds) {
+  const refs = Array.isArray(referenceIds)
+    ? referenceIds.map(function (r) { return String(r || ''); }).filter(Boolean)
+    : [];
+  if (!refs.length) return [];
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'select * from public.deposit_confirmations where reference_id = any($1::text[]) order by id desc',
+      [refs]
+    );
+    return result.rows;
+  }, async function () {
+    return memStore.deposit_confirmations.filter(function (r) {
+      return refs.indexOf(String(r.reference_id)) !== -1;
+    }).map(clone);
+  });
+}
+
+async function incrementDepositConfirmationAttempts(id) {
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      'update public.deposit_confirmations set attempts = attempts + 1 where id = $1 returning *', [id]
+    );
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.deposit_confirmations.find(function (r) { return sameValue(r.id, id); });
+    if (!row) return null;
+    row.attempts = Number(row.attempts || 0) + 1;
+    return clone(row);
+  });
+}
+
+async function markDepositConfirmationConfirmed(id) {
+  return withLive(async function (pool) {
+    const result = await pool.query(
+      "update public.deposit_confirmations set confirmed_at = coalesce(confirmed_at, now()) where id = $1 returning *",
+      [id]
+    );
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.deposit_confirmations.find(function (r) { return sameValue(r.id, id); });
+    if (!row) return null;
+    if (!row.confirmed_at) row.confirmed_at = nowIso();
+    return clone(row);
+  });
+}
+
+async function deleteDepositConfirmation(id) {
+  return withLive(async function (pool) {
+    await pool.query('delete from public.deposit_confirmations where id = $1', [id]);
+    return true;
+  }, async function () {
+    memStore.deposit_confirmations = memStore.deposit_confirmations.filter(function (r) {
+      return !sameValue(r.id, id);
+    });
+    return true;
+  });
+}
+
 async function createManualDepositGrant(data) {
   const payload = {
     admin_id: data.adminId,
@@ -3116,6 +3233,12 @@ module.exports = {
   incrementActionVerificationAttempts,
   markActionVerificationVerified,
   deleteActionVerification,
+  createDepositConfirmation,
+  getLatestDepositConfirmation,
+  listDepositConfirmationsByReferences,
+  incrementDepositConfirmationAttempts,
+  markDepositConfirmationConfirmed,
+  deleteDepositConfirmation,
   createManualDepositGrant,
   getActiveManualDepositGrant,
   createAdminEditGrant,

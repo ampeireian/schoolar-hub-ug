@@ -826,12 +826,22 @@
       toast('Allow pop-ups for this site to open NardoPay checkout in a new tab.', 'error');
       return false;
     }
+    var smsInfo = (data && data.smsConfirmation) || null;
+    var smsNote = '';
+    if (smsInfo && smsInfo.sent) {
+      smsNote = ' An SMS with your deposit reference and a 6-digit confirmation code was sent to ' + (smsInfo.phone || 'your registered phone') + '.';
+    } else if (smsInfo && smsInfo.code === 'PHONE_REQUIRED') {
+      smsNote = ' Add your own phone number in your profile to receive an SMS confirmation code.';
+    } else if (smsInfo && smsInfo.message) {
+      smsNote = ' ' + smsInfo.message;
+    }
     showDepositGuidance({
       referenceId: referenceId,
       status: 'PENDING',
       credited: false,
+      smsConfirmed: false,
       message: 'NardoPay checkout opened for ' + money(data.amount) + '. Your reference is ' + referenceId + '.',
-      nextStep: 'Complete payment on NardoPay. If NardoPay does not confirm within a minute, check the Deposits list below or upload your NardoPay receipt. Do not pay twice.'
+      nextStep: 'Complete payment on NardoPay.' + smsNote + ' If NardoPay does not confirm within a minute, check the Deposits list below, enter your SMS code to confirm, or upload your NardoPay receipt. Do not pay twice.'
     });
     checkPendingDeposit([userId], onUpdate, { maxTries: 400, silentStart: true });
     return true;
@@ -1773,6 +1783,7 @@
       referenceId: info.referenceId || info.reference || info.paymentReference || '',
       status: String(info.status || '').toUpperCase(),
       credited: info.credited === true,
+      smsConfirmed: info.smsConfirmed === true || Boolean(info.smsConfirmedAt),
       code: info.code || guidance.code || '',
       message: info.message || guidance.message || '',
       nextStep: info.nextStep || guidance.nextStep || '',
@@ -1796,11 +1807,18 @@
       return;
     }
     var credited = info.credited && info.status === 'SUCCESSFUL';
+    var pending = !credited && info.status !== 'FAILED' && Boolean(info.referenceId);
     var tone = credited ? 'success' : (info.status === 'FAILED' ? 'error' : 'warning');
     var html = '';
     if (info.message) html += '<div><strong>' + esc(info.message) + '</strong></div>';
     if (info.nextStep) html += '<div class="small mt-1">' + esc(info.nextStep) + '</div>';
     if (info.referenceId) html += '<div class="small mt-1">Reference: <strong>' + esc(info.referenceId) + '</strong></div>';
+    if (pending && !info.smsConfirmed) {
+      html += '<div class="mt-2"><button type="button" class="btn outline sm js-open-deposit-confirm" data-reference="' + esc(info.referenceId) + '">Confirm deposit by SMS</button></div>';
+    }
+    if (pending && info.smsConfirmed) {
+      html += '<div class="small mt-1"><strong>SMS confirmation verified.</strong> If NardoPay already approved this payment, your school finance admin can reconcile it using this confirmation.</div>';
+    }
     if (credited && info.referenceId) {
       html += '<div class="mt-2"><button type="button" class="btn outline sm js-download-receipt" data-reference="' + esc(info.referenceId) + '">Download receipt (PDF)</button></div>';
     }
@@ -1810,6 +1828,12 @@
     var btn = el.querySelector('.js-download-receipt');
     if (btn) {
       btn.addEventListener('click', function () { downloadReceipt(btn.getAttribute('data-reference'), btn); });
+    }
+    var confirmBtn = el.querySelector('.js-open-deposit-confirm');
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', function () {
+        openDepositConfirmModal(confirmBtn.getAttribute('data-reference'));
+      });
     }
   }
 
@@ -1834,7 +1858,132 @@
     }
     var guidance = (item && item.guidance) || {};
     var text = (item && (item.nextStep || item.message)) || guidance.nextStep || guidance.message || 'Waiting for payment confirmation.';
-    return '<div class="cell-sub" style="white-space:normal;max-width:340px;">' + esc(text) + '</div>';
+    var html = '<div class="cell-sub" style="white-space:normal;max-width:340px;">' + esc(text) + '</div>';
+    var ref = item && item.referenceId ? String(item.referenceId) : '';
+    if (ref) {
+      var buttons = '';
+      if (item.canConfirm && !item.smsConfirmed) {
+        buttons += '<button type="button" class="btn outline sm js-open-deposit-confirm" data-reference="' + esc(ref) + '">Confirm by SMS</button>';
+      }
+      if (item.canReconcile && item.smsConfirmed) {
+        buttons += (buttons ? ' ' : '') + '<button type="button" class="btn forest sm js-reconcile-deposit" data-reference="' + esc(ref) + '">Reconcile &amp; credit</button>';
+      }
+      if (buttons) html += '<div class="mt-1 btn-row">' + buttons + '</div>';
+    }
+    return html;
+  }
+
+  function triggerDepositRefresh() {
+    ['#parentDepositsRefreshBtn', '#financeDepositsRefreshBtn', '#adminDepositsRefreshBtn'].forEach(function (sel) {
+      var btn = $(sel);
+      if (btn) {
+        try { btn.click(); } catch (e) { /* ignore */ }
+      }
+    });
+  }
+
+  function openDepositConfirmModal(initialReference) {
+    var refValue = String(initialReference || '').trim();
+    var bodyHtml =
+      '<div class="stack-sm">' +
+        '<div id="depositConfirmAlert" class="alert info" role="alert" hidden></div>' +
+        '<div class="field">' +
+          '<label for="depositConfirmReference">Deposit reference</label>' +
+          '<input id="depositConfirmReference" class="input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. NP-XXXXXXXX-XXXXXXXXXX" value="' + esc(refValue) + '" data-autofocus>' +
+          '<span class="help">Use the NP-... reference sent in your SMS or shown in the deposit list.</span>' +
+        '</div>' +
+        '<div class="field">' +
+          '<label for="depositConfirmCode">6-digit SMS confirmation code</label>' +
+          '<input id="depositConfirmCode" class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter the 6-digit code from the SMS">' +
+          '<span class="help">We send the reference and code to your registered phone. If you did not receive it, tap Send SMS code.</span>' +
+        '</div>' +
+        '<div class="alert info">SMS confirmation records your payment details. It never credits the wallet by itself: NardoPay must confirm the payment with a verified webhook, or your school finance admin can reconcile it using this SMS confirmation.</div>' +
+      '</div>';
+    openModal({
+      title: 'Confirm deposit by SMS',
+      subtitle: 'Reference + 6-digit code',
+      body: bodyHtml,
+      footer: '<button type="button" class="btn outline" data-modal-close>Close</button>' +
+        '<button type="button" class="btn outline" id="depositConfirmSendBtn">Send SMS code</button>' +
+        '<button type="button" class="btn forest" id="depositConfirmSubmitBtn">Confirm deposit</button>',
+      size: ''
+    });
+    var sendBtn = $('#depositConfirmSendBtn');
+    var submitBtn = $('#depositConfirmSubmitBtn');
+    function currentRef() { return String(val('depositConfirmReference') || '').trim(); }
+    if (sendBtn) {
+      sendBtn.addEventListener('click', function () {
+        var ref = currentRef();
+        setAlert('#depositConfirmAlert', '');
+        if (!ref) {
+          setAlert('#depositConfirmAlert', 'Enter the NP-... deposit reference.', 'error');
+          var refInput = $('#depositConfirmReference');
+          if (refInput) refInput.focus();
+          return;
+        }
+        setBusy(sendBtn, true, 'Sending SMS...');
+        api('/api/payments/deposit-confirmation/send', { method: 'POST', body: { referenceId: ref } })
+          .then(function (data) {
+            setBusy(sendBtn, false, null, 'Send SMS code');
+            var msg = (data && data.message) || 'Confirmation code sent by SMS.';
+            setAlert('#depositConfirmAlert', msg, 'info');
+            toast(msg, 'success');
+          })
+          .catch(function (err) {
+            setBusy(sendBtn, false, null, 'Send SMS code');
+            setAlert('#depositConfirmAlert', errorMessage(err), 'error');
+          });
+      });
+    }
+    if (submitBtn) {
+      submitBtn.addEventListener('click', function () {
+        var ref = currentRef();
+        var code = String(val('depositConfirmCode') || '').trim();
+        setAlert('#depositConfirmAlert', '');
+        if (!ref) {
+          setAlert('#depositConfirmAlert', 'Enter the NP-... deposit reference.', 'error');
+          return;
+        }
+        if (!/^\d{6}$/.test(code)) {
+          setAlert('#depositConfirmAlert', 'Enter the 6-digit confirmation code sent by SMS.', 'error');
+          var codeInput = $('#depositConfirmCode');
+          if (codeInput) codeInput.focus();
+          return;
+        }
+        setBusy(submitBtn, true, 'Confirming...');
+        api('/api/payments/deposit-confirmation/verify', { method: 'POST', body: { referenceId: ref, code: code } })
+          .then(function (data) {
+            setBusy(submitBtn, false, null, 'Confirm deposit');
+            var combined = ((data && data.message) || 'Deposit confirmed by SMS.') + ((data && data.nextStep) ? ' ' + data.nextStep : '');
+            var kind = data && data.credited ? 'success' : 'info';
+            setAlert('#depositConfirmAlert', combined, kind);
+            toast((data && data.message) || 'Deposit confirmed by SMS.', kind);
+            showDepositGuidance(data || { referenceId: ref, status: 'PENDING', message: combined });
+            triggerDepositRefresh();
+          })
+          .catch(function (err) {
+            setBusy(submitBtn, false, null, 'Confirm deposit');
+            setAlert('#depositConfirmAlert', errorMessage(err), 'error');
+          });
+      });
+    }
+  }
+
+  function reconcileDepositBySms(reference, btn) {
+    var ref = String(reference || '').trim();
+    if (!ref) return;
+    if (!window.confirm('Confirm that NardoPay approved deposit ' + ref + '? This will credit the net amount to the wallet once and cannot be undone.')) return;
+    if (btn) setBusy(btn, true, 'Reconciling...');
+    api('/api/payments/deposit-confirmation/reconcile', { method: 'POST', body: { referenceId: ref } })
+      .then(function (data) {
+        if (btn) setBusy(btn, false, null, 'Reconcile & credit');
+        toast((data && data.message) || ('Deposit ' + ref + ' reconciled.'), 'success');
+        triggerDepositRefresh();
+      })
+      .catch(function (err) {
+        if (btn) setBusy(btn, false, null, 'Reconcile & credit');
+        toast(errorMessage(err), 'error');
+      });
   }
 
   function bindReceiptButtons(container) {
@@ -1842,6 +1991,16 @@
     $$('.js-download-receipt', container).forEach(function (btn) {
       btn.addEventListener('click', function () {
         downloadReceipt(btn.getAttribute('data-reference'), btn);
+      });
+    });
+    $$('.js-open-deposit-confirm', container).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openDepositConfirmModal(btn.getAttribute('data-reference'));
+      });
+    });
+    $$('.js-reconcile-deposit', container).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        reconcileDepositBySms(btn.getAttribute('data-reference'), btn);
       });
     });
   }

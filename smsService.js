@@ -128,7 +128,7 @@ async function getBalance() {
   };
 }
 
-function buildOtpMessage(purpose, code) {
+function buildOtpMessage(purpose, code, extra) {
   const ttl = env.OTP_TTL_MINUTES;
   if (purpose === 'password_reset') {
     return env.APP_NAME + ': Your password reset code is ' + code + '. It expires in ' + ttl +
@@ -137,6 +137,12 @@ function buildOtpMessage(purpose, code) {
   if (purpose === 'phone_verification') {
     return env.APP_NAME + ': Your phone verification code is ' + code + '. It expires in ' + ttl +
       ' minutes. Do not share this code with anyone.';
+  }
+  if (purpose === 'deposit_confirmation') {
+    const rawRef = extra && extra.reference ? String(extra.reference) : '';
+    const ref = rawRef.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 60) || 'N/A';
+    return env.APP_NAME + ': Deposit reference ' + ref + '. Your confirmation code is ' + code +
+      '. It expires in ' + ttl + ' minutes. Enter this code in the app to confirm your deposit. Never share it.';
   }
   if (purpose === 'manual_deposit') {
     return env.APP_NAME + ': Code ' + code + ' confirms a school finance admin is adding funds to your wallet. ' +
@@ -150,8 +156,8 @@ function buildOtpMessage(purpose, code) {
     ' minutes. Do not share this code with anyone.';
 }
 
-async function sendOtp(to, purpose, code) {
-  return sendSms(to, buildOtpMessage(purpose, code));
+async function sendOtp(to, purpose, code, extra) {
+  return sendSms(to, buildOtpMessage(purpose, code, extra));
 }
 
 module.exports = {
