@@ -184,6 +184,37 @@
               <div class="alert info mt-4">
                 Deposits credit your child's play balance with the net amount after an 8% developer fee. NardoPay secure checkout opens in a new tab so this dashboard stays open while you complete payment; the wallet is credited only after NardoPay confirms with a verified webhook. If NardoPay has already sent you a payment receipt, you can upload it here: we scan it for the payment reference, match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
               </div>
+              <div id="parentDepositGuidance" class="alert warning mt-4" role="status" hidden></div>
+            </section>
+
+            <section class="card flush" id="parentDeposits" aria-labelledby="parentDepositsTitle">
+              <div class="card-body-pad" style="padding-bottom: 0;">
+                <div class="card-head" style="margin-bottom: 16px;">
+                  <div>
+                    <h2 id="parentDepositsTitle">NardoPay deposits</h2>
+                    <p>Track each deposit by its friendly NP-... reference. Download a PDF receipt for credited deposits; pending or failed deposits show what to do next.</p>
+                  </div>
+                  <button type="button" class="btn outline sm" id="parentDepositsRefreshBtn">Refresh deposits</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <caption class="sr-only">NardoPay deposits for your children</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col">Reference</th>
+                      <th scope="col" class="num">Amount</th>
+                      <th scope="col" class="num">Credited net</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Receipt / next step</th>
+                    </tr>
+                  </thead>
+                  <tbody id="parentDepositsBody">
+                    <tr><td colspan="6"><div class="empty">Loading deposits...</div></td></tr>
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             <section class="card flush" id="transactions" aria-labelledby="childTxTitle">

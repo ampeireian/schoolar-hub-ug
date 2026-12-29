@@ -462,6 +462,38 @@
           </div>
         </section>
 
+        <section class="card flush mt-5" id="adminDeposits" aria-labelledby="adminDepositsTitle">
+          <div class="card-body-pad" style="padding-bottom: 0;">
+            <div class="card-head" style="margin-bottom: 16px;">
+              <div>
+                <h2 id="adminDepositsTitle">Platform NardoPay deposits</h2>
+                <p>Every NardoPay deposit across schools with friendly NP-... references. Download PDF receipts for credited deposits; pending or failed deposits show the next action to guide parents and finance admins.</p>
+              </div>
+              <button type="button" class="btn outline sm" id="adminDepositsRefreshBtn">Refresh deposits</button>
+            </div>
+            <div id="adminDepositGuidance" class="alert warning mb-4" role="status" hidden></div>
+          </div>
+          <div class="table-wrap">
+            <table class="table" style="min-width: 900px;">
+              <caption class="sr-only">All NardoPay deposits on the platform</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Reference</th>
+                  <th scope="col">Account</th>
+                  <th scope="col" class="num">Amount</th>
+                  <th scope="col" class="num">Credited net</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Receipt / next step</th>
+                </tr>
+              </thead>
+              <tbody id="adminDepositsBody">
+                <tr><td colspan="7"><div class="empty">Loading platform deposits...</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section class="card flush mt-5" id="developer-fees" aria-labelledby="devTitle">
           <div class="card-body-pad">
             <div class="card-head" style="margin-bottom: 16px;">

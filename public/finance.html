@@ -152,6 +152,7 @@
               </div>
             </div>
             <div id="financeDepositAlert" class="alert" role="alert" hidden></div>
+            <div id="financeDepositGuidance" class="alert warning mt-3" role="status" hidden></div>
             <form id="financeDepositForm" class="stack-sm mt-3" novalidate>
               <div class="field">
                 <label for="financeDepositStudent">Student</label>
@@ -208,6 +209,37 @@
                 <div id="manualGrantStatus" class="alert info" role="status" hidden></div>
                 <button type="button" class="btn forest" id="manualAddFundsBtn" disabled>Add funds to wallet</button>
               </div>
+            </div>
+          </section>
+
+          <section class="card flush mt-5" id="financeDeposits" aria-labelledby="financeDepositsTitle">
+            <div class="card-body-pad" style="padding-bottom: 0;">
+              <div class="card-head" style="margin-bottom: 16px;">
+                <div>
+                  <h2 id="financeDepositsTitle">School NardoPay deposits</h2>
+                  <p>Track deposits for students at your school by friendly NP-... reference. Download PDF receipts for credited deposits; pending or failed deposits show the next step for the parent or finance team.</p>
+                </div>
+                <button type="button" class="btn outline sm" id="financeDepositsRefreshBtn">Refresh deposits</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table" style="min-width: 820px;">
+                <caption class="sr-only">NardoPay deposits for your school</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col">Reference</th>
+                    <th scope="col">Student</th>
+                    <th scope="col" class="num">Amount</th>
+                    <th scope="col" class="num">Credited net</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Receipt / next step</th>
+                  </tr>
+                </thead>
+                <tbody id="financeDepositsBody">
+                  <tr><td colspan="7"><div class="empty">Loading school deposits...</div></td></tr>
+                </tbody>
+              </table>
             </div>
           </section>
         </div>
@@ -297,10 +329,11 @@
                   <th scope="col">Phone</th>
                   <th scope="col" class="num">Amount</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Receipt / next step</th>
                 </tr>
               </thead>
               <tbody id="financeSearchBody">
-                <tr><td colspan="7"><div class="empty">Enter a transaction ID or phone number to search.</div></td></tr>
+                <tr><td colspan="8"><div class="empty">Enter a transaction ID or phone number to search.</div></td></tr>
               </tbody>
             </table>
           </div>

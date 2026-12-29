@@ -27,6 +27,11 @@ const formMailer = require('./formMailer');
 const BASE = String(process.env.SMOKE_BASE || 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const NARDO_MOCK_PORT = parseInt(process.env.SMOKE_NARDO_MOCK_PORT || '43111', 10);
 const NARDO_MOCK_ORIGIN = 'http://127.0.0.1:' + NARDO_MOCK_PORT;
+/* The checkout response and webhook events must match the NardoPay API key
+ * mode: np_live_ keys only accept livemode=true, np_test_ keys only false. */
+const NARDO_API_KEY = String(process.env.NARDOPAY_API_KEY || '').trim();
+const NARDO_LIVEMODE = /^np_test_/i.test(NARDO_API_KEY) ? false : true;
+let nardoMockMode = 'ok';
 const NARDO_WEBHOOK_SECRET = String(process.env.NARDOPAY_WEBHOOK_SECRET || '').trim();
 const NARDO_SUB_WEBHOOK_SECRET = String(
   process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET || process.env.NARDOPAY_WEBHOOK_SECRET || ''
@@ -85,17 +90,27 @@ function startNardoMock() {
         if (httpReq.method === 'POST' && httpReq.url === '/create') {
           const meta = (parsed && parsed.metadata) || {};
           const ref = String(meta.deposit_reference || meta.subscription_reference || 'MOCK-REF');
-          httpRes.writeHead(200, { 'Content-Type': 'application/json' });
-          httpRes.end(JSON.stringify({
+          if (nardoMockMode === 'link-failed') {
+            httpRes.writeHead(400, { 'Content-Type': 'application/json' });
+            httpRes.end(JSON.stringify({ success: false, message: 'Amount must be at least UGX 500' }));
+            return;
+          }
+          /* Production create-link shape: top-level success fields. */
+          const link = {
             success: true,
-            data: {
-              id: 'lnk_' + ref,
-              link_id: 'lnk_' + ref,
-              link_code: 'code_' + ref,
-              reference: 'nardo_' + ref,
-              url: NARDO_MOCK_ORIGIN + '/checkout/' + encodeURIComponent(ref)
-            }
-          }));
+            link_id: 'lnk_' + ref,
+            link_code: 'code_' + ref,
+            reference: 'nardo_' + ref,
+            currency: (parsed && parsed.currency) || 'UGX',
+            livemode: NARDO_LIVEMODE,
+            url: NARDO_MOCK_ORIGIN + '/checkout/' + encodeURIComponent(ref)
+          };
+          if (nardoMockMode === 'missing-currency') delete link.currency;
+          else if (nardoMockMode === 'usd-currency') link.currency = 'USD';
+          else if (nardoMockMode === 'mode-mismatch') link.livemode = !NARDO_LIVEMODE;
+          else if (nardoMockMode === 'bad-url') link.url = 'javascript:alert(1)';
+          httpRes.writeHead(200, { 'Content-Type': 'application/json' });
+          httpRes.end(JSON.stringify(link));
           return;
         }
         httpRes.writeHead(404, { 'Content-Type': 'application/json' });
@@ -1029,16 +1044,58 @@ async function main() {
     nardoCreateReq && nardoCreateReq.body && Number(nardoCreateReq.body.amount) === 2000 && nardoCreateReq.body.currency === 'UGX' &&
     nardoCreateReq.body.webhook_url && nardoCreateReq.body.metadata &&
     nardoCreateReq.body.metadata.deposit_reference === U.depositRef && String(nardoCreateReq.body.metadata.user_id) === String(U.student.id));
-  check('Create-link call sends customer_id and the unique top-up client_reference_id',
+  check('Create-link call sends only documented top-level fields (no client_reference_id/customer_id/success_url)',
     nardoCreateReq && nardoCreateReq.body &&
-    String(nardoCreateReq.body.customer_id) === String(U.student.id) &&
-    nardoCreateReq.body.client_reference_id === U.depositRef &&
+    nardoCreateReq.body.link_type === 'payment' && nardoCreateReq.body.amount_mode === 'fixed' &&
+    nardoCreateReq.body.product_name === 'Schoolar Hub UG Wallet Deposit' &&
+    typeof nardoCreateReq.body.description === 'string' && nardoCreateReq.body.description.indexOf(U.depositRef) !== -1 &&
+    nardoCreateReq.body.client_reference_id === undefined &&
+    nardoCreateReq.body.customer_id === undefined &&
+    nardoCreateReq.body.success_url === undefined &&
+    nardoCreateReq.body.cancel_url === undefined,
+    JSON.stringify(nardoCreateReq && nardoCreateReq.body && Object.keys(nardoCreateReq.body)));
+  check('Create-link call puts customer_id and the unique top-up client_reference_id in metadata',
+    nardoCreateReq && nardoCreateReq.body && nardoCreateReq.body.metadata &&
     String(nardoCreateReq.body.metadata.customer_id) === String(U.student.id) &&
     nardoCreateReq.body.metadata.client_reference_id === U.depositRef);
+  check('Create-link redirect_url returns to the parent portal with the payment reference',
+    nardoCreateReq && nardoCreateReq.body && typeof nardoCreateReq.body.redirect_url === 'string' &&
+    nardoCreateReq.body.redirect_url.indexOf('parent.html?payment=return') !== -1 &&
+    nardoCreateReq.body.redirect_url.indexOf('reference=' + encodeURIComponent(U.depositRef)) !== -1,
+    nardoCreateReq && nardoCreateReq.body && nardoCreateReq.body.redirect_url);
   check('Create-link call sends the NardoPay bearer API key', nardoCreateReq && /^Bearer\s+\S+/.test(String(nardoCreateReq.headers && nardoCreateReq.headers.authorization || '')));
 
   const statusPending = await req('POST', '/api/payments/status', { referenceId: U.depositRef }, tokens.PARENT);
   check('Deposit stays PENDING and uncredited until NardoPay confirms', ok(statusPending) && statusPending.data && statusPending.data.status === 'PENDING' && statusPending.data.credited === false && Number(statusPending.data.newBalance) === 0, 'status ' + statusPending.status);
+  check('Pending status carries clear guidance, next step and receipt path',
+    statusPending.data && statusPending.data.code === 'PAYMENT_PENDING' &&
+    /not confirmed/i.test(String(statusPending.data.message || '')) &&
+    /receipt/i.test(String(statusPending.data.nextStep || '')) &&
+    statusPending.data.guidance && statusPending.data.guidance.code === 'PAYMENT_PENDING' &&
+    statusPending.data.receiptPath === '/api/payments/receipt/' + encodeURIComponent(U.depositRef),
+    JSON.stringify(statusPending.data));
+
+  /* Checkout responses that are missing currency, use another currency, use a
+   * different live/test mode, or return an unsafe URL must be rejected before
+   * any checkout is shown. The rejected payment is marked FAILED and the wallet
+   * is never touched. */
+  const modeCases = [
+    ['missing-currency', 1100, 'NARDO_CURRENCY_MISSING', /currency/i],
+    ['usd-currency', 1200, 'NARDO_CURRENCY_MISMATCH', /USD/],
+    ['mode-mismatch', 1300, 'NARDO_MODE_MISMATCH', /live|test/i],
+    ['bad-url', 1400, 'NARDO_INVALID_URL', /checkout URL/i],
+    ['link-failed', 1500, 'NARDO_LINK_FAILED', /at least UGX 500/]
+  ];
+  for (const [mode, amount, expectedCode, pattern] of modeCases) {
+    nardoMockMode = mode;
+    const rejected = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount, currency: 'UGX' }, tokens.PARENT);
+    check('Checkout response "' + mode + '" is rejected with ' + expectedCode + ' (502)',
+      rejected.status === 502 && rejected.data && rejected.data.code === expectedCode && pattern.test(String(rejected.data.message || '')) && !rejected.data.checkoutUrl,
+      'status ' + rejected.status + ' ' + JSON.stringify(rejected.data));
+  }
+  nardoMockMode = 'ok';
+  const walletAfterRejectedCheckouts = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Rejected checkouts leave the wallet at zero and credit nothing', Number(walletAfterRejectedCheckouts.data && walletAfterRejectedCheckouts.data.play_balance) === 0);
 
   const webhookUrl = '/api/payments/nardo-webhook';
   const baseWebhook = {
@@ -1046,6 +1103,7 @@ async function main() {
     status: 'completed',
     amount: 2000,
     currency: 'UGX',
+    livemode: NARDO_LIVEMODE,
     transaction_id: 'TXN-' + U.depositRef,
     reference: 'nardo_' + U.depositRef,
     client_reference_id: U.depositRef,
@@ -1054,6 +1112,21 @@ async function main() {
   };
   const badSig = await sendNardoWebhook(webhookUrl, baseWebhook, NARDO_WEBHOOK_SECRET, '0'.repeat(64));
   check('Webhook with an invalid signature is rejected (401)', badSig.status === 401, 'status ' + badSig.status);
+  const missingLive = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { livemode: undefined }), NARDO_WEBHOOK_SECRET);
+  check('Webhook missing the livemode flag is rejected (400 NARDO_LIVEMODE_MISMATCH)', missingLive.status === 400 && missingLive.data && missingLive.data.code === 'NARDO_LIVEMODE_MISMATCH', 'status ' + missingLive.status + ' ' + JSON.stringify(missingLive.data));
+  const wrongLive = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { livemode: !NARDO_LIVEMODE }), NARDO_WEBHOOK_SECRET);
+  check('Webhook from the other live/test mode is rejected (400 NARDO_LIVEMODE_MISMATCH)', wrongLive.status === 400 && wrongLive.data && wrongLive.data.code === 'NARDO_LIVEMODE_MISMATCH', 'status ' + wrongLive.status + ' ' + JSON.stringify(wrongLive.data));
+  const conflictingRefs = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { client_reference_id: 'NP-CONFLICT-000000' }), NARDO_WEBHOOK_SECRET);
+  check('Webhook with conflicting internal references is rejected (400)', conflictingRefs.status === 400 && /do not match/i.test(String(conflictingRefs.data && conflictingRefs.data.message)), 'status ' + conflictingRefs.status + ' ' + JSON.stringify(conflictingRefs.data));
+  const unknownRefWebhook = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, {
+    transaction_id: 'TXN-UNKNOWN-' + U.depositRef,
+    reference: 'nardo_unknown',
+    client_reference_id: 'NP-DOES-NOT-EXIST',
+    metadata: { deposit_reference: 'NP-DOES-NOT-EXIST', user_id: U.student.id }
+  }), NARDO_WEBHOOK_SECRET);
+  check('Signed webhook for an unknown payment is acknowledged without crediting (200)', unknownRefWebhook.status === 200 && unknownRefWebhook.data && /not found/i.test(String(unknownRefWebhook.data.message || '')), 'status ' + unknownRefWebhook.status + ' ' + JSON.stringify(unknownRefWebhook.data));
+  const walletAfterUnknownWebhook = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Unknown-reference webhook leaves the wallet unchanged', Number(walletAfterUnknownWebhook.data && walletAfterUnknownWebhook.data.play_balance) === 0);
   const wrongAmount = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { amount: 1999 }), NARDO_WEBHOOK_SECRET);
   check('Signed webhook with a mismatched amount is rejected (400)', wrongAmount.status === 400, 'status ' + wrongAmount.status);
   const wrongCurrency = await sendNardoWebhook(webhookUrl, Object.assign({}, baseWebhook, { currency: 'USD' }), NARDO_WEBHOOK_SECRET);
@@ -1098,7 +1171,7 @@ async function main() {
   const idemDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX' }, tokens.PARENT);
   const idemRef = idemDeposit.data && idemDeposit.data.referenceId;
   const reusedTxn = await sendNardoWebhook(webhookUrl, {
-    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX', livemode: NARDO_LIVEMODE,
     transaction_id: baseWebhook.transaction_id,
     client_reference_id: idemRef,
     customer_id: String(U.student.id),
@@ -1110,7 +1183,7 @@ async function main() {
   const adminAfterReusedTxn = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
   check('Reused transaction_id credits no extra developer fee (platform balance still UGX 160)', Number(adminAfterReusedTxn.data.play_balance) === 160);
   await sendNardoWebhook(webhookUrl, {
-    event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX',
+    event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX', livemode: NARDO_LIVEMODE,
     transaction_id: 'TXN-FAIL-' + idemRef,
     client_reference_id: idemRef,
     metadata: { deposit_reference: idemRef, user_id: U.student.id }
@@ -1120,7 +1193,7 @@ async function main() {
   const failRef = failDeposit.data && failDeposit.data.referenceId;
   check('A second deposit starts PENDING with fee 80 and net 920', ok(failDeposit) && failDeposit.data && Number(failDeposit.data.fee) === 80 && Number(failDeposit.data.netAmount) === 920 && typeof failRef === 'string');
   const failWebhook = await sendNardoWebhook(webhookUrl, {
-    event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX',
+    event: 'payment.failed', status: 'failed', amount: 1000, currency: 'UGX', livemode: NARDO_LIVEMODE,
     transaction_id: 'TXN-FAIL-' + failRef,
     client_reference_id: failRef,
     reference: 'nardo_' + failRef,
@@ -1128,7 +1201,7 @@ async function main() {
   }, NARDO_WEBHOOK_SECRET);
   check('Signed payment.failed webhook marks the deposit FAILED', ok(failWebhook) && failWebhook.data && failWebhook.data.status === 'FAILED' && failWebhook.data.credited === false, JSON.stringify(failWebhook.data));
   const lateCompletion = await sendNardoWebhook(webhookUrl, {
-    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX', livemode: NARDO_LIVEMODE,
     transaction_id: 'TXN-LATE-' + failRef,
     client_reference_id: failRef,
     reference: 'nardo_' + failRef,
@@ -1531,7 +1604,13 @@ async function main() {
     subCreateReq && subCreateReq.body && Number(subCreateReq.body.amount) === 5000 && subCreateReq.body.currency === 'UGX' &&
     subCreateReq.body.metadata && subCreateReq.body.metadata.parent_user_id === U.parent.id &&
     subCreateReq.body.metadata.subscription_reference === subRef && subCreateReq.body.metadata.purpose === 'parent_term_subscription' &&
+    subCreateReq.body.metadata.client_reference_id === subRef && String(subCreateReq.body.metadata.customer_id) === String(U.parent.id) &&
     subCreateReq.body.webhook_url && subCreateReq.body.webhook_url.indexOf('/api/payments/nardo-subscription-webhook') !== -1);
+  check('Subscription create-link call sends only documented top-level fields',
+    subCreateReq && subCreateReq.body && subCreateReq.body.link_type === 'payment' && subCreateReq.body.amount_mode === 'fixed' &&
+    subCreateReq.body.client_reference_id === undefined && subCreateReq.body.customer_id === undefined &&
+    subCreateReq.body.success_url === undefined && subCreateReq.body.cancel_url === undefined &&
+    typeof subCreateReq.body.redirect_url === 'string' && subCreateReq.body.redirect_url.indexOf('subscription=1') !== -1);
   const parentGatePending = await req('GET', '/api/payments/subscription/status', null, tokens.PARENT);
   check('Parent stays locked until the NardoPay subscription webhook arrives', ok(parentGatePending) && parentGatePending.data && parentGatePending.data.active === false);
   const parentApiPending = await req('GET', '/api/users/' + encodeURIComponent(U.parent.id) + '/children', null, tokens.PARENT);
@@ -1539,7 +1618,7 @@ async function main() {
 
   const subWebhookUrl = '/api/payments/nardo-subscription-webhook';
   const subWebhookBase = {
-    event: 'payment.completed', status: 'completed', amount: 5000, currency: 'UGX',
+    event: 'payment.completed', status: 'completed', amount: 5000, currency: 'UGX', livemode: NARDO_LIVEMODE,
     transaction_id: 'TXN-' + subRef,
     reference: 'nardo_' + subRef,
     client_reference_id: subRef,
@@ -1816,7 +1895,7 @@ async function main() {
   check('Finance deposit quotes UGX 920 net after the UGX 80 developer fee', financeDeposit.data && Number(financeDeposit.data.fee) === 80 && Number(financeDeposit.data.netAmount) === 920);
   const financeDepositRef = financeDeposit.data && financeDeposit.data.referenceId;
   const financeWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
-    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX',
+    event: 'payment.completed', status: 'completed', amount: 1000, currency: 'UGX', livemode: NARDO_LIVEMODE,
     transaction_id: 'TXN-' + financeDepositRef,
     reference: 'nardo_' + financeDepositRef,
     client_reference_id: financeDepositRef,
@@ -1838,7 +1917,7 @@ async function main() {
   const gammaDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: gammaUserId, amount: 100, currency: 'UGX' }, tokens.ADMIN);
   check('Super admin starts a UGX 100 NardoPay deposit for the School B student (200)', ok(gammaDeposit) && gammaDeposit.data && gammaDeposit.data.status === 'PENDING', 'status ' + gammaDeposit.status);
   const gammaWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
-    event: 'payment.completed', status: 'completed', amount: 100, currency: 'UGX',
+    event: 'payment.completed', status: 'completed', amount: 100, currency: 'UGX', livemode: NARDO_LIVEMODE,
     transaction_id: 'TXN-' + (gammaDeposit.data && gammaDeposit.data.referenceId),
     reference: 'nardo_' + (gammaDeposit.data && gammaDeposit.data.referenceId),
     client_reference_id: gammaDeposit.data && gammaDeposit.data.referenceId,
@@ -2470,6 +2549,177 @@ async function main() {
   const receiptTx = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id) + '/transactions', null, tokens.STUDENT);
   check('Receipt-credited deposit appears once in wallet transactions',
     arr(receiptTx.data).filter(function (t) { return String(t.trans_type).toUpperCase() === 'DEPOSIT' && String(t.reference_text) === receiptRef; }).length === 1);
+
+  /* ------------------------------------------------------------------ */
+  group('17. Deposit history, friendly receipts, provider-link webhooks and search');
+  /* ------------------------------------------------------------------ */
+
+  const walletBeforeLinkDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  const balanceBeforeLinkDeposit = Number(walletBeforeLinkDeposit.data && walletBeforeLinkDeposit.data.play_balance);
+  const linkDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 500, currency: 'UGX' }, tokens.PARENT);
+  const linkDepositRef = linkDeposit.data && linkDeposit.data.referenceId;
+  check('Deposit for provider-link webhook test starts PENDING', ok(linkDeposit) && typeof linkDepositRef === 'string' && linkDepositRef.indexOf('NP-') === 0, 'status ' + linkDeposit.status);
+  const linkWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
+    event: 'payment.completed', status: 'completed', amount: 500, currency: 'UGX', livemode: NARDO_LIVEMODE,
+    transaction_id: 'TXN-LINK-' + linkDepositRef,
+    metadata: { link_id: 'lnk_' + linkDepositRef, user_id: U.student.id }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Signed webhook with only the stored provider link_id resolves and credits the payment',
+    ok(linkWebhook) && linkWebhook.data && linkWebhook.data.credited === true && linkWebhook.data.reference === linkDepositRef && Number(linkWebhook.data.newBalance) === balanceBeforeLinkDeposit + 460,
+    'status ' + linkWebhook.status + ' ' + JSON.stringify(linkWebhook.data));
+  const walletAfterLinkDeposit = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Provider-link credit adds the UGX 460 net exactly once', Number(walletAfterLinkDeposit.data && walletAfterLinkDeposit.data.play_balance) === balanceBeforeLinkDeposit + 460);
+
+  const parentDeposits = await req('GET', '/api/payments/deposits', null, tokens.PARENT);
+  const parentDepositRows = ok(parentDeposits) && Array.isArray(parentDeposits.data && parentDeposits.data.deposits) ? parentDeposits.data.deposits : [];
+  const parentLinkRow = parentDepositRows.find(function (r) { return r.referenceId === linkDepositRef; });
+  check('GET /api/payments/deposits returns the parent own deposits (200)', ok(parentDeposits) && parentDepositRows.length > 0 && Array.isArray(parentDeposits.data.payments) && parentDeposits.data.count === parentDepositRows.length, 'status ' + parentDeposits.status + ' count ' + parentDepositRows.length);
+  check('Parent deposit history only contains deposits for their own child', parentDepositRows.length > 0 && parentDepositRows.every(function (r) { return String(r.targetUserId) === String(U.student.id); }));
+  check('Deposit history exposes friendly NP- references, credited status and receipt path',
+    parentLinkRow && parentLinkRow.credited === true && parentLinkRow.status === 'SUCCESSFUL' &&
+    /^NP-[A-Z0-9-]+$/.test(String(parentLinkRow.referenceId || '')) &&
+    Number(parentLinkRow.amount) === 500 && Number(parentLinkRow.fee) === 40 && Number(parentLinkRow.netAmount) === 460 &&
+    parentLinkRow.receiptPath === '/api/payments/receipt/' + encodeURIComponent(linkDepositRef) &&
+    parentLinkRow.guidance && parentLinkRow.guidance.code === 'PAYMENT_CREDITED' && /receipt/i.test(String(parentLinkRow.nextStep || '')),
+    JSON.stringify(parentLinkRow));
+  const parentFailedRow = parentDepositRows.find(function (r) { return r.status === 'FAILED'; });
+  check('Deposit history shows failure guidance and next steps for rejected/failed deposits',
+    parentFailedRow && parentFailedRow.credited === false && parentFailedRow.guidance && parentFailedRow.guidance.code === 'PAYMENT_FAILED' &&
+    /schoolarhubug@gmail\.com/.test(String(parentFailedRow.nextStep || '')) && Boolean(parentFailedRow.receiptPath),
+    JSON.stringify(parentFailedRow));
+  check('Deposit history never exposes a raw UUID as the receipt reference',
+    parentDepositRows.every(function (r) { return !/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(String(r.referenceId || '')); }));
+  const parentPhotos = parentDepositRows.find(function (r) { return r.status === 'FAILED' && r.referenceId === failRef; });
+  check('Failed payment released by signed webhook appears as FAILED in history', Boolean(parentPhotos));
+
+  const studentDeposits = await req('GET', '/api/payments/deposits', null, tokens.STUDENT);
+  const studentDepositRows = ok(studentDeposits) && Array.isArray(studentDeposits.data && studentDeposits.data.deposits) ? studentDeposits.data.deposits : [];
+  check('Student deposit history only lists their own deposits', ok(studentDeposits) && studentDepositRows.length > 0 && studentDepositRows.every(function (r) { return String(r.targetUserId) === String(U.student.id); }) && studentDepositRows.some(function (r) { return r.referenceId === linkDepositRef; }));
+  const student2Deposits = await req('GET', '/api/payments/deposits', null, tokens.STUDENT2);
+  const student2DepositRows = ok(student2Deposits) && Array.isArray(student2Deposits.data && student2Deposits.data.deposits) ? student2Deposits.data.deposits : [];
+  check('Another student sees their own deposit (finance top-up) but not the first student deposits',
+    student2DepositRows.some(function (r) { return r.referenceId === financeDepositRef; }) &&
+    !student2DepositRows.some(function (r) { return r.referenceId === linkDepositRef; }));
+  const financeDeposits = await req('GET', '/api/payments/deposits', null, tokens.FINANCE);
+  const financeDepositRows = ok(financeDeposits) && Array.isArray(financeDeposits.data && financeDeposits.data.deposits) ? financeDeposits.data.deposits : [];
+  check('Finance admin deposit history is scoped to their school and excludes other schools',
+    ok(financeDeposits) && financeDepositRows.length > 0 &&
+    financeDepositRows.every(function (r) { return r.schoolCode === U.codeA; }) &&
+    financeDepositRows.some(function (r) { return r.referenceId === financeDepositRef; }) &&
+    !financeDepositRows.some(function (r) { return String(r.targetUserId) === String(gammaUserId); }),
+    'count ' + financeDepositRows.length);
+  const adminDeposits = await req('GET', '/api/payments/deposits', null, tokens.ADMIN);
+  const adminDepositRows = ok(adminDeposits) && Array.isArray(adminDeposits.data && adminDeposits.data.deposits) ? adminDeposits.data.deposits : [];
+  check('Super admin deposit history spans schools and includes both School A and School B deposits',
+    adminDepositRows.some(function (r) { return r.referenceId === financeDepositRef; }) &&
+    adminDepositRows.some(function (r) { return r.referenceId === (gammaDeposit.data && gammaDeposit.data.referenceId); }));
+  const anonDeposits = await req('GET', '/api/payments/deposits', null, null);
+  check('Anonymous deposit history request is rejected (401)', anonDeposits.status === 401, 'status ' + anonDeposits.status);
+
+  async function fetchReceipt(ref, token, query) {
+    const headers = { Accept: '*/*' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    try {
+      const res = await fetch(BASE + '/api/payments/receipt/' + encodeURIComponent(ref) + (query || ''), { headers: headers });
+      const buf = Buffer.from(await res.arrayBuffer());
+      return {
+        status: res.status,
+        contentType: String(res.headers.get('content-type') || ''),
+        disposition: String(res.headers.get('content-disposition') || ''),
+        cacheControl: String(res.headers.get('cache-control') || ''),
+        buf: buf,
+        text: buf.toString('utf8')
+      };
+    } catch (err) {
+      return { status: 0, contentType: '', disposition: '', buf: Buffer.alloc(0), text: '', error: err.message };
+    }
+  }
+
+  const parentPdf = await fetchReceipt(U.depositRef, tokens.PARENT);
+  check('Parent downloads a credited deposit receipt as a real PDF (200)',
+    parentPdf.status === 200 && /^application\/pdf/.test(parentPdf.contentType) && parentPdf.buf.slice(0, 5).toString('ascii') === '%PDF-' && parentPdf.buf.slice(-6).toString('ascii').indexOf('%%EOF') !== -1,
+    'status ' + parentPdf.status + ' ' + parentPdf.contentType);
+  check('Receipt PDF filename is friendly (SchoolarHub-Receipt-NP-....pdf) and not a UUID',
+    parentPdf.disposition.indexOf('SchoolarHub-Receipt-' + U.depositRef + '.pdf') !== -1 &&
+    !/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(parentPdf.disposition) && /no-store/.test(parentPdf.cacheControl),
+    parentPdf.disposition);
+  const pdfRefFound = parentPdf.text.indexOf('Receipt reference: ' + U.depositRef) !== -1;
+  const pdfGrossFound = parentPdf.text.indexOf('Amount paid: UGX 2,000') !== -1;
+  const pdfFeeFound = parentPdf.text.indexOf('Developer fee \\(8%\\): UGX 160') !== -1;
+  const pdfNetFound = parentPdf.text.indexOf('Net amount credited to wallet: UGX 1,840') !== -1;
+  const pdfStatusFound = parentPdf.text.indexOf('PAID - WALLET CREDITED') !== -1;
+  check('Receipt PDF embeds the friendly reference, gross, fee and net amounts',
+    pdfRefFound && pdfGrossFound && pdfFeeFound && pdfNetFound && pdfStatusFound,
+    'ref=' + pdfRefFound + ' gross=' + pdfGrossFound + ' fee=' + pdfFeeFound + ' net=' + pdfNetFound + ' status=' + pdfStatusFound);
+  if (!(pdfRefFound && pdfGrossFound && pdfFeeFound && pdfNetFound && pdfStatusFound)) {
+    console.log('PDF TEXT SNIPPET:', parentPdf.text.replace(/\n/g, ' | ').slice(0, 1600));
+  }
+  check('Receipt PDF is never an HTML page', parentPdf.text.indexOf('<html') === -1 && parentPdf.text.indexOf('<!DOCTYPE') === -1);
+
+  const parentTxt = await fetchReceipt(U.depositRef, tokens.PARENT, '?format=txt');
+  check('Receipt can be downloaded as plain text with a .txt filename',
+    parentTxt.status === 200 && /^text\/plain/.test(parentTxt.contentType) &&
+    parentTxt.disposition.indexOf('SchoolarHub-Receipt-' + U.depositRef + '.txt') !== -1 &&
+    parentTxt.text.indexOf('Receipt reference: ' + U.depositRef) !== -1 && parentTxt.text.indexOf('UGX 1,840') !== -1,
+    'status ' + parentTxt.status + ' ' + parentTxt.disposition);
+
+  const studentOwnReceipt = await fetchReceipt(U.depositRef, tokens.STUDENT);
+  check('Student can download the receipt for their own credited deposit', studentOwnReceipt.status === 200 && studentOwnReceipt.buf.slice(0, 5).toString('ascii') === '%PDF-');
+  const financeReceipt = await fetchReceipt(financeDepositRef, tokens.FINANCE);
+  check('Finance admin can download a receipt for a same-school credited deposit', financeReceipt.status === 200 && financeReceipt.buf.slice(0, 5).toString('ascii') === '%PDF-' && financeReceipt.disposition.indexOf('SchoolarHub-Receipt-' + financeDepositRef + '.pdf') !== -1);
+  const financeOtherReceipt = await fetchReceipt(gammaDeposit.data && gammaDeposit.data.referenceId, tokens.FINANCE);
+  check('Finance admin cannot download a receipt for another school deposit (403 RECEIPT_FORBIDDEN)',
+    financeOtherReceipt.status === 403 && /RECEIPT_FORBIDDEN/.test(financeOtherReceipt.text), 'status ' + financeOtherReceipt.status + ' ' + financeOtherReceipt.text);
+  const studentOtherReceipt = await fetchReceipt(U.depositRef, tokens.STUDENT2);
+  check('Another student cannot download this receipt (403 RECEIPT_FORBIDDEN)', studentOtherReceipt.status === 403 && /RECEIPT_FORBIDDEN/.test(studentOtherReceipt.text));
+  const otherParentReceiptGet = await fetchReceipt(U.depositRef, tokens.PARENT_B);
+  check('Unrelated parent cannot download this receipt (403 RECEIPT_FORBIDDEN)', otherParentReceiptGet.status === 403 && /RECEIPT_FORBIDDEN/.test(otherParentReceiptGet.text));
+  const anonReceiptGet = await fetchReceipt(U.depositRef, null);
+  check('Anonymous receipt download is rejected (401)', anonReceiptGet.status === 401);
+  const missingReceiptGet = await fetchReceipt('NP-DOES-NOT-EXIST', tokens.ADMIN);
+  check('Unknown receipt reference returns clear guidance (404 RECEIPT_NOT_FOUND)',
+    missingReceiptGet.status === 404 && /RECEIPT_NOT_FOUND/.test(missingReceiptGet.text) && /No payment matches/i.test(missingReceiptGet.text));
+  const failedReceiptGet = await fetchReceipt(failRef, tokens.PARENT);
+  let failedReceiptData = {};
+  try { failedReceiptData = JSON.parse(failedReceiptGet.text); } catch (e) { failedReceiptData = {}; }
+  check('Failed payment receipt request returns 409 guidance instead of a misleading receipt',
+    failedReceiptGet.status === 409 && failedReceiptData.code === 'PAYMENT_FAILED' &&
+    /not complete this payment/i.test(String(failedReceiptData.message || '')) &&
+    /schoolarhubug@gmail\.com/.test(String(failedReceiptData.nextStep || '')) &&
+    !/^%PDF/.test(failedReceiptGet.text),
+    'status ' + failedReceiptGet.status + ' ' + failedReceiptGet.text);
+
+  const pendingReceiptDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 600, currency: 'UGX' }, tokens.PARENT);
+  const pendingReceiptRef = pendingReceiptDeposit.data && pendingReceiptDeposit.data.referenceId;
+  const pendingReceiptGet = await fetchReceipt(pendingReceiptRef, tokens.PARENT);
+  let pendingReceiptData = {};
+  try { pendingReceiptData = JSON.parse(pendingReceiptGet.text); } catch (e) { pendingReceiptData = {}; }
+  check('Pending payment receipt request returns 409 guidance and no PDF',
+    pendingReceiptGet.status === 409 && pendingReceiptData.code === 'PAYMENT_PENDING' &&
+    /not confirmed this payment yet/i.test(String(pendingReceiptData.message || '')) &&
+    /Do not pay twice/i.test(String(pendingReceiptData.nextStep || '')) &&
+    pendingReceiptData.guidance && pendingReceiptData.guidance.code === 'PAYMENT_PENDING' &&
+    Number(pendingReceiptData.credited) === 0 && !/PDF|%PDF/.test(pendingReceiptGet.text),
+    'status ' + pendingReceiptGet.status + ' ' + pendingReceiptGet.text);
+  const pendingStatus = await req('POST', '/api/payments/status', { referenceId: pendingReceiptRef }, tokens.PARENT);
+  check('Pending deposit status surfaces the same next-step guidance in the UI payload',
+    ok(pendingStatus) && pendingStatus.data.code === 'PAYMENT_PENDING' && /receipt|schoolarhubug@gmail\.com/i.test(String(pendingStatus.data.nextStep || '')) && pendingStatus.data.guidance && pendingStatus.data.guidance.code === 'PAYMENT_PENDING');
+
+  const adminSearchFriendly = await req('GET', '/api/payments/search?q=' + encodeURIComponent(U.depositRef), null, tokens.ADMIN);
+  const friendlySearchRow = ok(adminSearchFriendly) && Array.isArray(adminSearchFriendly.data.results)
+    ? adminSearchFriendly.data.results.find(function (r) { return r.kind === 'NARDO_DEPOSIT' && r.reference === U.depositRef; })
+    : null;
+  check('Finance search returns the friendly NardoPay description, credited flag, receipt path and guidance',
+    friendlySearchRow && friendlySearchRow.description === 'NardoPay deposit' &&
+    friendlySearchRow.credited === true && friendlySearchRow.receipt_path === '/api/payments/receipt/' + encodeURIComponent(U.depositRef) &&
+    friendlySearchRow.guidance && friendlySearchRow.guidance.code === 'PAYMENT_CREDITED',
+    JSON.stringify(friendlySearchRow));
+  const adminSearchProviderTxn = await req('GET', '/api/payments/search?q=' + encodeURIComponent('TXN-' + U.depositRef), null, tokens.ADMIN);
+  const providerSearchRow = ok(adminSearchProviderTxn) && Array.isArray(adminSearchProviderTxn.data.results)
+    ? adminSearchProviderTxn.data.results.find(function (r) { return r.kind === 'NARDO_DEPOSIT' && r.reference === U.depositRef; })
+    : null;
+  check('Searching by the provider transaction ID still returns the friendly NP- reference without echoing a UUID description',
+    providerSearchRow && providerSearchRow.reference === U.depositRef && providerSearchRow.description === 'NardoPay deposit', JSON.stringify(providerSearchRow));
 
   const logout = await req('POST', '/api/auth/logout', {}, tokens.ADMIN);
   check('Logout endpoint responds successfully', ok(logout), 'status ' + logout.status);

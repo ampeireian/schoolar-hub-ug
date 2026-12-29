@@ -118,6 +118,116 @@
     email: 'student@example.test'
   };
 
+  var PARENT = {
+    id: 9,
+    username: 'Test Parent',
+    role: 'PARENT',
+    school_code: 'SCH-001',
+    school_name: 'KATARGA PRIMARY SCHOOL',
+    phone_verified: true,
+    phone_number: '0700999999',
+    email: 'parent@example.test'
+  };
+
+  var FINANCE = {
+    id: 10,
+    username: 'Test Finance',
+    role: 'FINANCE_ADMIN',
+    school_code: 'SCH-001',
+    school_name: 'KATARGA PRIMARY SCHOOL',
+    phone_verified: true
+  };
+
+  var ADMIN = {
+    id: 11,
+    username: 'Test Admin',
+    role: 'ADMIN',
+    school_code: '',
+    school_name: 'Schoolar Hub UG',
+    phone_verified: true
+  };
+
+  var DEPOSIT = {
+    referenceId: 'NP-TEST-1',
+    status: 'SUCCESSFUL',
+    credited: true,
+    currency: 'UGX',
+    amount: 2000,
+    fee: 160,
+    netAmount: 1840,
+    phone: null,
+    provider: 'NardoPay',
+    createdAt: '2026-12-28T09:00:00.000Z',
+    completedAt: '2026-12-28T09:02:00.000Z',
+    targetUserId: 6,
+    targetName: 'Test Student',
+    schoolCode: 'SCH-001',
+    code: 'PAYMENT_CREDITED',
+    message: 'Payment confirmed by NardoPay. UGX 1,840 was added to the play balance.',
+    nextStep: 'Download your receipt for your records. You can find it in the deposit list below.',
+    guidance: {
+      code: 'PAYMENT_CREDITED',
+      message: 'Payment confirmed by NardoPay. UGX 1,840 was added to the play balance.',
+      nextStep: 'Download your receipt for your records. You can find it in the deposit list below.'
+    },
+    receiptPath: '/api/payments/receipt/NP-TEST-1'
+  };
+
+  /* NardoPay confirmed the payment but crediting the wallet failed, and a
+   * second deposit that NardoPay marked as failed. Both must show clear
+   * guidance and a next step instead of a misleading receipt button. */
+  var UNCREDITED_DEPOSIT = {
+    referenceId: 'NP-TEST-2',
+    status: 'SUCCESSFUL',
+    credited: false,
+    currency: 'UGX',
+    amount: 1000,
+    fee: 80,
+    netAmount: 920,
+    phone: null,
+    provider: 'NardoPay',
+    createdAt: '2026-12-28T09:10:00.000Z',
+    completedAt: '2026-12-28T09:12:00.000Z',
+    targetUserId: 6,
+    targetName: 'Test Student',
+    schoolCode: 'SCH-001',
+    code: 'PAYMENT_NOT_CREDITED',
+    message: 'NardoPay confirmed this payment, but your wallet has not been credited yet.',
+    nextStep: 'Do not pay twice. Email schoolarhubug@gmail.com with reference NP-TEST-2 and we will credit your wallet.',
+    guidance: {
+      code: 'PAYMENT_NOT_CREDITED',
+      message: 'NardoPay confirmed this payment, but your wallet has not been credited yet.',
+      nextStep: 'Do not pay twice. Email schoolarhubug@gmail.com with reference NP-TEST-2 and we will credit your wallet.'
+    },
+    receiptPath: '/api/payments/receipt/NP-TEST-2'
+  };
+
+  var FAILED_DEPOSIT = {
+    referenceId: 'NP-TEST-3',
+    status: 'FAILED',
+    credited: false,
+    currency: 'UGX',
+    amount: 500,
+    fee: 40,
+    netAmount: 460,
+    phone: null,
+    provider: 'NardoPay',
+    createdAt: '2026-12-28T09:20:00.000Z',
+    completedAt: '2026-12-28T09:21:00.000Z',
+    targetUserId: 6,
+    targetName: 'Test Student',
+    schoolCode: 'SCH-001',
+    code: 'PAYMENT_FAILED',
+    message: 'NardoPay did not complete this payment. Your wallet was not credited.',
+    nextStep: 'If money left your NardoPay account, upload your NardoPay receipt with reference NP-TEST-3 or email schoolarhubug@gmail.com.',
+    guidance: {
+      code: 'PAYMENT_FAILED',
+      message: 'NardoPay did not complete this payment. Your wallet was not credited.',
+      nextStep: 'If money left your NardoPay account, upload your NardoPay receipt with reference NP-TEST-3 or email schoolarhubug@gmail.com.'
+    },
+    receiptPath: '/api/payments/receipt/NP-TEST-3'
+  };
+
   var QUIZ = {
     id: 1,
     title: 'Fractions Check',
@@ -133,7 +243,8 @@
     chatMessages: [],
     quizzes: [QUIZ],
     withdrawals: [],
-    users: [],
+    users: [STUDENT],
+    deposits: [DEPOSIT, UNCREDITED_DEPOSIT, FAILED_DEPOSIT],
     paymentResult: { referenceId: 'NP-TEST-1', status: 'PENDING' }
   };
 
@@ -153,6 +264,44 @@
       return { data: [{ code: 'SCH-001', name: 'KATARGA PRIMARY SCHOOL' }] };
     }
     if (path === '/api/wallet/6') return { data: { play_balance: 12000, savings_balance: 3000 } };
+    if (path === '/api/wallet/6/transactions') return { data: [] };
+    if (path === '/api/users/6/wallet') return { data: { play_balance: 12000, savings_balance: 3000 } };
+    if (path === '/api/users/9/children') return { data: [STUDENT] };
+    if (path === '/api/users/9/withdrawal-requests') return { data: [] };
+    if (path === '/api/users/9') return { data: PARENT };
+    if (path === '/api/chat/contacts') return { data: [] };
+    if (path === '/api/payments/deposits') {
+      return { data: { deposits: window.__testData.deposits.slice(), payments: window.__testData.deposits.slice(), count: window.__testData.deposits.length } };
+    }
+    if (path === '/api/reports/SCH-001') {
+      return { data: { subjectPerformance: [], rankings: [], classPerformance: [] } };
+    }
+    if (path === '/api/schools/SCH-001') return { data: { code: 'SCH-001', name: 'KATARGA PRIMARY SCHOOL' } };
+    if (path === '/api/schools') return { data: [{ code: 'SCH-001', name: 'KATARGA PRIMARY SCHOOL', created_at: '2026-12-01T00:00:00.000Z' }] };
+    if (path === '/api/users' && method === 'GET') return { data: window.__testData.users.slice() };
+    if (path === '/api/payments/withdraw-requests') return { data: window.__testData.withdrawals.slice() };
+    if (path === '/api/dashboard/summary') {
+      return { data: { counts: {}, totalStaked: 0, totalSavings: 0, totalDevFees: 0, avgScores: 0, totalPayouts: 0, topStudents: [] } };
+    }
+    if (path === '/api/dashboard/developer') return { data: { totalDevFees: 0, pendingWithdrawals: 0 } };
+    if (path === '/api/dashboard/developer/logs') return { data: [] };
+    if (path === '/api/admin/lock/status') return { data: { isLocked: false } };
+    if (path === '/api/payments/revocations') return { data: [] };
+    if (path.indexOf('/api/payments/receipt/') === 0 && method === 'GET') {
+      var pdfText = '%PDF-1.4\nReceipt reference: NP-TEST-1\nNet amount credited to wallet: UGX 1,840\n%%EOF\n';
+      var pdfBytes = new Uint8Array(pdfText.length);
+      for (var pb = 0; pb < pdfText.length; pb += 1) pdfBytes[pb] = pdfText.charCodeAt(pb);
+      return {
+        rawResponse: new Response(pdfBytes, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': 'attachment; filename="SchoolarHub-Receipt-NP-TEST-1.pdf"',
+            'Cache-Control': 'no-store'
+          }
+        })
+      };
+    }
     if (path === '/api/quiz/quizzes' && method === 'GET') return { data: window.__testData.quizzes.slice() };
     if (path === '/api/quiz/attempts/6') {
       return {
@@ -194,6 +343,7 @@
     }
 
     var result = route(method, url.pathname);
+    if (result && result.rawResponse) return Promise.resolve(result.rawResponse);
     return Promise.resolve(json(result.data, result.status));
   };
 })();

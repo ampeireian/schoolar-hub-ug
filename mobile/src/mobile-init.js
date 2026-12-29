@@ -81,7 +81,7 @@
       pages: {
         overview: OVERVIEW_SELECTORS,
         children: ['#children'],
-        wallet: ['#wallet'],
+        wallet: ['#wallet', '#parentDeposits'],
         transactions: ['#transactions'],
         requests: ['#requests'],
         chat: ['#chat'],
@@ -124,7 +124,7 @@
       pages: {
         overview: OVERVIEW_SELECTORS,
         'school-wallets': ['#school-wallets'],
-        deposit: ['#deposit'],
+        deposit: ['#deposit', '#financeDeposits'],
         search: ['#search'],
         withdrawals: ['#withdrawals'],
         'parents-chat': ['#parents-chat']
@@ -142,7 +142,7 @@
         schools: ['#schools'],
         users: ['#users'],
         'data-tools': ['#data-tools', '#revoke-funds'],
-        withdrawals: ['#withdrawals'],
+        withdrawals: ['#withdrawals', '#adminDeposits'],
         'top-students': ['#top-students'],
         'developer-fees': ['#developer-fees'],
         'register-school': ['#register-school'],
@@ -1152,13 +1152,515 @@
     ]).catch(function () { /* listener is optional */ });
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Distinct native app GUI (keeps the original Schoolar Hub UG logo)  */
+  /* ------------------------------------------------------------------ */
+
+  function injectNativeStyles() {
+    try {
+      document.documentElement.classList.add('schoolar-native-app');
+      if (document.body) document.body.classList.add('schoolar-native-app');
+    } catch (e) { /* ignore */ }
+    if (document.getElementById('schoolar-native-theme-style')) return;
+    var style = document.createElement('style');
+    style.id = 'schoolar-native-theme-style';
+    style.textContent =
+      'html.schoolar-native-app{' +
+        '--color-bg-primary:#f2f7ff;--color-bg-secondary:#e8f1fb;--color-surface-muted:#eef4fb;' +
+        '--color-surface-warm:#ffffff;--color-surface-tint:#e3eefc;--color-fg-primary:#0f172a;' +
+        '--color-fg-secondary:#334155;--color-fg-muted:#64748b;--color-border-muted:#cbd9ec;' +
+        '--color-border-strong:#94a9c9;--color-border-subtle:#dbe7f5;' +
+        '--color-accent-primary:#0f766e;--color-accent-hover:#115e59;--color-accent-soft:#ccfbf1;' +
+        '--color-accent-border:#99f6e4;--color-accent-ring:rgba(15,118,110,.22);' +
+        '--color-forest:#1d4ed8;--color-forest-hover:#1e40af;--color-forest-soft:#dbeafe;' +
+        '--color-forest-border:#bfdbfe;--color-gold:#b45309;--color-gold-soft:#fef3c7;' +
+        '--color-gold-border:#fde68a;--color-info:#0369a1;--color-info-soft:#e0f2fe;' +
+        '--color-info-border:#bae6fd;--radius-sm:8px;--radius-md:12px;--radius-lg:16px;' +
+        '--radius-xl:20px;--font-display:"Segoe UI",system-ui,-apple-system,sans-serif;' +
+        '--font-sans:"Segoe UI",system-ui,-apple-system,sans-serif;' +
+      '}' +
+      'body.schoolar-native-app{background:linear-gradient(180deg,#eaf4ff 0%,#f8fbff 45%,#e9fbf5 100%) fixed !important;}' +
+      '.schoolar-native-app .portal-sidebar{background:linear-gradient(180deg,#0b2545 0%,#123c69 58%,#0f5c63 100%) !important;border-right:0 !important;}' +
+      '.schoolar-native-app .portal-sidebar .brand-name,.schoolar-native-app .portal-sidebar .brand-sub,' +
+      '.schoolar-native-app .portal-sidebar .side-profile-copy strong,.schoolar-native-app .portal-sidebar .side-profile-copy span,' +
+      '.schoolar-native-app .portal-sidebar .side-nav-label{color:#eaf6ff !important;}' +
+      '.schoolar-native-app .portal-sidebar .brand-mark-logo{background:#fff;border-radius:14px;padding:3px;box-shadow:0 6px 18px rgba(0,0,0,.28);}' +
+      '.schoolar-native-app .portal-sidebar .side-link{border-radius:999px !important;color:#dbeafe !important;}' +
+      '.schoolar-native-app .portal-sidebar .side-link.active{background:linear-gradient(135deg,#14b8a6,#3b82f6) !important;color:#fff !important;box-shadow:0 8px 18px -8px rgba(20,184,166,.85);}' +
+      '.schoolar-native-app .portal-topbar{background:rgba(255,255,255,.88) !important;backdrop-filter:blur(12px);border-bottom:1px solid #dbe7f5 !important;}' +
+      '.schoolar-native-app .dash-hero{background:linear-gradient(135deg,#0f766e 0%,#1d4ed8 58%,#312e81 100%) !important;border-radius:22px !important;}' +
+      '.schoolar-native-app .card,.schoolar-native-app .widget-card{background:#fff !important;border:1px solid #dbe7f5 !important;border-radius:20px !important;box-shadow:0 14px 34px -22px rgba(15,76,129,.5) !important;}' +
+      '.schoolar-native-app .btn{border-radius:999px !important;font-weight:700;}' +
+      '.schoolar-native-app .btn.forest{background:linear-gradient(135deg,#0f766e,#1d4ed8) !important;border-color:transparent !important;color:#fff !important;}' +
+      '.schoolar-native-app .btn.outline{border-color:#93c5fd !important;color:#1e3a8a !important;}' +
+      '.schoolar-native-app .stat{background:#fff !important;border:1px solid #dbe7f5 !important;border-radius:18px !important;}' +
+      '.schoolar-native-app .stat .stat-value{color:#0f172a !important;}' +
+      '.schoolar-native-app .table th{background:#f1f7ff !important;color:#1e3a8a !important;}' +
+      '.schoolar-native-app .chip{border-radius:999px !important;}' +
+      /* In-app onboarding screen */
+      '.schoolar-onboarding{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto;background:linear-gradient(160deg,#0b2545 0%,#0f5c63 55%,#1d4ed8 100%);font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}' +
+      '.schoolar-onboarding-card{width:min(460px,100%);background:rgba(255,255,255,.97);border-radius:26px;padding:26px 22px 22px;box-shadow:0 30px 70px -25px rgba(0,0,0,.6);color:#0f172a;text-align:center;}' +
+      '.schoolar-onboarding-logo{width:76px;height:76px;object-fit:contain;border-radius:20px;background:#fff;padding:8px;box-shadow:0 10px 24px -12px rgba(15,76,129,.55);}' +
+      '.schoolar-onboarding-kicker{display:block;margin-top:10px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:800;color:#0f766e;}' +
+      '.schoolar-onboarding-card h1{font-size:1.35rem;line-height:1.25;margin:8px 0 6px;color:#0f172a;font-family:inherit;}' +
+      '.schoolar-onboarding-card p{margin:0 0 14px;color:#475569;font-size:.9rem;line-height:1.45;}' +
+      '.schoolar-intent-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px;text-align:left;}' +
+      '.schoolar-intent-option{position:relative;display:flex;align-items:center;gap:8px;padding:11px 10px;border:1.5px solid #dbe7f5;border-radius:14px;background:#f8fbff;cursor:pointer;font-size:.86rem;font-weight:600;color:#1e293b;}' +
+      '.schoolar-intent-option input{accent-color:#0f766e;margin:0;}' +
+      '.schoolar-intent-option:has(input:checked){border-color:#0f766e;background:#e6fffb;box-shadow:0 6px 16px -10px rgba(15,118,110,.7);}' +
+      '.schoolar-onboarding-btn{width:100%;border:0;border-radius:999px;padding:14px 18px;font-size:1rem;font-weight:800;color:#fff;background:linear-gradient(135deg,#0f766e,#1d4ed8);cursor:pointer;box-shadow:0 12px 24px -10px rgba(29,78,216,.65);}' +
+      '.schoolar-onboarding-btn:active{transform:scale(.985);}' +
+      '.schoolar-onboarding-note{font-size:.76rem;color:#64748b;margin:10px 0 0 !important;}' +
+      /* In-app downloads */
+      '.schoolar-downloads-fab{position:fixed;right:16px;bottom:18px;z-index:9000;display:flex;align-items:center;gap:7px;border:0;border-radius:999px;padding:11px 15px;font:700 13px "Segoe UI",system-ui,sans-serif;color:#fff;background:linear-gradient(135deg,#0f766e,#1d4ed8);box-shadow:0 14px 30px -10px rgba(15,76,129,.75);cursor:pointer;}' +
+      '.schoolar-downloads-count{min-width:22px;height:22px;border-radius:999px;background:#fff;color:#0f766e;display:inline-flex;align-items:center;justify-content:center;padding:0 5px;font-size:12px;font-weight:800;}' +
+      '.schoolar-downloads-panel{position:fixed;left:0;right:0;bottom:0;z-index:9500;max-height:70vh;display:flex;flex-direction:column;background:#fff;color:#0f172a;border-radius:22px 22px 0 0;box-shadow:0 -18px 50px -18px rgba(15,23,42,.5);font-family:"Segoe UI",system-ui,sans-serif;}' +
+      '.schoolar-downloads-panel[hidden]{display:none !important;}' +
+      '.schoolar-downloads-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 18px 10px;border-bottom:1px solid #e2e8f0;}' +
+      '.schoolar-downloads-head strong{font-size:1rem;}' +
+      '.schoolar-downloads-head span{display:block;font-size:11px;color:#64748b;font-weight:500;}' +
+      '.schoolar-downloads-close{border:0;background:#eef4fb;color:#0f172a;border-radius:999px;padding:7px 12px;font-weight:700;cursor:pointer;}' +
+      '.schoolar-downloads-list{overflow:auto;padding:10px 14px;display:flex;flex-direction:column;gap:8px;}' +
+      '.schoolar-download-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid #dbe7f5;border-radius:14px;background:#f8fbff;}' +
+      '.schoolar-download-item-main{flex:1;min-width:0;}' +
+      '.schoolar-download-item-name{font-size:.87rem;font-weight:700;color:#0f172a;word-break:break-word;}' +
+      '.schoolar-download-item-meta{font-size:.74rem;color:#64748b;margin-top:2px;}' +
+      '.schoolar-download-item button{border:0;border-radius:999px;padding:7px 11px;font-size:.78rem;font-weight:700;cursor:pointer;}' +
+      '.schoolar-download-open{background:#0f766e;color:#fff;}' +
+      '.schoolar-download-remove{background:#fee2e2;color:#b91c1c;}' +
+      '.schoolar-downloads-empty{padding:26px 10px;text-align:center;color:#64748b;font-size:.85rem;line-height:1.5;}' +
+      '.schoolar-downloads-note{font-size:11px;color:#64748b;padding:8px 18px 14px;margin:0;}' +
+      '.schoolar-download-viewer{position:fixed;inset:0;z-index:9700;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:12px;font-family:"Segoe UI",system-ui,sans-serif;}' +
+      '.schoolar-download-viewer-card{width:min(860px,100%);height:min(86vh,860px);background:#fff;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;}' +
+      '.schoolar-download-viewer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid #e2e8f0;color:#0f172a;}' +
+      '.schoolar-download-viewer-head strong{display:block;font-size:.86rem;word-break:break-word;}' +
+      '.schoolar-download-viewer-head span{font-size:.72rem;color:#64748b;}' +
+      '.schoolar-download-viewer-head button{border:0;border-radius:999px;padding:7px 12px;background:#eef4fb;font-weight:700;cursor:pointer;}' +
+      '.schoolar-download-viewer-body{flex:1;min-height:0;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:auto;}' +
+      '.schoolar-download-viewer-body iframe{width:100%;height:100%;border:0;background:#fff;}' +
+      '.schoolar-download-viewer-body img{max-width:100%;max-height:100%;object-fit:contain;}' +
+      '.schoolar-download-viewer-body pre{margin:0;padding:14px;width:100%;height:100%;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,monospace;color:#0f172a;text-align:left;}';
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Start screen: ask what the user wants to use the app for           */
+  /* ------------------------------------------------------------------ */
+
+  var NATIVE_INTENT_KEY = 'schoolarNativeIntent:v1';
+  var INTENT_TARGETS = {
+    student: 'login.html?intent=student',
+    parent: 'login.html?intent=parent',
+    teacher: 'login.html?intent=teacher',
+    admin: 'login.html?intent=admin',
+    browse: 'schools.html'
+  };
+
+  function getNativeIntent() {
+    try { return localStorage.getItem(NATIVE_INTENT_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  function initNativeOnboarding(force) {
+    try {
+      if (!force && getNativeIntent()) return;
+      if (!force && hasSignedInSession()) return;
+      if (document.getElementById('schoolar-onboarding')) return;
+      var options = [
+        { value: 'student', label: 'Student', icon: '🎓' },
+        { value: 'parent', label: 'Parent', icon: '👨‍👩‍👧' },
+        { value: 'teacher', label: 'Teacher', icon: '📚' },
+        { value: 'admin', label: 'School / Finance admin', icon: '🏫' },
+        { value: 'browse', label: 'Browse schools', icon: '🔎' },
+        { value: 'student', label: 'Explore the app', icon: '✨' }
+      ];
+      var seen = {};
+      var unique = [];
+      options.forEach(function (opt) {
+        if (seen[opt.value + opt.label]) return;
+        seen[opt.value + opt.label] = true;
+        unique.push(opt);
+      });
+      var html = '<div class="schoolar-onboarding-card" role="document">' +
+        '<img class="schoolar-onboarding-logo" src="logo.png" alt="Schoolar Hub UG logo">' +
+        '<span class="schoolar-onboarding-kicker">Schoolar Hub UG app</span>' +
+        '<h1 id="schoolarOnboardingTitle">What do you want to use the app for?</h1>' +
+        '<p>Pick your main goal and tap Next. We will take you to the right place; you can change this later.</p>' +
+        '<div class="schoolar-intent-grid" role="radiogroup" aria-labelledby="schoolarOnboardingTitle">';
+      unique.forEach(function (opt, index) {
+        html += '<label class="schoolar-intent-option">' +
+          '<input type="radio" name="schoolarIntent" value="' + opt.value + '"' + (index === 0 ? ' checked' : '') + '>' +
+          '<span aria-hidden="true">' + opt.icon + '</span><span>' + opt.label + '</span></label>';
+      });
+      html += '</div>' +
+        '<button type="button" class="schoolar-onboarding-btn" id="schoolarOnboardingNext">Next</button>' +
+        '<p class="schoolar-onboarding-note">Your choice is saved only on this device.</p>' +
+      '</div>';
+      var overlay = document.createElement('div');
+      overlay.id = 'schoolar-onboarding';
+      overlay.className = 'schoolar-onboarding';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-labelledby', 'schoolarOnboardingTitle');
+      overlay.innerHTML = html;
+      document.body.appendChild(overlay);
+      var next = overlay.querySelector('#schoolarOnboardingNext');
+      if (next) {
+        next.addEventListener('click', function () {
+          var picked = overlay.querySelector('input[name="schoolarIntent"]:checked');
+          var intent = picked ? picked.value : 'student';
+          try { localStorage.setItem(NATIVE_INTENT_KEY, intent); } catch (e) { /* ignore */ }
+          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          var target = INTENT_TARGETS[intent] || 'login.html';
+          try { window.location.href = target; } catch (e) { /* ignore */ }
+        });
+      }
+      return overlay;
+    } catch (e) { return null; }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* In-app downloads (persisted inside the app, not in a browser)      */
+  /* ------------------------------------------------------------------ */
+
+  var DOWNLOAD_DB_NAME = 'schoolar_mobile_downloads';
+  var DOWNLOAD_STORE_NAME = 'files';
+  var DOWNLOAD_FALLBACK_KEY = 'schoolarMobileDownloadsFallback:v1';
+  var downloadItemsCache = [];
+  var downloadsViewerUrl = null;
+
+  function escapeHtml(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function sanitizeDownloadName(name) {
+    var clean = String(name || 'download').replace(/^.*[\\/]/, '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    return clean.slice(0, 180) || 'download';
+  }
+
+  function openDownloadDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('IndexedDB unavailable')); return; }
+      var request;
+      try { request = window.indexedDB.open(DOWNLOAD_DB_NAME, 1); }
+      catch (e) { reject(e); return; }
+      request.onupgradeneeded = function () {
+        var db = request.result;
+        if (!db.objectStoreNames.contains(DOWNLOAD_STORE_NAME)) {
+          db.createObjectStore(DOWNLOAD_STORE_NAME, { keyPath: 'id' });
+        }
+      };
+      request.onsuccess = function () { resolve(request.result); };
+      request.onerror = function () { reject(request.error || new Error('Could not open downloads store.')); };
+    });
+  }
+
+  function idbGetAll(db) {
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(DOWNLOAD_STORE_NAME, 'readonly');
+      var req = tx.objectStore(DOWNLOAD_STORE_NAME).getAll();
+      req.onsuccess = function () { resolve(req.result || []); };
+      req.onerror = function () { reject(req.error || new Error('Could not read downloads.')); };
+    });
+  }
+
+  function idbPut(db, item) {
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(DOWNLOAD_STORE_NAME, 'readwrite');
+      tx.objectStore(DOWNLOAD_STORE_NAME).put(item);
+      tx.oncomplete = function () { resolve(true); };
+      tx.onerror = function () { reject(tx.error || new Error('Could not save download.')); };
+      tx.onabort = function () { reject(tx.error || new Error('Could not save download.')); };
+    });
+  }
+
+  function idbDelete(db, id) {
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(DOWNLOAD_STORE_NAME, 'readwrite');
+      tx.objectStore(DOWNLOAD_STORE_NAME).delete(id);
+      tx.oncomplete = function () { resolve(true); };
+      tx.onerror = function () { reject(tx.error || new Error('Could not remove download.')); };
+    });
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '')); };
+      reader.onerror = function () { reject(reader.error || new Error('Could not read file.')); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    var text = String(dataUrl || '');
+    var comma = text.indexOf(',');
+    var header = comma >= 0 ? text.slice(0, comma) : '';
+    var body = comma >= 0 ? text.slice(comma + 1) : '';
+    var match = /data:([^;]+)/.exec(header);
+    var mime = match ? match[1] : 'application/octet-stream';
+    var binary = atob(body);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  function readFallbackDownloads() {
+    try {
+      var raw = localStorage.getItem(DOWNLOAD_FALLBACK_KEY);
+      var list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  }
+
+  function writeFallbackDownloads(list) {
+    try { localStorage.setItem(DOWNLOAD_FALLBACK_KEY, JSON.stringify(list || [])); } catch (e) { /* ignore */ }
+  }
+
+  function formatDownloadSize(bytes) {
+    var n = Number(bytes || 0);
+    if (!isFinite(n) || n <= 0) return '0 KB';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function formatDownloadDate(value) {
+    try {
+      var d = value ? new Date(value) : new Date();
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+
+  async function loadDownloadItems() {
+    var items = [];
+    try {
+      var db = await openDownloadDb();
+      items = await idbGetAll(db);
+      try { db.close(); } catch (e) { /* ignore */ }
+    } catch (e) {
+      var fallback = readFallbackDownloads();
+      items = fallback.map(function (raw) {
+        var blob = null;
+        try { blob = dataUrlToBlob(raw.dataUrl); } catch (err) { blob = null; }
+        return { id: raw.id, name: raw.name, mime: raw.mime, size: raw.size, createdAt: raw.createdAt, blob: blob };
+      });
+    }
+    items = (items || []).filter(function (item) { return item && item.name; });
+    items.sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+    downloadItemsCache = items;
+    return items;
+  }
+
+  function renderDownloadPanel() {
+    var countEl = document.getElementById('schoolar-downloads-count');
+    if (countEl) countEl.textContent = String(downloadItemsCache.length);
+    var listEl = document.getElementById('schoolar-downloads-list');
+    if (!listEl) return;
+    if (!downloadItemsCache.length) {
+      listEl.innerHTML = '<div class="schoolar-downloads-empty">No downloaded files yet.<br>Download a receipt or report and it will stay here inside the app.</div>';
+      return;
+    }
+    listEl.innerHTML = downloadItemsCache.map(function (item) {
+      return '<div class="schoolar-download-item">' +
+        '<div class="schoolar-download-item-main">' +
+          '<div class="schoolar-download-item-name">' + escapeHtml(item.name) + '</div>' +
+          '<div class="schoolar-download-item-meta">' + escapeHtml(formatDownloadSize(item.size)) + ' • ' + escapeHtml(formatDownloadDate(item.createdAt)) + '</div>' +
+        '</div>' +
+        '<button type="button" class="schoolar-download-open" data-download-action="open" data-download-id="' + escapeHtml(item.id) + '">Open</button>' +
+        '<button type="button" class="schoolar-download-remove" data-download-action="remove" data-download-id="' + escapeHtml(item.id) + '">Remove</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  async function refreshDownloadList() {
+    await loadDownloadItems();
+    renderDownloadPanel();
+    return getDownloads();
+  }
+
+  function getDownloads() {
+    return downloadItemsCache.map(function (item) {
+      return { id: item.id, name: item.name, mime: item.mime, size: item.size, createdAt: item.createdAt };
+    });
+  }
+
+  async function saveDownload(blob, filename) {
+    var safeName = sanitizeDownloadName(filename);
+    var fileBlob = blob;
+    if (!(fileBlob instanceof Blob)) fileBlob = new Blob([fileBlob], { type: 'application/octet-stream' });
+    var item = {
+      id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9),
+      name: safeName,
+      mime: fileBlob.type || 'application/octet-stream',
+      size: fileBlob.size || 0,
+      createdAt: new Date().toISOString(),
+      blob: fileBlob
+    };
+    var storedInIdb = false;
+    try {
+      var db = await openDownloadDb();
+      await idbPut(db, item);
+      try { db.close(); } catch (e) { /* ignore */ }
+      storedInIdb = true;
+    } catch (e) {
+      var dataUrl = await blobToDataUrl(fileBlob);
+      var fallback = readFallbackDownloads();
+      fallback.unshift({
+        id: item.id, name: item.name, mime: item.mime, size: item.size,
+        createdAt: item.createdAt, dataUrl: dataUrl
+      });
+      writeFallbackDownloads(fallback.slice(0, 20));
+    }
+    await refreshDownloadList();
+    try {
+      window.dispatchEvent(new CustomEvent('schoolar-download-saved', {
+        detail: { id: item.id, name: item.name, size: item.size, storage: storedInIdb ? 'indexeddb' : 'localstorage' }
+      }));
+    } catch (e) { /* ignore */ }
+    return { saved: true, id: item.id, name: item.name, size: item.size, storage: storedInIdb ? 'indexeddb' : 'localstorage' };
+  }
+
+  async function removeDownload(id) {
+    var target = String(id || '');
+    if (!target) return false;
+    try {
+      var db = await openDownloadDb();
+      await idbDelete(db, target);
+      try { db.close(); } catch (e) { /* ignore */ }
+    } catch (e) { /* fall through to fallback cleanup */ }
+    var fallback = readFallbackDownloads().filter(function (item) { return String(item.id) !== target; });
+    writeFallbackDownloads(fallback);
+    await refreshDownloadList();
+    return true;
+  }
+
+  function closeDownloadViewer() {
+    var existing = document.getElementById('schoolar-download-viewer');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    if (downloadsViewerUrl) {
+      try { URL.revokeObjectURL(downloadsViewerUrl); } catch (e) { /* ignore */ }
+      downloadsViewerUrl = null;
+    }
+  }
+
+  function openDownloadItem(id) {
+    var item = downloadItemsCache.find(function (entry) { return String(entry.id) === String(id); });
+    if (!item || !item.blob) return false;
+    closeDownloadViewer();
+    var url = URL.createObjectURL(item.blob);
+    downloadsViewerUrl = url;
+    var mime = String(item.mime || '');
+    var isImage = /^image\//.test(mime);
+    var isPdf = /pdf/i.test(mime) || /\.pdf$/i.test(item.name || '');
+    var isText = /^(text\/|application\/json|application\/csv)/.test(mime) || /\.(txt|csv|json|md)$/i.test(item.name || '');
+    var bodyHtml;
+    if (isImage) bodyHtml = '<img src="' + url + '" alt="' + escapeHtml(item.name) + '">';
+    else if (isPdf) bodyHtml = '<iframe src="' + url + '" title="' + escapeHtml(item.name) + '"></iframe>';
+    else if (isText) bodyHtml = '<pre id="schoolar-download-text">Loading...</pre>';
+    else bodyHtml = '<iframe src="' + url + '" title="' + escapeHtml(item.name) + '"></iframe>';
+    var overlay = document.createElement('div');
+    overlay.id = 'schoolar-download-viewer';
+    overlay.className = 'schoolar-download-viewer';
+    overlay.innerHTML = '<div class="schoolar-download-viewer-card">' +
+      '<div class="schoolar-download-viewer-head">' +
+        '<div><strong>' + escapeHtml(item.name) + '</strong><span>' + escapeHtml(formatDownloadSize(item.size)) + '</span></div>' +
+        '<button type="button" id="schoolar-download-viewer-close">Close</button>' +
+      '</div>' +
+      '<div class="schoolar-download-viewer-body">' + bodyHtml + '</div>' +
+    '</div>';
+    document.body.appendChild(overlay);
+    var closeBtn = overlay.querySelector('#schoolar-download-viewer-close');
+    if (closeBtn) closeBtn.addEventListener('click', closeDownloadViewer);
+    overlay.addEventListener('click', function (event) { if (event.target === overlay) closeDownloadViewer(); });
+    if (isText) {
+      var pre = overlay.querySelector('#schoolar-download-text');
+      if (typeof item.blob.text === 'function') {
+        item.blob.text().then(function (text) { if (pre) pre.textContent = text; }).catch(function () { if (pre) pre.textContent = 'Could not preview this file.'; });
+      } else if (typeof FileReader !== 'undefined') {
+        var reader = new FileReader();
+        reader.onload = function () { if (pre) pre.textContent = String(reader.result || ''); };
+        reader.onerror = function () { if (pre) pre.textContent = 'Could not preview this file.'; };
+        reader.readAsText(item.blob);
+      }
+    }
+    return true;
+  }
+
+  function initDownloadsPanel() {
+    if (document.getElementById('schoolar-downloads-fab')) return;
+    try {
+      var fab = document.createElement('button');
+      fab.type = 'button';
+      fab.id = 'schoolar-downloads-fab';
+      fab.className = 'schoolar-downloads-fab';
+      fab.setAttribute('aria-label', 'Open in-app downloads');
+      fab.innerHTML = '<span aria-hidden="true">⬇</span><span>Downloads</span><span class="schoolar-downloads-count" id="schoolar-downloads-count">0</span>';
+      var panel = document.createElement('div');
+      panel.id = 'schoolar-downloads-panel';
+      panel.className = 'schoolar-downloads-panel';
+      panel.hidden = true;
+      panel.innerHTML = '<div class="schoolar-downloads-head"><div><strong>In-app downloads</strong><span>Files saved inside this app on your device</span></div><button type="button" class="schoolar-downloads-close" id="schoolar-downloads-close">Close</button></div>' +
+        '<div class="schoolar-downloads-list" id="schoolar-downloads-list"></div>' +
+        '<p class="schoolar-downloads-note">Receipts, statements and exports you download stay here inside Schoolar Hub UG and are available offline.</p>';
+      document.body.appendChild(fab);
+      document.body.appendChild(panel);
+      fab.addEventListener('click', function () {
+        panel.hidden = !panel.hidden;
+        if (!panel.hidden) refreshDownloadList();
+      });
+      var closeBtn = panel.querySelector('#schoolar-downloads-close');
+      if (closeBtn) closeBtn.addEventListener('click', function () { panel.hidden = true; });
+      var listEl = panel.querySelector('#schoolar-downloads-list');
+      if (listEl) {
+        listEl.addEventListener('click', function (event) {
+          var btn = event.target && event.target.closest ? event.target.closest('[data-download-action]') : null;
+          if (!btn) return;
+          var id = btn.getAttribute('data-download-id');
+          var action = btn.getAttribute('data-download-action');
+          if (action === 'open') openDownloadItem(id);
+          else if (action === 'remove') {
+            removeDownload(id).then(function () {
+              var viewer = document.getElementById('schoolar-download-viewer');
+              if (viewer) closeDownloadViewer();
+            }).catch(function () { /* ignore */ });
+          }
+        });
+      }
+      refreshDownloadList().catch(function () { /* ignore */ });
+    } catch (e) { /* downloads panel is best-effort UI */ }
+  }
+
+  var globalDownloadInterceptBound = false;
+  function bindGlobalDownloadInterception() {
+    if (globalDownloadInterceptBound) return;
+    globalDownloadInterceptBound = true;
+    document.addEventListener('click', function (event) {
+      var anchor = event.target && event.target.closest ? event.target.closest('a[download]') : null;
+      if (!anchor) return;
+      var href = anchor.getAttribute('href') || '';
+      if (!/^(blob:|data:|https?:)/i.test(href)) return;
+      var filename = anchor.getAttribute('download') || 'download';
+      event.preventDefault();
+      fetch(href).then(function (res) { return res.blob(); }).then(function (blob) {
+        return saveDownload(blob, filename);
+      }).catch(function () { /* ignore */ });
+    }, true);
+  }
+
   function initAppFeatures() {
+    injectNativeStyles();
     rewriteSameSiteLinks(document);
     bindLinkInterception();
     installNativeWindowOpen();
     bindBrowserReturn();
     initNotificationSystem();
     initPortalPaging();
+    initDownloadsPanel();
+    bindGlobalDownloadInterception();
+    initNativeOnboarding(false);
   }
 
   /* ------------------------------------------------------------------ */
@@ -1368,7 +1870,22 @@
   window.SchoolarMobile = {
     apiOrigin: API_ORIGIN,
     isNative: true,
-    clearCache: clearCache
+    clearCache: clearCache,
+    saveDownload: saveDownload,
+    getDownloads: getDownloads,
+    refreshDownloads: refreshDownloadList,
+    removeDownload: removeDownload,
+    openDownload: openDownloadItem,
+    openDownloadsPanel: function () {
+      var panel = document.getElementById('schoolar-downloads-panel');
+      if (!panel) { initDownloadsPanel(); panel = document.getElementById('schoolar-downloads-panel'); }
+      if (panel) {
+        panel.hidden = false;
+        refreshDownloadList().catch(function () { /* ignore */ });
+      }
+    },
+    getIntent: getNativeIntent,
+    showOnboarding: function () { return initNativeOnboarding(true); }
   };
 
   function bootMobileFeatures() {

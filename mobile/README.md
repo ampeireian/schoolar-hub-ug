@@ -3,9 +3,11 @@
 Official Capacitor 6 shell for **Schoolar Hub UG**. The app bundles the same pages,
 styles, scripts and logo as the website, connects to the live backend at
 `https://schoolarhubug.com`, keeps read-only data available when the phone is offline,
-shows each sidebar tab as its own page, sends local device notifications for new app
-activity, signs users in inside the app, and opens NardoPay checkout in the native
-in-app browser.
+opens with a start screen asking what the user wants to use the app for, uses a distinct
+native app GUI while keeping the original logo branding, shows each sidebar tab as its
+own page, sends local device notifications for new app activity, signs users in inside
+the app, opens NardoPay checkout in the native in-app browser, keeps downloaded receipts
+inside the app, and shows clear deposit guidance and friendly PDF/text receipts.
 
 | Item | Value |
 | --- | --- |
@@ -23,7 +25,8 @@ in-app browser.
 mobile/
   capacitor.config.json      Capacitor settings (HTTPS scheme, CapacitorHttp, splash, status bar)
   src/mobile-init.js         Mobile runtime injected into every bundled page (offline cache, tab pages,
-                             in-app links/sign-in, notifications, NardoPay browser checkout)
+                             in-app links/sign-in, notifications, NardoPay browser checkout, native
+                             theme/start screen, in-app downloads)
   scripts/prepare-web.js     Copies ../public into www/ and injects mobile-init.js into all 16 pages
   scripts/generate-assets.py Generates launcher icons and splash screens from ../public/logo.png
   resources/icon.png         1024px source icon derived from the website logo
@@ -66,9 +69,28 @@ mobile/
 
 ### Native app features
 
-These behaviours are implemented in `mobile/src/mobile-init.js`, so the root website
-files in `public/` remain unchanged.
+Native shell behaviours are implemented in `mobile/src/mobile-init.js` without changing
+the website's API or database schema. Deposit history, guidance and receipt downloads are
+shared with the website through `public/app.js` and `public/*.html`, so both stay in sync.
 
+- **Start screen and distinct app GUI:** On first launch the app asks
+  **What do you want to use the app for?** with choices for Student, Parent, Teacher,
+  School/Finance admin and Browse schools, plus a **Next** button. The choice is saved on
+  the device (`schoolarNativeIntent:v1`) and opens `login.html?intent=...` or
+  `schools.html`. In the native shell the app applies its own blue/teal visual theme and
+  app background while preserving the original Schoolar Hub UG logo on every page.
+- **In-app downloads:** Files downloaded inside the APK (for example deposit receipts)
+  never leave the app as loose browser downloads. `SchoolarMobile.saveDownload` stores the
+  real file bytes in on-device IndexedDB (`schoolar_mobile_downloads`), shows a
+  **Downloads** panel with a count badge, and can open the saved PDF/text/image in an
+  in-app viewer or remove it.
+- **Deposit history, guidance and receipts:** The parent wallet, finance and admin
+  portals list NardoPay deposits with friendly `NP-...` references, gross/fee/net amounts,
+  status badges (`CREDIT PENDING`, `FAILED`, `SUCCESSFUL`) and a **Download receipt (PDF)**
+  action for credited deposits. Pending, uncredited or failed deposits show clear next
+  steps (including the support email and "do not pay twice" guidance) instead of a
+  misleading receipt. Receipts are real PDFs or `.txt` files named
+  `SchoolarHub-Receipt-<friendly-ref>.pdf`, never HTML or a raw UUID.
 - **Per-tab pages:** Every sidebar link in the six portals (`student`, `parent`, `teacher`,
   `school-admin`, `finance`, `admin`) switches to its own page. Only the selected
   section (plus its related cards, e.g. payout rules/history, parent tips, admin quick
@@ -105,7 +127,9 @@ files in `public/` remain unchanged.
 - Launcher icons (legacy, round and Android adaptive foreground), Android splash screens for
   all densities/orientations, the iOS app icon and iOS splash image are generated from
   `public/logo.png` without altering the logo.
-- App colours match the site palette (`#0D7F8F`, `#0D2F70`, `#1E9B52`, `#F5F6F8`).
+- Website colours use the site palette (`#0D7F8F`, `#0D2F70`, `#1E9B52`, `#F5F6F8`); the
+  native app shell overlays its own distinct blue/teal theme (`#0f766e` accent with
+  `#1d4ed8` highlights and a blue gradient background) while keeping the original logo.
 - Android blocks cleartext traffic (`usesCleartextTraffic="false"`, `allowMixedContent: false`).
 - iOS `Info.plist` includes camera/photo-library purpose strings for optional receipt capture
   and declares `ITSAppUsesNonExemptEncryption = false` (standard HTTPS only).
@@ -125,7 +149,7 @@ Run everything from `mobile/`:
 ```powershell
 npm install
 npm run prepare:web          # copy ../public -> www and inject mobile-init.js
-npm run test:offline         # browser test of offline cache, paging, links, notifications and checkout
+npm run test:offline         # browser test of offline cache, paging, links, notifications, checkout, start screen and in-app downloads
 npm run sync:android         # prepare web + copy into android project
 cd android
 .\gradlew.bat assembleRelease
@@ -155,12 +179,20 @@ npm modules, or set `CHROME_PATH`). It serves `www/` locally, injects test-only 
 6. NardoPay checkout opens through the native Browser plugin instead of `about:blank`.
 7. Site links and sign-in stay inside the app: schools page link opens bundled `login.html`
    and signed-in session lands on the student portal.
-8. Offline reload renders the saved dashboard and shows the offline banner.
-9. Cached GETs are served offline; uncached GETs and all mutations (JSON and binary) return 503 JSON.
-10. Cache is isolated between tokens/users.
-11. The back-online banner appears and auto-hides.
-12. All six portals have one isolated page per sidebar tab (37 tabs checked).
-13. No uncaught page errors.
+8. The native start screen asks what the app is for, saves the chosen intent and opens the
+   right page with **Next**, while the distinct native theme and original logo are applied.
+9. Downloaded receipts stay inside the app: a real PDF is stored in IndexedDB,
+   listed in the Downloads panel, opened in the in-app viewer and removed.
+10. The parent deposit history lists credited, uncredited (`CREDIT PENDING`) and failed
+    deposits with friendly references, receipt actions and clear support next steps.
+11. The finance and admin deposit histories show the same records, account/school column,
+    status badges, receipt button and failure guidance on their own sidebar tabs.
+12. Offline reload renders the saved dashboard and shows the offline banner.
+13. Cached GETs are served offline; uncached GETs and all mutations (JSON and binary) return 503 JSON.
+14. Cache is isolated between tokens/users.
+15. The back-online banner appears and auto-hides.
+16. All six portals have one isolated page per sidebar tab (37 tabs checked).
+17. No uncaught page errors.
 
 ## Android release signing
 
@@ -236,12 +268,13 @@ In Xcode:
   and verified with `apksigner` and `aapt`. Build outputs:
   - `android/app/build/outputs/apk/release/app-release.apk`
   - `dist/SchoolarHubUG-1.1.0.apk`
-  - SHA-256: `06249c2cd8be6f6933daf7d2e3750618e4f5892e459da9052da8bc6875075be8`
+  - SHA-256: `e500c587c3027a9d5fca30cce5367d2cddafd3337087ea018bdf4ef9f36434d4`
 - The APK bundles 32 web assets and 16/16 HTML pages with `mobile-init.js` injected,
   all 15 launcher icons and 11 splash screens, the `ic_stat_schoolar` notification icon,
   merged `POST_NOTIFICATIONS`, `BrowserControllerActivity` and notification receivers.
-- The browser test suite passes 13/13 checks with mocked native plugins (including all
-  six portals and 37 tabs).
+- The browser test suite passes 17/17 checks with mocked native plugins (including all
+  six portals and 37 tabs, the start screen, native theme, in-app PDF downloads and the
+  parent/finance/admin deposit history with failure guidance).
 - Not yet tested on a physical Android device/emulator or an iOS device/simulator because
   none is available in this environment. Before publishing, install the APK on a real phone,
   confirm sign-in, notifications permission/channel delivery, tab paging, NardoPay browser

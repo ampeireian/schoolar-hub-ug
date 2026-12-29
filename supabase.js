@@ -1423,6 +1423,30 @@ async function getPaymentByProviderReference(providerReference) {
   });
 }
 
+async function getPaymentByProviderLinkId(linkId) {
+  const id = String(linkId || '').trim();
+  if (!id) return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payments where provider_link_id = $1 limit 1', [id]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.payments.find(function (p) { return String(p.provider_link_id || '') === id; });
+    return row ? clone(row) : null;
+  });
+}
+
+async function getPaymentByProviderLinkCode(linkCode) {
+  const code = String(linkCode || '').trim();
+  if (!code) return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.payments where provider_link_code = $1 limit 1', [code]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.payments.find(function (p) { return String(p.provider_link_code || '') === code; });
+    return row ? clone(row) : null;
+  });
+}
+
 async function updatePaymentByReference(referenceId, patch) {
   const ref = String(referenceId || '').trim();
   const cleanPatch = pick(patch || {}, [
@@ -1581,6 +1605,18 @@ async function getSubscriptionByReference(referenceId) {
     return result.rows[0] || null;
   }, async function () {
     const row = memStore.subscriptions.find(function (s) { return String(s.reference_id) === ref; });
+    return row ? clone(row) : null;
+  });
+}
+
+async function getSubscriptionByProviderReference(providerReference) {
+  const ref = String(providerReference || '').trim();
+  if (!ref) return null;
+  return withLive(async function (pool) {
+    const result = await pool.query('select * from public.subscriptions where provider_reference = $1 limit 1', [ref]);
+    return result.rows[0] || null;
+  }, async function () {
+    const row = memStore.subscriptions.find(function (s) { return String(s.provider_reference || '') === ref; });
     return row ? clone(row) : null;
   });
 }
@@ -3018,6 +3054,8 @@ module.exports = {
   createPayment,
   getPaymentByReference,
   getPaymentByProviderReference,
+  getPaymentByProviderLinkId,
+  getPaymentByProviderLinkCode,
   updatePaymentByReference,
   listAllPayments,
   createPaymentReceipt,
@@ -3031,6 +3069,7 @@ module.exports = {
   /* parent term subscriptions */
   createSubscription,
   getSubscriptionByReference,
+  getSubscriptionByProviderReference,
   updateSubscriptionByReference,
   getActiveSubscriptionForParent,
   listSubscriptionsByParent,

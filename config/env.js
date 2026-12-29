@@ -34,6 +34,44 @@ function parseOrigins(value) {
 
 const tokenSecret = clean(process.env.TOKEN_SECRET) || crypto.randomBytes(48).toString('hex');
 
+const NARDO_CREATE_LINK_API_URL = 'https://mczqwqsvumfsneoknlep.supabase.co/functions/v1/create-payment-link-api';
+const nardoConfigWarnings = [];
+
+/* NardoPay's create-payment-link API is a Supabase function. Public /p/...
+ * storefront URLs cannot create checkout links (they only render a static
+ * page), so reject them early instead of silently returning a broken link. */
+function resolveNardoLinkUrl(value, name) {
+  const raw = clean(value);
+  if (!raw) return NARDO_CREATE_LINK_API_URL;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch (err) {
+    nardoConfigWarnings.push(name + ' is not a valid URL; using the NardoPay create-payment-link API instead.');
+    return NARDO_CREATE_LINK_API_URL;
+  }
+  const isHttp = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  const isStorefront = /(^|\.)nardopay\.com$/i.test(parsed.hostname) && /^\/p(?:\/|$)/i.test(parsed.pathname);
+  if (!isHttp || isStorefront) {
+    nardoConfigWarnings.push(name + ' points to a NardoPay storefront page instead of the create-payment-link API; using ' + NARDO_CREATE_LINK_API_URL + ' instead.');
+    return NARDO_CREATE_LINK_API_URL;
+  }
+  return raw;
+}
+
+/* NardoPay API keys carry their mode: np_live_... creates live checkouts and
+ * webhooks must report livemode: true; np_test_... must report livemode: false. */
+function nardoLivemodeForKey(apiKey) {
+  const key = clean(apiKey);
+  if (/^np_live_/i.test(key)) return true;
+  if (/^np_test_/i.test(key)) return false;
+  return null;
+}
+
+if (nardoConfigWarnings.length) {
+  nardoConfigWarnings.forEach(function (warning) { console.warn('[config] ' + warning); });
+}
+
 const env = {
   PORT: parseListenTarget(process.env.PORT, 3000),
   NODE_ENV: clean(process.env.NODE_ENV) || 'development',
@@ -87,9 +125,10 @@ const env = {
 
   /* NardoPay payment aggregator (deposits only; withdrawals are recorded manually). */
   NARDOPAY_API_KEY: clean(process.env.NARDOPAY_API_KEY),
-  NARDOPAY_CREATE_LINK_URL: String(process.env.NARDOPAY_CREATE_LINK_URL || '').trim(),
+  NARDOPAY_CREATE_LINK_URL: resolveNardoLinkUrl(process.env.NARDOPAY_CREATE_LINK_URL, 'NARDOPAY_CREATE_LINK_URL'),
   NARDOPAY_WEBHOOK_SECRET: clean(process.env.NARDOPAY_WEBHOOK_SECRET),
   NARDOPAY_WEBHOOK_URL: clean(process.env.NARDOPAY_WEBHOOK_URL) || 'https://schoolarhubug.com/api/payments/nardo-webhook',
+  NARDOPAY_CONFIG_WARNINGS: nardoConfigWarnings,
 
   /* NardoPay fixed parent term subscription (unlocks parent + linked students
    * while the platform is locked). Only parents pay. */
@@ -97,9 +136,13 @@ const env = {
   NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET: clean(process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET),
   NARDOPAY_SUBSCRIPTION_WEBHOOK_URL: clean(process.env.NARDOPAY_SUBSCRIPTION_WEBHOOK_URL) ||
     'https://schoolarhubug.com/api/payments/nardo-subscription-webhook',
-  NARDOPAY_SUBSCRIPTION_LINK_URL: String(process.env.NARDOPAY_SUBSCRIPTION_LINK_URL || '').trim(),
+  NARDOPAY_SUBSCRIPTION_LINK_URL: resolveNardoLinkUrl(process.env.NARDOPAY_SUBSCRIPTION_LINK_URL, 'NARDOPAY_SUBSCRIPTION_LINK_URL'),
   SUBSCRIPTION_FEE_UGX: Math.max(1, Math.round(Number(process.env.SUBSCRIPTION_FEE_UGX) || 5000)),
   SUBSCRIPTION_TERM_DAYS: Math.max(1, Math.min(366, parseInt(process.env.SUBSCRIPTION_TERM_DAYS, 10) || 120))
 };
+
+/* Helper used by payment routes to validate create-link responses and webhook
+ * livemode flags against the API key mode. */
+env.nardoLivemodeForKey = nardoLivemodeForKey;
 
 module.exports = env;

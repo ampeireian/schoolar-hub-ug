@@ -12,6 +12,9 @@
  *   4. Uncached GETs and all mutations are rejected with clear 503 JSON errors.
  *   5. The offline banner and back-online banner behave correctly.
  *   6. Cache entries are isolated per signed-in session.
+ *   7. Native-only features: start-screen intent + Next, distinct app GUI
+ *      that keeps the original logo, local notifications, per-tab portal
+ *      pages, NardoPay native browser, in-app sign-in and in-app downloads.
  */
 
 const assert = require('assert');
@@ -60,6 +63,35 @@ const STUDENT = {
   email: 'student@example.test'
 };
 const TOKEN = 'test-token-abcdef123456';
+const PARENT = {
+  id: 9,
+  username: 'Test Parent',
+  role: 'PARENT',
+  school_code: 'SCH-001',
+  school_name: 'KATARGA PRIMARY SCHOOL',
+  phone_verified: true,
+  phone_number: '0700999999',
+  email: 'parent@example.test'
+};
+const PARENT_TOKEN = 'parent-token-abcdef123456';
+const FINANCE = {
+  id: 10,
+  username: 'Test Finance',
+  role: 'FINANCE_ADMIN',
+  school_code: 'SCH-001',
+  school_name: 'KATARGA PRIMARY SCHOOL',
+  phone_verified: true
+};
+const FINANCE_TOKEN = 'finance-token-abcdef123456';
+const ADMIN = {
+  id: 11,
+  username: 'Test Admin',
+  role: 'ADMIN',
+  school_code: '',
+  school_name: 'Schoolar Hub UG',
+  phone_verified: true
+};
+const ADMIN_TOKEN = 'admin-token-abcdef123456';
 
 const results = [];
 function check(name, detail) {
@@ -420,6 +452,261 @@ function check(name, detail) {
     assert.strictEqual(loginSession.token, 'login-token-abcdef123456', 'sign-in should use the live login API from inside the app');
     assert.strictEqual(loginSession.user && loginSession.user.role, 'STUDENT');
     check('Sign-in and site links stay inside the app', 'schools page sign-in link opened bundled login.html and signed in to student portal');
+
+    // -------- 1g. Native start screen and distinct app GUI -----------------
+    /* A fresh install has no signed-in session and no saved intent yet. Only
+     * the session keys are cleared so cached dashboard data stays intact for
+     * the offline checks that run later. */
+    await page.evaluate(() => {
+      localStorage.removeItem('schoolarUser');
+      localStorage.removeItem('schoolarToken');
+      localStorage.removeItem('schoolarNativeIntent:v1');
+    });
+    const onboardPage = await browser.newPage();
+    const onboardErrors = [];
+    onboardPage.on('pageerror', (err) => onboardErrors.push(String(err)));
+    await onboardPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    try {
+      await onboardPage.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
+      await onboardPage.waitForFunction(() => !!document.getElementById('schoolar-onboarding'), { timeout: 15000 });
+      await onboardPage.waitForFunction(() => {
+        const img = document.querySelector('.schoolar-onboarding-logo');
+        return !!img && img.complete && img.naturalWidth > 0;
+      }, { timeout: 10000 });
+      const startScreen = await onboardPage.evaluate(() => {
+        const overlay = document.getElementById('schoolar-onboarding');
+        const img = overlay.querySelector('.schoolar-onboarding-logo');
+        const rootStyle = getComputedStyle(document.documentElement);
+        return {
+          title: (document.getElementById('schoolarOnboardingTitle') || {}).textContent || '',
+          prompt: (overlay.querySelector('p') || {}).textContent || '',
+          options: Array.from(document.querySelectorAll('input[name="schoolarIntent"]')).map((input) => input.value),
+          nextLabel: ((document.getElementById('schoolarOnboardingNext') || {}).textContent || '').trim(),
+          logo: img ? img.getAttribute('src') : '',
+          logoLoaded: !!img && img.complete && img.naturalWidth > 0,
+          visible: getComputedStyle(overlay).display !== 'none',
+          htmlClass: document.documentElement.classList.contains('schoolar-native-app'),
+          bodyClass: document.body.classList.contains('schoolar-native-app'),
+          themeInjected: !!document.getElementById('schoolar-native-theme-style'),
+          accent: rootStyle.getPropertyValue('--color-accent-primary').trim(),
+          forest: rootStyle.getPropertyValue('--color-forest').trim(),
+          brandLogo: Array.from(document.querySelectorAll('.brand-mark-logo img')).some((el) => /logo\.png/.test(el.getAttribute('src') || ''))
+        };
+      });
+      assert.strictEqual(startScreen.title, 'What do you want to use the app for?');
+      assert(/Pick your main goal and tap Next/.test(startScreen.prompt));
+      assert(startScreen.options.indexOf('student') !== -1 && startScreen.options.indexOf('parent') !== -1 && startScreen.options.indexOf('teacher') !== -1 && startScreen.options.indexOf('admin') !== -1 && startScreen.options.indexOf('browse') !== -1, 'intent options should cover all roles');
+      assert.strictEqual(startScreen.nextLabel, 'Next');
+      assert(/logo\.png/.test(startScreen.logo) && startScreen.logoLoaded, 'start screen should show the original loaded logo');
+      assert(startScreen.visible && startScreen.htmlClass && startScreen.bodyClass && startScreen.themeInjected, 'native theme and start screen should be active');
+      assert.strictEqual(startScreen.accent, '#0f766e', 'native app should override accent token');
+      assert.strictEqual(startScreen.forest, '#1d4ed8', 'native app should override forest token');
+      assert(startScreen.brandLogo, 'original logo branding should remain in the app chrome');
+      await onboardPage.screenshot({ path: path.join(artifacts, 'native-start-screen.png') });
+
+      await onboardPage.evaluate(() => {
+        const radio = document.querySelector('input[name="schoolarIntent"][value="parent"]');
+        radio.checked = true;
+        document.getElementById('schoolarOnboardingNext').click();
+      });
+      await onboardPage.waitForFunction(() => location.pathname === '/login.html', { timeout: 15000 });
+      await onboardPage.waitForFunction(() => document.body.classList.contains('schoolar-native-app'), { timeout: 10000 });
+      const afterNext = await onboardPage.evaluate(() => ({
+        url: location.href,
+        intent: localStorage.getItem('schoolarNativeIntent:v1'),
+        hasOnboarding: !!document.getElementById('schoolar-onboarding'),
+        themeInjected: !!document.getElementById('schoolar-native-theme-style'),
+        bodyBackground: getComputedStyle(document.body).backgroundImage,
+        logo: Array.from(document.querySelectorAll('img')).some((img) => /logo\.png/.test(img.getAttribute('src') || '')),
+        authEmblemLoaded: Array.from(document.querySelectorAll('.auth-emblem img')).some((img) => img.complete && img.naturalWidth > 0)
+      }));
+      assert.strictEqual(afterNext.url, base + '/login.html?intent=parent');
+      assert.strictEqual(afterNext.intent, 'parent', 'chosen intent should be saved on the device');
+      assert.strictEqual(afterNext.hasOnboarding, false, 'start screen should close after Next');
+      assert(afterNext.themeInjected && /linear-gradient/.test(afterNext.bodyBackground), 'distinct native app background should apply on login');
+      assert(afterNext.logo && afterNext.authEmblemLoaded, 'original logo should load on the native login page');
+      await onboardPage.reload({ waitUntil: 'domcontentloaded' });
+      await onboardPage.waitForFunction(() => document.body.classList.contains('schoolar-native-app'), { timeout: 10000 });
+      const afterReload = await onboardPage.evaluate(() => ({ hasOnboarding: !!document.getElementById('schoolar-onboarding'), intent: localStorage.getItem('schoolarNativeIntent:v1') }));
+      assert.strictEqual(afterReload.hasOnboarding, false, 'start screen should not ask again after an intent was saved');
+      assert.strictEqual(afterReload.intent, 'parent');
+      assert.strictEqual(onboardErrors.length, 0, 'start screen errors: ' + onboardErrors.join(' | '));
+      check('Native start screen asks what the app is for, saves intent and opens the right page', 'Next -> login.html?intent=parent; distinct app GUI keeps the original logo');
+    } finally {
+      await onboardPage.close();
+    }
+
+    // -------- 1h. In-app downloaded files stay inside the app --------------
+    const downloadPage = await browser.newPage();
+    const downloadErrors = [];
+    downloadPage.on('pageerror', (err) => downloadErrors.push(String(err)));
+    await downloadPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await downloadPage.evaluateOnNewDocument((parent, token) => {
+      try {
+        localStorage.setItem('schoolarUser', JSON.stringify(parent));
+        localStorage.setItem('schoolarToken', token);
+        localStorage.setItem('schoolarNativeIntent:v1', 'parent');
+      } catch (e) { /* about:blank */ }
+    }, PARENT, PARENT_TOKEN);
+    try {
+      await downloadPage.goto(base + '/parent.html', { waitUntil: 'domcontentloaded' });
+      await downloadPage.waitForFunction(() => /NP-TEST-1/.test((document.getElementById('parentDepositsBody') || {}).textContent || ''), { timeout: 15000 });
+      await downloadPage.evaluate(() => { document.querySelector('#portalSidebar a.side-link[href="#wallet"]').click(); });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      const depositView = await downloadPage.evaluate(() => {
+        const btn = document.querySelector('#parentDepositsBody .js-download-receipt');
+        const guidance = document.getElementById('parentDepositGuidance');
+        return {
+          active: document.body.getAttribute('data-active-page'),
+          rowText: (document.getElementById('parentDepositsBody') || {}).textContent || '',
+          guidanceVisible: !!guidance && !guidance.hidden && getComputedStyle(guidance).display !== 'none',
+          guidanceText: guidance ? guidance.textContent : '',
+          buttonText: btn ? btn.textContent.trim() : '',
+          buttonVisible: !!btn && btn.getClientRects().length > 0,
+          sidebarLogo: Array.from(document.querySelectorAll('.portal-sidebar .brand-mark-logo img')).some((img) => /logo\.png/.test(img.getAttribute('src') || '')),
+          nativeClass: document.documentElement.classList.contains('schoolar-native-app')
+        };
+      });
+      assert.strictEqual(depositView.active, 'wallet', 'deposits section should open with the wallet tab');
+      assert(/NP-TEST-1/.test(depositView.rowText) && /UGX 1,840/.test(depositView.rowText), 'deposit history should show the friendly reference and credited net');
+      assert(/NP-TEST-2/.test(depositView.rowText) && /CREDIT PENDING/.test(depositView.rowText), 'credited-but-uncredited deposit should be flagged CREDIT PENDING');
+      assert(/NP-TEST-3/.test(depositView.rowText) && /FAILED/.test(depositView.rowText), 'failed deposit should be listed as FAILED');
+      assert(/email schoolarhubug@gmail[.]com/.test(depositView.rowText), 'failed/uncredited rows should show the support next step');
+      assert(depositView.guidanceVisible && /has not been credited yet/.test(depositView.guidanceText), 'guidance card should explain the uncredited deposit');
+      assert(/Do not pay twice/.test(depositView.guidanceText) && /NP-TEST-2/.test(depositView.guidanceText), 'guidance card should give clear next steps and the friendly reference');
+      assert.strictEqual(depositView.buttonText, 'Download receipt (PDF)');
+      assert(depositView.buttonVisible, 'receipt download button should be visible on the wallet page');
+      assert(depositView.sidebarLogo && depositView.nativeClass, 'original logo and native theme should be applied on the parent portal');
+
+      await downloadPage.evaluate(() => { document.querySelector('#parentDepositsBody .js-download-receipt').click(); });
+      await downloadPage.waitForFunction(() => {
+        const count = document.getElementById('schoolar-downloads-count');
+        return !!count && count.textContent === '1';
+      }, { timeout: 10000 });
+      const savedState = await downloadPage.evaluate(async () => {
+        const files = await window.SchoolarMobile.getDownloads();
+        const stored = await new Promise((resolve) => {
+          const open = window.indexedDB.open('schoolar_mobile_downloads', 1);
+          open.onerror = () => resolve(null);
+          open.onsuccess = () => {
+            try {
+              const db = open.result;
+              const req = db.transaction('files', 'readonly').objectStore('files').getAll();
+              req.onerror = () => resolve(null);
+              req.onsuccess = () => {
+                const item = (req.result || [])[0];
+                if (!item || !item.blob) { resolve(null); return; }
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const bytes = new Uint8Array(reader.result);
+                  let head = '';
+                  for (let i = 0; i < Math.min(5, bytes.length); i += 1) head += String.fromCharCode(bytes[i]);
+                  resolve({ name: item.name, mime: item.mime, size: item.size, head, reference: 'NP-TEST-1' });
+                };
+                reader.onerror = () => resolve({ name: item.name, mime: item.mime, size: item.size, head: '' });
+                reader.readAsArrayBuffer(item.blob);
+              };
+            } catch (e) { resolve(null); }
+          };
+        });
+        document.getElementById('schoolar-downloads-fab').click();
+        const panel = document.getElementById('schoolar-downloads-panel');
+        return {
+          files,
+          stored,
+          countText: (document.getElementById('schoolar-downloads-count') || {}).textContent || '',
+          panelVisible: !!panel && !panel.hidden && getComputedStyle(panel).display !== 'none',
+          listText: (document.getElementById('schoolar-downloads-list') || {}).textContent || '',
+          fabText: (document.getElementById('schoolar-downloads-fab') || {}).textContent || ''
+        };
+      });
+      assert.strictEqual(savedState.files.length, 1, 'receipt should be saved in the in-app download store');
+      assert.strictEqual(savedState.files[0].name, 'SchoolarHub-Receipt-NP-TEST-1.pdf');
+      assert.strictEqual(savedState.files[0].mime, 'application/pdf');
+      assert(savedState.stored && savedState.stored.head === '%PDF-', 'saved receipt blob should contain real PDF bytes inside IndexedDB');
+      assert(/In-app downloads/.test(savedState.fabText) || /Downloads/.test(savedState.fabText));
+      assert(savedState.panelVisible && /SchoolarHub-Receipt-NP-TEST-1\.pdf/.test(savedState.listText), 'Downloads panel should list the saved receipt inside the app');
+      await downloadPage.screenshot({ path: path.join(artifacts, 'native-downloads-panel.png') });
+
+      await downloadPage.evaluate(() => { document.querySelector('.schoolar-download-open').click(); });
+      await downloadPage.waitForFunction(() => !!document.getElementById('schoolar-download-viewer'), { timeout: 10000 });
+      const viewerState = await downloadPage.evaluate(() => ({
+        exists: !!document.getElementById('schoolar-download-viewer'),
+        hasFrame: !!document.querySelector('#schoolar-download-viewer iframe'),
+        title: (document.querySelector('#schoolar-download-viewer strong') || {}).textContent || ''
+      }));
+      assert(viewerState.exists && viewerState.hasFrame && /NP-TEST-1/.test(viewerState.title), 'in-app viewer should open the saved PDF without leaving the app');
+      await downloadPage.evaluate(() => { document.getElementById('schoolar-download-viewer-close').click(); });
+
+      await downloadPage.evaluate(() => { document.querySelector('.schoolar-download-remove').click(); });
+      await downloadPage.waitForFunction(() => {
+        const count = document.getElementById('schoolar-downloads-count');
+        return !!count && count.textContent === '0';
+      }, { timeout: 10000 });
+      const removedState = await downloadPage.evaluate(async () => ({
+        files: await window.SchoolarMobile.getDownloads(),
+        listText: (document.getElementById('schoolar-downloads-list') || {}).textContent || ''
+      }));
+      assert.strictEqual(removedState.files.length, 0, 'removing a download should clear it from the app store');
+      assert(/No downloaded files yet/.test(removedState.listText));
+      assert.strictEqual(downloadErrors.length, 0, 'download page errors: ' + downloadErrors.join(' | '));
+      check('Downloaded receipts stay inside the app as real PDF files', 'PDF saved to in-app IndexedDB, listed and opened inside the Downloads panel, then removed');
+    } finally {
+      await downloadPage.close();
+    }
+
+    // -------- 1i. Finance and admin deposit history + guidance ------------
+    async function checkPortalDeposits(portal, user, token, expectedLink, rowId, guidanceId) {
+      const portalPage = await browser.newPage();
+      const errors = [];
+      portalPage.on('pageerror', (err) => errors.push(String(err)));
+      await portalPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await portalPage.evaluateOnNewDocument((sessionUser, sessionToken) => {
+        try {
+          localStorage.setItem('schoolarUser', JSON.stringify(sessionUser));
+          localStorage.setItem('schoolarToken', sessionToken);
+          localStorage.setItem('schoolarNativeIntent:v1', 'admin');
+        } catch (e) { /* about:blank */ }
+      }, user, token);
+      try {
+        await portalPage.goto(base + '/' + portal + '.html', { waitUntil: 'domcontentloaded' });
+        await portalPage.waitForFunction((bodyId) => /NP-TEST-1/.test((document.getElementById(bodyId) || {}).textContent || ''), { timeout: 15000 }, rowId);
+        await portalPage.evaluate((href) => {
+          const link = document.querySelector('#portalSidebar a.side-link[href="' + href + '"]');
+          if (link) link.click();
+        }, expectedLink);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const state = await portalPage.evaluate((bodyId, guideId) => {
+          const body = document.getElementById(bodyId);
+          const guide = document.getElementById(guideId);
+          const visibleRows = body ? Array.from(body.querySelectorAll('tr')).filter((tr) => tr.getClientRects().length > 0).length : 0;
+          const btn = body ? body.querySelector('.js-download-receipt') : null;
+          return {
+            active: document.body.getAttribute('data-active-page'),
+            text: body ? body.textContent : '',
+            visibleRows,
+            buttonText: btn ? btn.textContent.trim() : '',
+            guideVisible: !!guide && !guide.hidden && getComputedStyle(guide).display !== 'none',
+            guideText: guide ? guide.textContent : '',
+            nativeClass: document.documentElement.classList.contains('schoolar-native-app')
+          };
+        }, rowId, guidanceId);
+        assert.strictEqual(state.active, expectedLink.slice(1), portal + ' deposit history should open on its sidebar tab');
+        assert(/NP-TEST-1/.test(state.text) && /NP-TEST-2/.test(state.text) && /NP-TEST-3/.test(state.text), portal + ' should list all deposit references');
+        assert(/Test Student/.test(state.text) && /SCH-001/.test(state.text), portal + ' deposit table should show the account and school');
+        assert(/CREDIT PENDING/.test(state.text) && /FAILED/.test(state.text), portal + ' should flag uncredited and failed deposits');
+        assert.strictEqual(state.buttonText, 'Download receipt (PDF)', portal + ' should offer a receipt button only for the credited deposit');
+        assert(state.visibleRows >= 3, portal + ' deposit rows should be visible');
+        assert(state.guideVisible && /has not been credited yet/.test(state.guideText) && /Do not pay twice/.test(state.guideText), portal + ' should show clear guidance for uncredited deposits');
+        assert(state.nativeClass, portal + ' should use the native app theme');
+        assert.strictEqual(errors.length, 0, portal + ' page errors: ' + errors.join(' | '));
+        check(portal + ' deposit history shows status, receipt action and failure guidance', 'all three deposits listed with guidance and receipt button');
+      } finally {
+        await portalPage.close();
+      }
+    }
+    await checkPortalDeposits('finance', FINANCE, FINANCE_TOKEN, '#deposit', 'financeDepositsBody', 'financeDepositGuidance');
+    await checkPortalDeposits('admin', ADMIN, ADMIN_TOKEN, '#withdrawals', 'adminDepositsBody', 'adminDepositGuidance');
 
     // Restore the original test session so cached dashboard checks below use the original cache.
     await page.evaluate((student, token) => {

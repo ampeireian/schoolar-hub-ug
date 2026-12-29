@@ -742,14 +742,15 @@
       api('/api/payments/status', { method: 'POST', body: { referenceId: reference } }).then(function (res) {
         var status = String((res && res.status) || '').toUpperCase();
         var credited = !!(res && res.credited);
+        showDepositGuidance(res || { referenceId: reference, status: 'PENDING', credited: false });
         if (search.indexOf('payment=cancel') !== -1 && status !== 'SUCCESSFUL') {
           toast('Payment was cancelled. Your wallet is unchanged.', 'error');
         } else if (status === 'SUCCESSFUL' && credited) {
-          toast('Deposit confirmed by NardoPay. ' + money(res.netAmount) + ' credited.', 'success');
+          toast((res && res.message) || ('Deposit confirmed by NardoPay. ' + money(res.netAmount) + ' credited.'), 'success');
         } else if (status === 'FAILED' || status === 'EXPIRED') {
-          toast('NardoPay payment was not completed (' + status + '). Wallet unchanged.', 'error');
+          toast(((res && res.message) || ('NardoPay payment was not completed (' + status + '). Wallet unchanged.')) + ((res && res.nextStep) ? ' ' + res.nextStep : ''), 'error');
         } else {
-          toast('Payment return received (' + (status || 'pending') + ').', 'info');
+          toast(((res && res.message) || ('Payment return received (' + (status || 'pending') + ').')) + ((res && res.nextStep) ? ' ' + res.nextStep : ''), 'info');
         }
       }).catch(function () {
         /* Best effort only; do not block the dashboard. */
@@ -823,6 +824,13 @@
       toast('Allow pop-ups for this site to open NardoPay checkout in a new tab.', 'error');
       return false;
     }
+    showDepositGuidance({
+      referenceId: referenceId,
+      status: 'PENDING',
+      credited: false,
+      message: 'NardoPay checkout opened for ' + money(data.amount) + '. Your reference is ' + referenceId + '.',
+      nextStep: 'Complete payment on NardoPay. If NardoPay does not confirm within a minute, check the Deposits list below or upload your NardoPay receipt. Do not pay twice.'
+    });
     checkPendingDeposit([userId], onUpdate, { maxTries: 400, silentStart: true });
     return true;
   }
@@ -958,14 +966,17 @@
     var tries = 0;
     var settled = false;
     var timer = null;
+    var lastStatus = null;
+    var gaveUpNotified = false;
     var pollToken = { referenceId: pending.referenceId, cancel: null, nudge: null };
     pendingDepositPoll = pollToken;
 
-    function finish(message, type) {
+    function finish(message, type, source) {
       if (settled) return;
       settled = true;
       if (timer) { window.clearTimeout(timer); timer = null; }
       if (pendingDepositPoll === pollToken) pendingDepositPoll = null;
+      if (source) showDepositGuidance(source);
       clearPendingDeposit();
       toast(message, type);
       if (typeof onUpdate === 'function') onUpdate();
@@ -974,6 +985,18 @@
       if (settled) return;
       if (tries >= maxTries) {
         if (pendingDepositPoll === pollToken) pendingDepositPoll = null;
+        if (!gaveUpNotified) {
+          gaveUpNotified = true;
+          var pendingInfo = lastStatus || {
+            referenceId: pending.referenceId,
+            status: 'PENDING',
+            credited: false,
+            message: 'NardoPay has not confirmed this payment yet. Your wallet is unchanged.',
+            nextStep: 'If you completed payment, wait a minute and check the Deposits list below. If you were debited, upload your NardoPay receipt with reference ' + pending.referenceId + ' or email schoolarhubug@gmail.com. Do not pay twice.'
+          };
+          showDepositGuidance(pendingInfo);
+          toast(pendingInfo.message + ' ' + (pendingInfo.nextStep || ''), 'info');
+        }
         return;
       }
       timer = window.setTimeout(tick, intervalMs);
@@ -984,14 +1007,21 @@
       tries += 1;
       api('/api/payments/status', { method: 'POST', body: { referenceId: pending.referenceId } }).then(function (res) {
         if (settled) return;
+        if (!res || !res.status) res = { referenceId: pending.referenceId, status: 'PENDING', credited: false };
+        lastStatus = res;
+        showDepositGuidance(res);
         var status = String((res && res.status) || '').toUpperCase();
         var credited = !!(res && res.credited);
         if (status === 'SUCCESSFUL' && credited) {
-          finish('Deposit confirmed by NardoPay. ' + money(res.netAmount) + ' credited.', 'success');
+          finish((res && res.message) || ('Deposit confirmed by NardoPay. ' + money(res.netAmount) + ' credited.'), 'success', res);
+          return;
+        }
+        if (status === 'SUCCESSFUL' && !credited) {
+          finish(((res && res.message) || 'NardoPay reported this payment, but the wallet credit has not been recorded yet.') + ((res && res.nextStep) ? ' ' + res.nextStep : ''), 'error', res);
           return;
         }
         if (status === 'FAILED' || status === 'EXPIRED') {
-          finish('NardoPay payment was not completed (' + status + ').', 'error');
+          finish(((res && res.message) || ('NardoPay payment was not completed (' + status + ').')) + ((res && res.nextStep) ? ' ' + res.nextStep : ''), 'error', res);
           return;
         }
         schedule();
@@ -1619,10 +1649,20 @@
   }
 
   function triggerDownload(blob, filename) {
+    var safeName = filename || 'download';
+    /* In the Android/iOS APK every downloaded file must stay inside the app
+     * as a downloaded file. SchoolarMobile.saveDownload persists it on the
+     * device (Capacitor Filesystem when available, otherwise IndexedDB) and
+     * exposes it in the in-app Downloads panel. */
+    if (window.SchoolarMobile && typeof window.SchoolarMobile.saveDownload === 'function') {
+      try {
+        return Promise.resolve(window.SchoolarMobile.saveDownload(blob, safeName));
+      } catch (e) { /* fall through to browser download */ }
+    }
     var url = URL.createObjectURL(blob);
     var link = document.createElement('a');
     link.href = url;
-    link.download = filename || 'download';
+    link.download = safeName;
     link.rel = 'noopener';
     link.style.display = 'none';
     document.body.appendChild(link);
@@ -1631,6 +1671,7 @@
       if (link.parentNode) link.parentNode.removeChild(link);
       URL.revokeObjectURL(url);
     }, 1000);
+    return Promise.resolve();
   }
 
   function csvRowsToText(rows) {
@@ -1667,8 +1708,13 @@
             try { data = JSON.parse(text); }
             catch (e) { data = { message: text }; }
           }
-          var err = new Error(apiErrorMessage(res, data, 'Download failed with'));
+          var downloadMsg = apiErrorMessage(res, data, 'Download failed with');
+          var nextStep = data && typeof data === 'string' ? '' : (data.nextStep || (data.guidance && data.guidance.nextStep) || '');
+          if (nextStep) downloadMsg += ' ' + nextStep;
+          var err = new Error(downloadMsg);
           err.status = res.status;
+          err.code = data && data.code;
+          err.data = data;
           if (res.status === 401) {
             clearSession();
             window.location.replace('login.html');
@@ -1680,10 +1726,145 @@
       var match = /filename="?([^";]+)"?/i.exec(disposition);
       var filename = match && match[1] ? match[1] : (fallbackName || 'download');
       return res.blob().then(function (blob) {
-        triggerDownload(blob, filename);
-        return filename;
+        return Promise.resolve(triggerDownload(blob, filename)).then(function () {
+          return filename;
+        });
       });
     });
+  }
+
+  function safeDownloadFilename(name) {
+    return String(name || 'receipt').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'receipt';
+  }
+
+  function downloadReceipt(reference, btn) {
+    var ref = String(reference || '').trim();
+    if (!ref) {
+      toast('No receipt reference is available for this payment.', 'error');
+      return Promise.resolve(null);
+    }
+    var fallback = 'SchoolarHub-Receipt-' + safeDownloadFilename(ref) + '.pdf';
+    var oldLabel = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Preparing receipt...'; }
+    return downloadApi('/api/payments/receipt/' + encodeURIComponent(ref), fallback)
+      .then(function (filename) {
+        toast('Receipt saved: ' + filename, 'success');
+        return filename;
+      })
+      .catch(function (err) {
+        toast(errorMessage(err), 'error');
+        return null;
+      })
+      .then(function (result) {
+        if (btn) { btn.disabled = false; btn.textContent = oldLabel || 'Download receipt (PDF)'; }
+        return result;
+      });
+  }
+
+  function depositGuidanceInfo(source) {
+    var info = source || {};
+    var guidance = info.guidance && typeof info.guidance === 'object' ? info.guidance : {};
+    return {
+      referenceId: info.referenceId || info.reference || info.paymentReference || '',
+      status: String(info.status || '').toUpperCase(),
+      credited: info.credited === true,
+      code: info.code || guidance.code || '',
+      message: info.message || guidance.message || '',
+      nextStep: info.nextStep || guidance.nextStep || '',
+      netAmount: info.netAmount
+    };
+  }
+
+  function renderDepositGuidanceBox(el, source) {
+    if (!el) return;
+    if (!source) {
+      el.hidden = true;
+      el.innerHTML = '';
+      el.className = 'alert';
+      return;
+    }
+    var info = depositGuidanceInfo(source);
+    if (!info.message && !info.nextStep && !info.referenceId) {
+      el.hidden = true;
+      el.innerHTML = '';
+      el.className = 'alert';
+      return;
+    }
+    var credited = info.credited && info.status === 'SUCCESSFUL';
+    var tone = credited ? 'success' : (info.status === 'FAILED' ? 'error' : 'warning');
+    var html = '';
+    if (info.message) html += '<div><strong>' + esc(info.message) + '</strong></div>';
+    if (info.nextStep) html += '<div class="small mt-1">' + esc(info.nextStep) + '</div>';
+    if (info.referenceId) html += '<div class="small mt-1">Reference: <strong>' + esc(info.referenceId) + '</strong></div>';
+    if (credited && info.referenceId) {
+      html += '<div class="mt-2"><button type="button" class="btn outline sm js-download-receipt" data-reference="' + esc(info.referenceId) + '">Download receipt (PDF)</button></div>';
+    }
+    el.className = 'alert ' + tone;
+    el.innerHTML = html;
+    el.hidden = false;
+    var btn = el.querySelector('.js-download-receipt');
+    if (btn) {
+      btn.addEventListener('click', function () { downloadReceipt(btn.getAttribute('data-reference'), btn); });
+    }
+  }
+
+  function showDepositGuidance(source) {
+    ['#parentDepositGuidance', '#financeDepositGuidance', '#adminDepositGuidance'].forEach(function (sel) {
+      var el = $(sel);
+      if (el) renderDepositGuidanceBox(el, source);
+    });
+  }
+
+  function depositStatusTone(item) {
+    var status = String((item && item.status) || '').toUpperCase();
+    if (item && item.credited === true && status === 'SUCCESSFUL') return 'green';
+    if (status === 'FAILED' || status === 'EXPIRED') return 'red';
+    if (status === 'SUCCESSFUL') return 'gold';
+    return 'gold';
+  }
+
+  function depositActionHtml(item) {
+    if (item && item.credited === true && String(item.status || '').toUpperCase() === 'SUCCESSFUL') {
+      return '<button type="button" class="btn outline sm js-download-receipt" data-reference="' + esc(item.referenceId) + '">Download receipt (PDF)</button>';
+    }
+    var guidance = (item && item.guidance) || {};
+    var text = (item && (item.nextStep || item.message)) || guidance.nextStep || guidance.message || 'Waiting for NardoPay confirmation.';
+    return '<div class="cell-sub" style="white-space:normal;max-width:340px;">' + esc(text) + '</div>';
+  }
+
+  function bindReceiptButtons(container) {
+    if (!container) return;
+    $$('.js-download-receipt', container).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        downloadReceipt(btn.getAttribute('data-reference'), btn);
+      });
+    });
+  }
+
+  function renderDepositTable(body, rows, opts) {
+    if (!body) return;
+    var options = opts || {};
+    var columns = options.showAccount ? 7 : 6;
+    var list = Array.isArray(rows) ? rows : [];
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="' + columns + '"><div class="empty">No NardoPay deposits yet. Start a deposit to see its status and receipt here.</div></td></tr>';
+      return;
+    }
+    body.innerHTML = list.map(function (item) {
+      var status = String(item.status || 'PENDING').toUpperCase();
+      var tone = depositStatusTone(item);
+      var credited = item.credited === true && status === 'SUCCESSFUL';
+      return '<tr>' +
+        '<td class="nowrap">' + esc(shortDateTime(item.completedAt || item.createdAt)) + '</td>' +
+        '<td><div class="cell-main">' + esc(item.referenceId || '-') + '</div></td>' +
+        (options.showAccount ? '<td><div class="cell-main">' + esc(item.targetName || 'Account') + '</div>' + (item.schoolCode ? '<div class="cell-sub">' + esc(item.schoolCode) + '</div>' : '') + '</td>' : '') +
+        '<td class="num">' + esc(money(item.amount)) + '</td>' +
+        '<td class="num strong">' + esc(money(item.netAmount)) + '</td>' +
+        '<td><span class="badge ' + tone + '">' + esc(status === 'SUCCESSFUL' && !credited ? 'CREDIT PENDING' : (status || 'PENDING')) + '</span></td>' +
+        '<td>' + depositActionHtml(item) + '</td>' +
+      '</tr>';
+    }).join('');
+    bindReceiptButtons(body);
   }
 
   /* ------------------------------------------------------------------ */
@@ -3747,7 +3928,7 @@
 
     var state = {
       user: user, children: [], childWallets: {}, selectedChildId: null,
-      requests: [], transactions: [], chatMessages: [], loadToken: 0, txToken: 0,
+      requests: [], transactions: [], deposits: [], chatMessages: [], loadToken: 0, txToken: 0,
       chatContacts: [], chatTargetId: null, performance: null, classFilter: '',
       refreshing: false, chatLoading: false
     };
@@ -4176,7 +4357,8 @@
           return parentApi('/api/users/' + encodeURIComponent(c.id) + '/wallet').catch(function () { return null; });
         });
         var contactsCall = parentApi('/api/chat/contacts').catch(function () { return []; });
-        return Promise.all([Promise.all(walletRequests), parentApi('/api/users/' + encodeURIComponent(user.id) + '/withdrawal-requests'), contactsCall]);
+        var depositsCall = parentApi('/api/payments/deposits').catch(function () { return { deposits: [] }; });
+        return Promise.all([Promise.all(walletRequests), parentApi('/api/users/' + encodeURIComponent(user.id) + '/withdrawal-requests'), contactsCall, depositsCall]);
       }).then(function (results) {
         var wallets = results[0] || [];
         state.childWallets = {};
@@ -4185,6 +4367,8 @@
         });
         state.requests = Array.isArray(results[1]) ? results[1] : [];
         var contacts = Array.isArray(results[2]) ? results[2] : [];
+        var depositData = results[3] || {};
+        state.deposits = Array.isArray(depositData) ? depositData : (Array.isArray(depositData.deposits) ? depositData.deposits : []);
         contacts = contacts.slice();
         state.children.forEach(function (c) {
           if (!contacts.some(function (x) { return sameId(x.id, c.id); })) {
@@ -4201,6 +4385,7 @@
         populateChatTargets();
         renderStats();
         renderRequests();
+        renderParentDeposits();
         if (state.selectedChildId) selectChild(state.selectedChildId);
         else { renderChildren(); renderNoChild(); renderChat(); }
         state.refreshing = false;
@@ -4208,6 +4393,15 @@
         state.refreshing = false;
         parentToastError(err);
       });
+    }
+
+    function renderParentDeposits() {
+      var list = state.deposits || [];
+      renderDepositTable($('#parentDepositsBody'), list, { showAccount: false });
+      var box = $('#parentDepositGuidance');
+      if (!box) return;
+      var active = list.find(function (d) { return !(d.credited === true && String(d.status || '').toUpperCase() === 'SUCCESSFUL'); });
+      renderDepositGuidanceBox(box, active || list[0] || null);
     }
 
     function openDepositModal() {
@@ -4517,6 +4711,8 @@
     if (depositBtn) depositBtn.addEventListener('click', openDepositModal);
     var uploadReceiptBtn = $('#uploadReceiptBtn');
     if (uploadReceiptBtn) uploadReceiptBtn.addEventListener('click', openReceiptModal);
+    var parentDepositsRefreshBtn = $('#parentDepositsRefreshBtn');
+    if (parentDepositsRefreshBtn) parentDepositsRefreshBtn.addEventListener('click', function () { refreshParent(); });
     var parentQuizReportBtn = $('#parentQuizReportBtn');
     if (parentQuizReportBtn) {
       parentQuizReportBtn.addEventListener('click', function () {
@@ -6106,7 +6302,7 @@
     if (!user) return;
 
     var state = {
-      user: user, summary: null, schools: [], users: [], withdrawals: [], devSummary: null, devLogs: [],
+      user: user, summary: null, schools: [], users: [], withdrawals: [], deposits: [], devSummary: null, devLogs: [],
       locked: false, lockState: null, schoolFilter: '', roleFilter: '', search: '',
       withdrawStatusFilter: '', withdrawSearch: '', selectedUserIds: {}, revocations: []
     };
@@ -6459,6 +6655,15 @@
       });
     }
 
+    function renderAdminDeposits() {
+      var list = state.deposits || [];
+      renderDepositTable($('#adminDepositsBody'), list, { showAccount: true });
+      var box = $('#adminDepositGuidance');
+      if (!box) return;
+      var active = list.find(function (d) { return !(d.credited === true && String(d.status || '').toUpperCase() === 'SUCCESSFUL'); });
+      renderDepositGuidanceBox(box, active || list[0] || null);
+    }
+
     function refreshAll() {
       return Promise.all([
         api('/api/dashboard/summary'),
@@ -6468,7 +6673,8 @@
         api('/api/dashboard/developer'),
         api('/api/dashboard/developer/logs'),
         api('/api/admin/lock/status', { auth: false }),
-        api('/api/payments/revocations').catch(function () { return []; })
+        api('/api/payments/revocations').catch(function () { return []; }),
+        api('/api/payments/deposits').catch(function () { return { deposits: [] }; })
       ]).then(function (results) {
         state.summary = results[0] || {};
         state.schools = Array.isArray(results[1]) ? results[1] : [];
@@ -6483,6 +6689,8 @@
         state.devLogs = Array.isArray(results[5]) ? results[5] : [];
         state.lockState = results[6] || {};
         state.revocations = Array.isArray(results[7]) ? results[7] : [];
+        var depositData = results[8] || {};
+        state.deposits = Array.isArray(depositData) ? depositData : (Array.isArray(depositData.deposits) ? depositData.deposits : []);
         renderStats();
         renderLock();
         renderSchools();
@@ -6492,10 +6700,14 @@
         renderDeveloper();
         populateRevokeStudents();
         renderRevocations();
+        renderAdminDeposits();
       }).catch(function (err) {
         toast(errorMessage(err), 'error');
       });
     }
+
+    var adminDepositsRefreshBtn = $('#adminDepositsRefreshBtn');
+    if (adminDepositsRefreshBtn) adminDepositsRefreshBtn.addEventListener('click', function () { refreshAll(); });
 
     var lockBtn = $('#lockToggleBtn');
     if (lockBtn) lockBtn.addEventListener('click', onLockToggle);
@@ -6887,7 +7099,7 @@
     if (!user) return;
 
     var state = {
-      user: user, school: null, users: [], wallets: {}, withdrawals: [],
+      user: user, school: null, users: [], wallets: {}, withdrawals: [], deposits: [],
       studentSearch: '', withdrawStatusFilter: '', withdrawSearch: '',
       manualGrant: { studentId: null, expiresAt: null },
       chatContacts: [], chatTargetId: null, chatMessages: [], chatLoading: false
@@ -7042,6 +7254,15 @@
       }));
     }
 
+    function renderFinanceDeposits() {
+      var list = state.deposits || [];
+      renderDepositTable($('#financeDepositsBody'), list, { showAccount: true });
+      var box = $('#financeDepositGuidance');
+      if (!box) return;
+      var active = list.find(function (d) { return !(d.credited === true && String(d.status || '').toUpperCase() === 'SUCCESSFUL'); });
+      renderDepositGuidanceBox(box, active || list[0] || null);
+    }
+
     function refreshFinance() {
       var schoolCall = schoolCode
         ? api('/api/schools/' + encodeURIComponent(schoolCode))
@@ -7049,7 +7270,8 @@
       return Promise.all([
         schoolCall,
         api('/api/users'),
-        api('/api/payments/withdraw-requests')
+        api('/api/payments/withdraw-requests'),
+        api('/api/payments/deposits').catch(function () { return { deposits: [] }; })
       ]).then(function (results) {
         state.school = results[0] || null;
         if (state.school && state.school.name) {
@@ -7059,16 +7281,22 @@
         }
         state.users = Array.isArray(results[1]) ? results[1] : [];
         state.withdrawals = Array.isArray(results[2]) ? results[2] : [];
+        var depositData = results[3] || {};
+        state.deposits = Array.isArray(depositData) ? depositData : (Array.isArray(depositData.deposits) ? depositData.deposits : []);
         return loadWallets(students());
       }).then(function () {
         populateStudentSelect();
         renderStats();
         renderStudents();
         renderWithdrawals();
+        renderFinanceDeposits();
       }).catch(function (err) {
         toast(errorMessage(err), 'error');
       });
     }
+
+    var financeDepositsRefreshBtn = $('#financeDepositsRefreshBtn');
+    if (financeDepositsRefreshBtn) financeDepositsRefreshBtn.addEventListener('click', function () { refreshFinance(); });
 
     var depositForm = $('#financeDepositForm');
     if (depositForm) {
@@ -7302,13 +7530,16 @@
       if (!body) return;
       var rows = (data && Array.isArray(data.results)) ? data.results : [];
       if (!rows.length) {
-        body.innerHTML = '<tr><td colspan="7"><div class="empty">No transactions matched that search.</div></td></tr>';
+        body.innerHTML = '<tr><td colspan="8"><div class="empty">No transactions matched that search.</div></td></tr>';
         return;
       }
       body.innerHTML = rows.map(function (r) {
         var user = r.user || {};
         var status = String(r.status || '').toUpperCase();
-        var tone = status === 'COMPLETED' || status === 'POSTED' || status === 'SUCCESS' ? 'green' : (status === 'FAILED' || status === 'REVERSED' ? 'gold' : 'blue');
+        var tone = status === 'COMPLETED' || status === 'POSTED' || status === 'SUCCESS' || status === 'SUCCESSFUL' ? 'green' : (status === 'FAILED' || status === 'REVERSED' ? 'gold' : 'blue');
+        var receiptCell = (r.kind === 'NARDO_DEPOSIT' && r.credited === true && r.receipt_path)
+          ? '<button type="button" class="btn outline sm js-download-receipt" data-reference="' + esc(r.reference) + '">Download receipt (PDF)</button>'
+          : '<div class="cell-sub" style="white-space:normal;max-width:240px;">' + esc((r.guidance && (r.guidance.nextStep || r.guidance.message)) || '—') + '</div>';
         return '<tr>' +
           '<td><div class="small">' + esc(shortDateTime(r.created_at)) + '</div></td>' +
           '<td><span class="badge blue">' + esc(r.record_type || r.kind || 'Transaction') + '</span></td>' +
@@ -7317,8 +7548,10 @@
           '<td>' + esc(r.phone || '—') + '</td>' +
           '<td class="num"><div class="cell-main">' + esc(money(r.amount)) + '</div><div class="cell-sub">fee ' + esc(money(r.fee || 0)) + '</div></td>' +
           '<td><span class="badge ' + tone + '">' + esc(status || '—') + '</span></td>' +
+          '<td>' + receiptCell + '</td>' +
         '</tr>';
       }).join('');
+      bindReceiptButtons(body);
     }
 
     var searchForm = $('#financeSearchForm');

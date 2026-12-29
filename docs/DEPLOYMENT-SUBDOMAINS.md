@@ -108,6 +108,34 @@ curl -sI https://schoolarhubug.com/login.html | grep -i -E '^HTTP/|^content-secu
 
 If `/login.html` returns `200` without `Content-Security-Policy`, a duplicate root copy still exists (see Step 1) or the `.htaccess` block is not active. After the protection is in place, clear the previously exposed `stderr.log` (for example truncate it from File Manager or `: > stderr.log`) so historic error traces are no longer readable.
 
+### LiteSpeed bot protection and NardoPay webhooks (required for deposits)
+
+NardoPay's webhook is a server-to-server `POST` to `https://schoolarhubug.com/api/payments/nardo-webhook` (and `/api/payments/nardo-subscription-webhook` for parent subscriptions). When LiteSpeed's bot/CAPTCHA protection (`LsRecaptcha`) is active, it answers these POSTs with a `Bot Verification` HTML page (or `403`) **before Express runs**, so signed NardoPay events never reach the app and deposits remain `PENDING` even after the customer pays.
+
+Fix it in the DirectAdmin vhost configuration (recommended; `LsRecaptcha` cannot be set in `.htaccess`). Add `[E=verifycaptcha:off]` to the proxy/location for the two webhook paths, or temporarily disable reCAPTCHA on the domain in the vhost:
+
+```apache
+# DirectAdmin -> Domain Setup -> schoolarhubug.com -> Edit vhost (or
+# /usr/local/directadmin/data/users/<user>/httpd.conf)
+# Disable LiteSpeed bot verification for the API webhook paths only:
+RewriteCond %{REQUEST_URI} ^/api/payments/(nardo-webhook|nardo-subscription-webhook)$
+RewriteRule ^ - [E=verifycaptcha:off]
+```
+
+If your LiteSpeed build does not honour `verifycaptcha`, set `LsRecaptcha 0` in the vhost (domain-wide) and rebuild/reload LiteSpeed through DirectAdmin. As a fallback, the rewrite block in `docs/htaccess-source-protection.txt` adds the same `[E=verifycaptcha:off]` marker for both webhook paths at `.htaccess` level.
+
+Verify after the change (from any machine):
+
+```bash
+# Must NOT return HTML "Bot Verification"; expect an Express JSON error such
+# as {"message":"Invalid NardoPay webhook signature."} with HTTP 401.
+curl -s -i -X POST https://schoolarhubug.com/api/payments/nardo-webhook \
+  -H 'Content-Type: application/json' -H 'X-NardoPay-Signature: 0000000000000000000000000000000000000000000000000000000000000000' \
+  -d '{}' | head -n 20
+```
+
+Then re-send a test webhook from the NardoPay dashboard or wait for the next deposit. Check the app logs for `[nardo-webhook]` rejection lines. Pending payments can be verified by uploading the NardoPay receipt in the parent/finance portal; once the webhook path is reachable, the signed webhook credits the wallet automatically.
+
 ### Step 3 — Install dependencies
 
 In DirectAdmin's Node.js app screen use **Run NPM Install** / **NPM Install**, or from Terminal:

@@ -47,7 +47,7 @@ services:
       - key: NARDOPAY_WEBHOOK_URL
         value: https://schoolarhubug.com/api/payments/nardo-webhook
       - key: NARDOPAY_CREATE_LINK_URL
-        value: https://nardopay.com/p/schoolarhubugplaywalletdeposit
+        value: https://mczqwqsvumfsneoknlep.supabase.co/functions/v1/create-payment-link-api
       - key: NARDOPAY_SUBSCRIPTION_API_KEY
         sync: false
       - key: NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET
@@ -55,7 +55,7 @@ services:
       - key: NARDOPAY_SUBSCRIPTION_WEBHOOK_URL
         value: https://schoolarhubug.com/api/payments/nardo-subscription-webhook
       - key: NARDOPAY_SUBSCRIPTION_LINK_URL
-        value: https://nardopay.com/p/schoolarhubugfixedsubscription
+        value: https://mczqwqsvumfsneoknlep.supabase.co/functions/v1/create-payment-link-api
       - key: SUBSCRIPTION_FEE_UGX
         value: 5000
       - key: SUBSCRIPTION_TERM_DAYS

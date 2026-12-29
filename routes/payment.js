@@ -39,6 +39,8 @@ const {
   createPayment,
   getPaymentByReference,
   getPaymentByProviderReference,
+  getPaymentByProviderLinkId,
+  getPaymentByProviderLinkCode,
   updatePaymentByReference,
   listAllPayments,
   createPaymentReceipt,
@@ -48,6 +50,7 @@ const {
   deletePaymentReceipt,
   createSubscription,
   getSubscriptionByReference,
+  getSubscriptionByProviderReference,
   updateSubscriptionByReference,
   withLockDb,
   creditDepositOnce,
@@ -71,6 +74,7 @@ const sms = require('../smsService');
 const { requireAuth, requireRole, optionalAuth } = require('../middleware/auth');
 const { normalizeUgandaPhone, validateWithdrawal } = require('../middleware/validation');
 const receiptScanner = require('../receiptScanner');
+const receiptDocument = require('../receiptDocument');
 const {
   subscriptionAmount,
   termForDate,
@@ -174,10 +178,237 @@ function parseNullableLinkUrl(value) {
   try {
     const parsed = new URL(String(value));
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    if (parsed.hostname === 'about' || parsed.href === 'about:blank') return '';
     return parsed.toString();
   } catch (err) {
     return '';
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* NardoPay response + webhook validation helpers                      */
+/* ------------------------------------------------------------------ */
+
+function expectedNardoLivemode(apiKey) {
+  if (typeof env.nardoLivemodeForKey === 'function') return env.nardoLivemodeForKey(apiKey);
+  const key = String(apiKey || '').trim();
+  if (/^np_live_/i.test(key)) return true;
+  if (/^np_test_/i.test(key)) return false;
+  return null;
+}
+
+function validateNardoLinkResponse(link, options) {
+  const expectedCurrency = String((options && options.currency) || 'UGX').trim().toUpperCase();
+  const returnedCurrency = String((link && link.currency) || '').trim().toUpperCase();
+  if (!returnedCurrency) {
+    return {
+      ok: false,
+      code: 'NARDO_CURRENCY_MISSING',
+      message: 'NardoPay did not confirm the checkout currency, so checkout was stopped before any charge. Please try again or contact schoolarhubug@gmail.com.'
+    };
+  }
+  if (returnedCurrency !== expectedCurrency) {
+    return {
+      ok: false,
+      code: 'NARDO_CURRENCY_MISMATCH',
+      message: 'NardoPay created a ' + returnedCurrency + ' checkout instead of ' + expectedCurrency +
+        '. Nothing was charged. Set your NardoPay account currency to ' + expectedCurrency +
+        ' or contact schoolarhubug@gmail.com.'
+    };
+  }
+  const expectedLive = expectedNardoLivemode(options && options.apiKey);
+  const returnedLive = link && typeof link.livemode === 'boolean' ? link.livemode : null;
+  if (expectedLive !== null && returnedLive !== null && returnedLive !== expectedLive) {
+    return {
+      ok: false,
+      code: 'NARDO_MODE_MISMATCH',
+      message: 'NardoPay returned a ' + (returnedLive ? 'live' : 'test') + ' checkout while this server is configured for ' +
+        (expectedLive ? 'live' : 'test') + ' payments. Nothing was charged. Check the NardoPay API key mode.'
+    };
+  }
+  return { ok: true, code: null, message: '' };
+}
+
+function cleanText(value) {
+  if (value === undefined || value === null) return '';
+  return String(value).trim();
+}
+
+function firstNonEmpty() {
+  for (let i = 0; i < arguments.length; i += 1) {
+    const value = cleanText(arguments[i]);
+    if (value) return value;
+  }
+  return '';
+}
+
+function parseWebhookMetadata(eventData) {
+  const metadataRaw = eventData && eventData.metadata;
+  let metadata = metadataRaw;
+  if (typeof metadataRaw === 'string') {
+    try { metadata = JSON.parse(metadataRaw); } catch (e) { metadata = {}; }
+  }
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) metadata = {};
+  return metadata;
+}
+
+function sameRefText(a, b) {
+  return String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase();
+}
+
+function webhookLivemodeError(expectedLive, eventData) {
+  if (expectedLive === null) return '';
+  const actual = eventData && eventData.livemode;
+  if (typeof actual !== 'boolean') return 'Webhook is missing the livemode flag.';
+  if (actual !== expectedLive) {
+    return 'Webhook livemode does not match this server\'s NardoPay key mode.';
+  }
+  return '';
+}
+
+function truncateForLog(value, max) {
+  const text = String(value === undefined || value === null ? '' : value).replace(/\s+/g, ' ').trim();
+  const limit = max || 180;
+  return text.length > limit ? text.slice(0, limit - 3) + '...' : text;
+}
+
+function safeWebhookLog(scope, level, message, details) {
+  let suffix = '';
+  if (details && typeof details === 'object') {
+    try { suffix = ' ' + JSON.stringify(details); } catch (e) { suffix = ''; }
+  }
+  const line = '[nardo-' + scope + '] ' + message + suffix;
+  if (level === 'error') console.error(line);
+  else console.warn(line);
+}
+
+async function lookupPaymentAnyReference(rawRef, allowUppercase) {
+  const ref = cleanText(rawRef);
+  if (!ref) return null;
+  let payment = await getPaymentByReference(ref);
+  if (!payment && allowUppercase) payment = await getPaymentByReference(ref.toUpperCase());
+  if (!payment) payment = await getPaymentByProviderReference(ref);
+  if (!payment) payment = await getPaymentByProviderLinkId(ref);
+  if (!payment) payment = await getPaymentByProviderLinkCode(ref);
+  return payment;
+}
+
+async function resolvePaymentForWebhook(info, transactionId) {
+  const matches = [];
+  function addMatch(payment, via) {
+    if (!payment) return;
+    const id = String(payment.reference_id);
+    if (!matches.some(function (m) { return String(m.payment.reference_id) === id; })) {
+      matches.push({ payment: payment, via: via });
+    }
+  }
+  if (info.explicitRef) addMatch(await lookupPaymentAnyReference(info.explicitRef, true), 'reference');
+  if (info.eventRef) {
+    addMatch(await lookupPaymentAnyReference(info.eventRef, false), 'event_reference');
+    const stripped = info.eventRef.replace(/^nardo[_-]/i, '');
+    if (stripped && stripped !== info.eventRef) {
+      addMatch(await lookupPaymentAnyReference(stripped, true), 'stripped_reference');
+    }
+  }
+  const linkCandidates = Array.isArray(info.linkCandidates) ? info.linkCandidates : [];
+  for (let i = 0; i < linkCandidates.length; i += 1) {
+    addMatch(await lookupPaymentAnyReference(linkCandidates[i], false), 'link_id');
+  }
+  if (!matches.length && transactionId) {
+    addMatch(await getPaymentByProviderReference(transactionId), 'transaction_id');
+  }
+  if (matches.length > 1) {
+    return {
+      conflict: true,
+      payment: null,
+      matches: matches.map(function (m) { return { referenceId: m.payment.reference_id, via: m.via }; })
+    };
+  }
+  return { conflict: false, payment: matches.length ? matches[0].payment : null, via: matches.length ? matches[0].via : null };
+}
+
+async function lookupSubscriptionAnyReference(rawRef, allowUppercase) {
+  const ref = cleanText(rawRef);
+  if (!ref) return null;
+  let record = await getSubscriptionByReference(ref);
+  if (!record && allowUppercase) record = await getSubscriptionByReference(ref.toUpperCase());
+  if (!record) record = await getSubscriptionByProviderReference(ref);
+  return record;
+}
+
+async function resolveSubscriptionForWebhook(info, transactionId) {
+  const matches = [];
+  function addMatch(record, via) {
+    if (!record) return;
+    const id = String(record.reference_id);
+    if (!matches.some(function (m) { return String(m.record.reference_id) === id; })) {
+      matches.push({ record: record, via: via });
+    }
+  }
+  if (info.explicitRef) addMatch(await lookupSubscriptionAnyReference(info.explicitRef, true), 'reference');
+  if (info.eventRef) {
+    addMatch(await lookupSubscriptionAnyReference(info.eventRef, false), 'event_reference');
+    const stripped = info.eventRef.replace(/^nardo[_-]/i, '');
+    if (stripped && stripped !== info.eventRef) {
+      addMatch(await lookupSubscriptionAnyReference(stripped, true), 'stripped_reference');
+    }
+  }
+  if (!matches.length && transactionId) {
+    addMatch(await getSubscriptionByProviderReference(transactionId), 'transaction_id');
+  }
+  if (matches.length > 1) {
+    return {
+      conflict: true,
+      record: null,
+      matches: matches.map(function (m) { return { referenceId: m.record.reference_id, via: m.via }; })
+    };
+  }
+  return { conflict: false, record: matches.length ? matches[0].record : null, via: matches.length ? matches[0].via : null };
+}
+
+function paymentStatusGuidance(payment) {
+  const status = String(payment.status || 'PENDING').toUpperCase();
+  const credited = payment.credited === true && status === 'SUCCESSFUL';
+  const net = round2(Number(payment.net_amount !== undefined && payment.net_amount !== null
+    ? payment.net_amount : Number(payment.amount || 0)));
+  const ref = String(payment.reference_id || '');
+  if (credited) {
+    return {
+      code: 'PAYMENT_CREDITED',
+      message: 'Payment confirmed by NardoPay. ' + formatUgxAmount(net) + ' was added to the play balance.',
+      nextStep: 'Download your receipt for your records. You can find it in the deposit list below.'
+    };
+  }
+  if (status === 'FAILED') {
+    return {
+      code: 'PAYMENT_FAILED',
+      message: 'NardoPay did not complete this payment. Your wallet was not credited.',
+      nextStep: 'If money left your NardoPay account, upload your NardoPay receipt with reference ' + ref +
+        ' or email schoolarhubug@gmail.com with that reference so we can verify it.'
+    };
+  }
+  if (status === 'SUCCESSFUL' && !credited) {
+    return {
+      code: 'PAYMENT_CREDIT_PENDING',
+      message: 'NardoPay reported this payment, but the wallet credit has not been recorded yet.',
+      nextStep: 'Do not pay again. Wait a minute and check again, or email schoolarhubug@gmail.com with reference ' + ref + '.'
+    };
+  }
+  return {
+    code: 'PAYMENT_PENDING',
+    message: 'NardoPay has not confirmed this payment yet. Your wallet is unchanged.',
+    nextStep: 'If you completed payment, wait a minute and check again. If you were debited, upload your NardoPay receipt with reference ' +
+      ref + ' or email schoolarhubug@gmail.com with that reference. Do not pay twice.'
+  };
+}
+
+async function canViewPaymentForCaller(caller, payment) {
+  if (canViewPayment(caller, payment)) return true;
+  if (!caller || !payment) return false;
+  const role = String(caller.role || '').toUpperCase();
+  if (role !== 'FINANCE_ADMIN') return false;
+  const owner = await getUserById(payment.target_user_id);
+  return Boolean(caller.school_code && owner && owner.school_code && sameValue(caller.school_code, owner.school_code));
 }
 
 async function markPaymentFailed(referenceId) {
@@ -235,7 +466,7 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
     const redirectUrl = safeRedirectUrl(
       body.redirectUrl !== undefined ? body.redirectUrl : body.redirect_url,
       origin,
-      roleHomePath(req.user.role) + '?payment=return'
+      roleHomePath(req.user.role) + '?payment=return&reference=' + encodeURIComponent(reference)
     );
     const webhookUrl = resolveWebhookUrl(req);
     if (!webhookUrl) {
@@ -257,22 +488,18 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
       currency: currency
     });
 
-    const successUrl = `${origin}${roleHomePath(req.user.role)}?payment=return&reference=${reference}`;
-    const cancelUrl = `${origin}${roleHomePath(req.user.role)}?payment=cancel&reference=${reference}`;
-
+    /* Create-link accepts only documented fields; reference and customer IDs
+     * travel in metadata (top-level client_reference_id/customer_id/success_url
+     * belong to the other checkout-session API and are ignored/rejected here). */
     const payload = {
       link_type: 'payment',
       product_name: 'Schoolar Hub UG Wallet Deposit',
       amount_mode: 'fixed',
       amount: amount,
       currency: currency,
-      description: 'Schoolar Hub UG wallet deposit',
+      description: 'Schoolar Hub UG wallet deposit (' + reference + ')',
       webhook_url: webhookUrl,
       redirect_url: redirectUrl,
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-      customer_id: String(target.id),
-      client_reference_id: reference,
       metadata: {
         user_id: target.id,
         customer_id: String(target.id),
@@ -307,13 +534,35 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
 
     if (!linkResponse.ok || !responseData || responseData.success !== true) {
       await markPaymentFailed(reference);
-      return res.status(502).json({ message: 'NardoPay link creation failed.' });
+      safeWebhookLog('deposit', 'error', 'Create-link failed', {
+        reference: reference,
+        status: linkResponse.status,
+        providerMessage: truncateForLog((responseData && (responseData.message || responseData.error)) || responseText)
+      });
+      return res.status(502).json({
+        code: 'NARDO_LINK_FAILED',
+        message: (responseData && (responseData.message || responseData.error))
+          ? 'NardoPay could not create the checkout: ' + truncateForLog(responseData.message || responseData.error)
+          : 'NardoPay link creation failed. Please try again or contact schoolarhubug@gmail.com.'
+      });
+    }
+
+    const linkValidation = validateNardoLinkResponse(link, { currency: currency, apiKey: env.NARDOPAY_API_KEY });
+    if (!linkValidation.ok) {
+      await markPaymentFailed(reference);
+      safeWebhookLog('deposit', 'error', 'Create-link response rejected', {
+        reference: reference,
+        code: linkValidation.code,
+        currency: link && link.currency,
+        livemode: link && link.livemode
+      });
+      return res.status(502).json({ code: linkValidation.code, message: linkValidation.message });
     }
 
     const checkoutUrl = parseNullableLinkUrl(link && link.url);
     if (!checkoutUrl) {
       await markPaymentFailed(reference);
-      return res.status(502).json({ message: 'NardoPay did not return a valid checkout URL.' });
+      return res.status(502).json({ code: 'NARDO_INVALID_URL', message: 'NardoPay did not return a valid checkout URL. Nothing was charged; please try again.' });
     }
 
     try {
@@ -445,11 +694,9 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
     for (let i = 0; i < candidates.length && i < 15; i += 1) {
       const candidate = String(candidates[i] || '').trim();
       if (!candidate) continue;
-      let found = await getPaymentByReference(candidate);
-      if (!found) found = await getPaymentByProviderReference(candidate);
+      let found = await lookupPaymentAnyReference(candidate, false);
       if (!found && candidate.toUpperCase() !== candidate) {
-        found = await getPaymentByReference(candidate.toUpperCase()) ||
-          await getPaymentByProviderReference(candidate.toUpperCase());
+        found = await getPaymentByReference(candidate.toUpperCase());
       }
       if (found) {
         payment = found;
@@ -595,6 +842,148 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
 });
 
 /* ------------------------------------------------------------------ */
+/* GET /api/payments/deposits (auth; own/parent/finance/admin)         */
+/* Lists stored NardoPay deposits with friendly references and clear   */
+/* next-step guidance so users can see pending/failed/credited status  */
+/* and download receipts for credited deposits.                        */
+/* ------------------------------------------------------------------ */
+router.get('/deposits', requireAuth, async function (req, res, next) {
+  try {
+    const role = String(req.user.role || '').toUpperCase();
+    let financeTargetIds = null;
+    if (role === 'FINANCE_ADMIN') {
+      const schoolCode = String(req.user.school_code || '').trim();
+      const schoolUsers = schoolCode ? await listUsers({ schoolCode: schoolCode }) : [];
+      financeTargetIds = new Set(schoolUsers.map(function (u) { return String(u.id); }));
+    }
+    const all = await listAllPayments();
+    const ownerCache = {};
+    const rows = [];
+    for (let i = 0; i < all.length && rows.length < 100; i += 1) {
+      const payment = all[i];
+      let allowed = role === 'ADMIN' || canViewPayment(req.user, payment);
+      if (!allowed && financeTargetIds) allowed = financeTargetIds.has(String(payment.target_user_id));
+      if (!allowed) continue;
+      const ownerKey = String(payment.target_user_id);
+      if (!(ownerKey in ownerCache)) {
+        try { ownerCache[ownerKey] = await getUserById(payment.target_user_id); }
+        catch (e) { ownerCache[ownerKey] = null; }
+      }
+      const owner = ownerCache[ownerKey];
+      const guidance = paymentStatusGuidance(payment);
+      const status = String(payment.status || 'PENDING').toUpperCase();
+      const credited = payment.credited === true && status === 'SUCCESSFUL';
+      const gross = round2(Number(payment.amount || 0));
+      const fee = round2(Number(payment.fee !== undefined && payment.fee !== null ? payment.fee : computeDeveloperFee(gross)));
+      const net = round2(Number(payment.net_amount !== undefined && payment.net_amount !== null ? payment.net_amount : gross - fee));
+      rows.push({
+        referenceId: payment.reference_id,
+        status: status,
+        credited: credited,
+        currency: String(payment.currency || 'UGX').toUpperCase(),
+        amount: gross,
+        fee: fee,
+        netAmount: net,
+        phone: payment.phone || null,
+        provider: payment.provider || 'NardoPay',
+        createdAt: payment.created_at || null,
+        completedAt: payment.completed_at || null,
+        targetUserId: payment.target_user_id,
+        targetName: (owner && owner.username) || 'Account',
+        schoolCode: (owner && owner.school_code) || null,
+        code: guidance.code,
+        message: guidance.message,
+        nextStep: guidance.nextStep,
+        guidance: guidance,
+        receiptPath: '/api/payments/receipt/' + encodeURIComponent(payment.reference_id)
+      });
+    }
+    return res.json({ deposits: rows, payments: rows, count: rows.length });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /api/payments/receipt/:reference (auth; owner/finance/admin)    */
+/* Returns a real PDF (or ?format=txt) receipt for a credited deposit. */
+/* The friendly reference (NP-...) is primary; provider UUIDs work as  */
+/* secondary lookup keys. Pending or failed payments return clear     */
+/* next-step guidance instead of a misleading receipt.                 */
+/* ------------------------------------------------------------------ */
+router.get('/receipt/:reference', requireAuth, async function (req, res, next) {
+  try {
+    const rawRef = cleanText(req.params.reference);
+    if (!rawRef) {
+      return res.status(400).json({ code: 'RECEIPT_REFERENCE_REQUIRED', message: 'A payment reference is required.' });
+    }
+    const payment = await lookupPaymentAnyReference(rawRef, true);
+    if (!payment) {
+      return res.status(404).json({
+        code: 'RECEIPT_NOT_FOUND',
+        message: 'No payment matches receipt reference ' + rawRef + '. Check the reference printed on your deposit confirmation.'
+      });
+    }
+    const allowed = await canViewPaymentForCaller(req.user, payment);
+    if (!allowed) {
+      return res.status(403).json({ code: 'RECEIPT_FORBIDDEN', message: 'You cannot download the receipt for this payment.' });
+    }
+
+    const status = String(payment.status || 'PENDING').toUpperCase();
+    if (!(status === 'SUCCESSFUL' && payment.credited === true)) {
+      const guidance = paymentStatusGuidance(payment);
+      return res.status(409).json({
+        code: guidance.code,
+        message: guidance.message,
+        nextStep: guidance.nextStep,
+        status: status,
+        credited: false,
+        referenceId: payment.reference_id,
+        guidance: guidance
+      });
+    }
+
+    const owner = await getUserById(payment.target_user_id);
+    let wallet = await getWalletByUserId(payment.target_user_id);
+    if (!wallet) wallet = await ensureWalletForUser(payment.target_user_id);
+
+    const gross = round2(Number(payment.amount || 0));
+    const fee = round2(Number(payment.fee !== undefined && payment.fee !== null ? payment.fee : computeDeveloperFee(gross)));
+    const net = round2(Number(payment.net_amount !== undefined && payment.net_amount !== null ? payment.net_amount : gross - fee));
+    const data = {
+      reference: payment.reference_id,
+      status: status,
+      credited: true,
+      createdAt: payment.created_at,
+      completedAt: payment.completed_at,
+      accountName: (owner && owner.username) || 'Account',
+      provider: payment.provider || 'NardoPay',
+      transactionId: payment.provider_reference || null,
+      currency: String(payment.currency || 'UGX').toUpperCase(),
+      amount: gross,
+      fee: fee,
+      feePercent: FEE_CONFIG.developerFeePercent,
+      netAmount: net,
+      newBalance: round2(Number((wallet && wallet.play_balance) || 0))
+    };
+
+    const format = String(req.query.format || 'pdf').trim().toLowerCase() === 'txt' ? 'txt' : 'pdf';
+    const filename = receiptDocument.friendlyReceiptFilename(payment, format);
+    res.setHeader('Content-Disposition', 'attachment; filename="' + filename + '"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (format === 'txt') {
+      res.type('text/plain; charset=utf-8');
+      return res.send(receiptDocument.buildReceiptText(data));
+    }
+    res.type('application/pdf');
+    return res.send(receiptDocument.buildReceiptPdf(data));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /* POST /api/payments/nardo-webhook (public)                          */
 /* Raw body is captured by server.js before the global JSON parser.   */
 /* Verifies X-NardoPay-Signature (hex HMAC-SHA256 of exact raw body). */
@@ -633,43 +1022,75 @@ router.post('/nardo-webhook', async function (req, res, next) {
 
     const eventName = String(eventData.event || req.get('X-NardoPay-Event') || '').trim().toLowerCase();
     const statusRaw = String(eventData.status || '').trim().toLowerCase();
-    const metadataRaw = eventData.metadata;
-    let metadata = metadataRaw;
-    if (typeof metadataRaw === 'string') {
-      try { metadata = JSON.parse(metadataRaw); } catch (e) { metadata = {}; }
-    }
-    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) metadata = {};
+    const metadata = parseWebhookMetadata(eventData);
+    const transactionId = cleanText(eventData.transaction_id) || null;
 
-    const clientReferenceId = String(eventData.client_reference_id || '').trim();
-    const customerId = String(eventData.customer_id || '').trim();
-    const ref = String(
-      clientReferenceId ||
-      metadata.deposit_reference || metadata.depositReference ||
-      metadata.client_reference_id || metadata.reference ||
-      eventData.reference || ''
-    ).trim();
-    if (!ref) {
-      return res.status(200).json({ message: 'Webhook acknowledged; no internal payment reference supplied.' });
+    const expectedLive = expectedNardoLivemode(env.NARDOPAY_API_KEY);
+    const liveError = webhookLivemodeError(expectedLive, eventData);
+    if (liveError) {
+      safeWebhookLog('webhook', 'error', 'Rejected livemode', {
+        event: eventName, status: statusRaw, transactionId: transactionId,
+        livemode: eventData.livemode, expectedLivemode: expectedLive
+      });
+      return res.status(400).json({ code: 'NARDO_LIVEMODE_MISMATCH', message: liveError });
     }
-    if (clientReferenceId && metadata.deposit_reference &&
-        String(metadata.deposit_reference) !== clientReferenceId) {
+
+    const clientReferenceId = cleanText(eventData.client_reference_id);
+    const metadataReference = firstNonEmpty(
+      metadata.deposit_reference, metadata.depositReference,
+      metadata.client_reference_id, metadata.reference
+    );
+    if (clientReferenceId && metadataReference && !sameRefText(clientReferenceId, metadataReference)) {
+      safeWebhookLog('webhook', 'error', 'Rejected conflicting internal references', {
+        event: eventName, clientReferenceId: clientReferenceId, metadataReference: metadataReference
+      });
       return res.status(400).json({ message: 'Webhook reference fields do not match.' });
     }
+    const explicitRef = clientReferenceId || metadataReference || '';
+    const eventRef = cleanText(eventData.reference);
+    const linkCandidates = [
+      metadata.link_id, metadata.link_code, metadata.provider_link_id,
+      metadata.provider_link_code, metadata.nardo_link_id
+    ].map(cleanText).filter(Boolean);
 
-    const paymentRecord = await getPaymentByReference(ref);
+    if (!explicitRef && !eventRef && !linkCandidates.length && !transactionId) {
+      return res.status(200).json({ message: 'Webhook acknowledged; no internal payment reference supplied.' });
+    }
+
+    const resolved = await resolvePaymentForWebhook({
+      explicitRef: explicitRef,
+      eventRef: eventRef,
+      linkCandidates: linkCandidates
+    }, transactionId);
+    if (resolved.conflict) {
+      safeWebhookLog('webhook', 'error', 'Rejected ambiguous payment match', {
+        event: eventName, references: resolved.matches, explicitRef: explicitRef, transactionId: transactionId
+      });
+      return res.status(400).json({ message: 'Webhook matched more than one stored payment.' });
+    }
+    const paymentRecord = resolved.payment;
     if (!paymentRecord) {
+      safeWebhookLog('webhook', 'warn', 'No matching payment', {
+        event: eventName, status: statusRaw, explicitRef: explicitRef,
+        eventRef: eventRef, transactionId: transactionId
+      });
       return res.status(200).json({ message: 'Webhook acknowledged; payment reference not found.' });
     }
+    const ref = String(paymentRecord.reference_id);
 
     if (metadata.user_id !== undefined && metadata.user_id !== null &&
         String(metadata.user_id) !== String(paymentRecord.target_user_id)) {
+      safeWebhookLog('webhook', 'error', 'Rejected user mismatch', { reference: ref, field: 'metadata.user_id' });
       return res.status(400).json({ message: 'Webhook user does not match the stored payment.' });
     }
+    const customerId = cleanText(eventData.customer_id);
     if (customerId && customerId !== String(paymentRecord.target_user_id)) {
+      safeWebhookLog('webhook', 'error', 'Rejected customer mismatch', { reference: ref, field: 'customer_id' });
       return res.status(400).json({ message: 'Webhook customer does not match the stored payment.' });
     }
     if (metadata.customer_id !== undefined && metadata.customer_id !== null &&
         String(metadata.customer_id) !== String(paymentRecord.target_user_id)) {
+      safeWebhookLog('webhook', 'error', 'Rejected customer mismatch', { reference: ref, field: 'metadata.customer_id' });
       return res.status(400).json({ message: 'Webhook customer does not match the stored payment.' });
     }
 
@@ -686,14 +1107,19 @@ router.post('/nardo-webhook', async function (req, res, next) {
     const eventAmount = round2(Number(eventData.amount));
     const expectedAmount = round2(Number(paymentRecord.amount));
     if (!Number.isFinite(eventAmount) || eventAmount !== expectedAmount) {
+      safeWebhookLog('webhook', 'error', 'Rejected amount mismatch', {
+        reference: ref, eventAmount: eventData.amount, expectedAmount: expectedAmount
+      });
       return res.status(400).json({ message: 'Webhook amount does not match the stored payment.' });
     }
     if (!eventCurrency || eventCurrency !== expectedCurrency) {
+      safeWebhookLog('webhook', 'error', 'Rejected currency mismatch', {
+        reference: ref, eventCurrency: eventCurrency, expectedCurrency: expectedCurrency
+      });
       return res.status(400).json({ message: 'Webhook currency does not match the stored payment.' });
     }
 
-    const transactionId = String(eventData.transaction_id || '').trim() || null;
-    const providerReference = transactionId || String(eventData.reference || '').trim() || null;
+    const providerReference = transactionId || eventRef || null;
 
     if (isFailed) {
       if (paymentRecord.credited === true) {
@@ -721,6 +1147,7 @@ router.post('/nardo-webhook', async function (req, res, next) {
     }
 
     if (!transactionId) {
+      safeWebhookLog('webhook', 'error', 'Rejected missing transaction_id', { reference: ref });
       return res.status(400).json({ message: 'Webhook is missing transaction_id.' });
     }
 
@@ -735,6 +1162,9 @@ router.post('/nardo-webhook', async function (req, res, next) {
 
     const existingByTransaction = await getPaymentByProviderReference(transactionId);
     if (existingByTransaction && String(existingByTransaction.reference_id) !== ref) {
+      safeWebhookLog('webhook', 'warn', 'Reused NardoPay transaction ignored', {
+        reference: ref, existingReference: existingByTransaction.reference_id, transactionId: transactionId
+      });
       return res.status(200).json({
         message: 'Webhook acknowledged; transaction_id was already processed for another payment.',
         status: 'SUCCESSFUL',
@@ -746,18 +1176,29 @@ router.post('/nardo-webhook', async function (req, res, next) {
     }
 
     const creditedResult = await creditDepositOnce(paymentRecord, { transactionId: transactionId });
+    if (creditedResult && creditedResult.failed) {
+      return res.status(200).json({
+        message: 'Payment is already marked failed; completion event ignored.',
+        status: 'FAILED',
+        reference: ref,
+        credited: false
+      });
+    }
+    const newBalance = creditedResult && creditedResult.newBalance !== undefined && creditedResult.newBalance !== null
+      ? round2(creditedResult.newBalance)
+      : round2(Number((creditedResult && creditedResult.wallet && creditedResult.wallet.play_balance) || 0));
 
     return res.status(200).json({
-      message: creditedResult.credited ? 'Payment completed and wallet credited.' : 'Payment already credited.',
+      message: creditedResult && creditedResult.credited ? 'Payment completed and wallet credited.' : 'Payment already credited.',
       status: 'SUCCESSFUL',
       reference: ref,
       transactionId: transactionId,
       userId: paymentRecord.target_user_id,
       amount: expectedAmount,
       currency: expectedCurrency,
-      newBalance: round2(creditedResult.wallet.play_balance),
-      credited: creditedResult.credited,
-      duplicate: !creditedResult.credited
+      newBalance: newBalance,
+      credited: Boolean(creditedResult && creditedResult.credited),
+      duplicate: !(creditedResult && creditedResult.credited)
     });
   } catch (err) {
     return next(err);
@@ -793,12 +1234,10 @@ router.post('/subscription', requireAuth, async function (req, res, next) {
     const term = termForDate();
     const reference = 'SUB-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(5).toString('hex').toUpperCase();
     const origin = requestOrigin(req);
-    const successUrl = `${origin}${roleHomePath(req.user.role)}?payment=return&subscription=1&reference=${reference}`;
-    const cancelUrl = `${origin}${roleHomePath(req.user.role)}?payment=cancel&subscription=1&reference=${reference}`;
     const redirectUrl = safeRedirectUrl(
       req.body && (req.body.redirectUrl !== undefined ? req.body.redirectUrl : req.body.redirect_url),
       origin,
-      roleHomePath(req.user.role) + '?payment=return&subscription=1'
+      roleHomePath(req.user.role) + '?payment=return&subscription=1&reference=' + encodeURIComponent(reference)
     );
     const webhookUrl = resolveSubscriptionWebhookUrl(req);
     if (!webhookUrl) {
@@ -816,20 +1255,22 @@ router.post('/subscription', requireAuth, async function (req, res, next) {
       term: term
     });
 
+    /* Create-link takes only documented fields; subscription reference and
+     * parent id travel in metadata. */
     const payload = {
       link_type: 'payment',
       product_name: 'Schoolar Hub UG Parent Term Subscription',
       amount_mode: 'fixed',
       amount: amount,
       currency: currency,
-      description: 'Schoolar Hub UG parent term subscription (UGX ' + amount.toLocaleString('en-US') + ')',
+      description: 'Schoolar Hub UG parent term subscription (' + reference + ')',
       webhook_url: webhookUrl,
       redirect_url: redirectUrl,
-      success_url: successUrl,
-      cancel_url: cancelUrl,
       metadata: {
         parent_user_id: req.user.id,
+        customer_id: String(req.user.id),
         subscription_reference: reference,
+        client_reference_id: reference,
         purpose: 'parent_term_subscription',
         term: term
       }
@@ -860,13 +1301,35 @@ router.post('/subscription', requireAuth, async function (req, res, next) {
 
     if (!linkResponse.ok || !responseData || responseData.success !== true) {
       try { await updateSubscriptionByReference(reference, { status: 'FAILED' }); } catch (e) { /* best effort */ }
-      return res.status(502).json({ message: 'NardoPay subscription link creation failed.' });
+      safeWebhookLog('subscription', 'error', 'Create-link failed', {
+        reference: reference,
+        status: linkResponse.status,
+        providerMessage: truncateForLog((responseData && (responseData.message || responseData.error)) || responseText)
+      });
+      return res.status(502).json({
+        code: 'NARDO_LINK_FAILED',
+        message: (responseData && (responseData.message || responseData.error))
+          ? 'NardoPay could not create the subscription checkout: ' + truncateForLog(responseData.message || responseData.error)
+          : 'NardoPay subscription link creation failed. Please try again or contact schoolarhubug@gmail.com.'
+      });
+    }
+
+    const linkValidation = validateNardoLinkResponse(link, { currency: currency, apiKey: env.NARDOPAY_SUBSCRIPTION_API_KEY });
+    if (!linkValidation.ok) {
+      try { await updateSubscriptionByReference(reference, { status: 'FAILED' }); } catch (e) { /* best effort */ }
+      safeWebhookLog('subscription', 'error', 'Create-link response rejected', {
+        reference: reference,
+        code: linkValidation.code,
+        currency: link && link.currency,
+        livemode: link && link.livemode
+      });
+      return res.status(502).json({ code: linkValidation.code, message: linkValidation.message });
     }
 
     const checkoutUrl = parseNullableLinkUrl(link && link.url);
     if (!checkoutUrl) {
       try { await updateSubscriptionByReference(reference, { status: 'FAILED' }); } catch (e) { /* best effort */ }
-      return res.status(502).json({ message: 'NardoPay did not return a valid checkout URL.' });
+      return res.status(502).json({ code: 'NARDO_INVALID_URL', message: 'NardoPay did not return a valid checkout URL. Nothing was charged; please try again.' });
     }
 
     if (link && (link.reference || link.transaction_id)) {
@@ -931,29 +1394,70 @@ router.post('/nardo-subscription-webhook', async function (req, res, next) {
 
     const eventName = String(eventData.event || req.get('X-NardoPay-Event') || '').trim().toLowerCase();
     const statusRaw = String(eventData.status || '').trim().toLowerCase();
-    const metadataRaw = eventData.metadata;
-    let metadata = metadataRaw;
-    if (typeof metadataRaw === 'string') {
-      try { metadata = JSON.parse(metadataRaw); } catch (e) { metadata = {}; }
-    }
-    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) metadata = {};
+    const metadata = parseWebhookMetadata(eventData);
+    const transactionId = cleanText(eventData.transaction_id) || null;
 
-    const ref = String(
-      metadata.subscription_reference || metadata.subscriptionReference ||
-      metadata.reference || eventData.reference || ''
-    ).trim();
-    if (!ref) {
+    const expectedLive = expectedNardoLivemode(env.NARDOPAY_SUBSCRIPTION_API_KEY);
+    const liveError = webhookLivemodeError(expectedLive, eventData);
+    if (liveError) {
+      safeWebhookLog('subscription', 'error', 'Rejected livemode', {
+        event: eventName, status: statusRaw, transactionId: transactionId,
+        livemode: eventData.livemode, expectedLivemode: expectedLive
+      });
+      return res.status(400).json({ code: 'NARDO_LIVEMODE_MISMATCH', message: liveError });
+    }
+
+    const clientReferenceId = cleanText(eventData.client_reference_id);
+    const metadataReference = firstNonEmpty(
+      metadata.subscription_reference, metadata.subscriptionReference,
+      metadata.client_reference_id, metadata.reference
+    );
+    if (clientReferenceId && metadataReference && !sameRefText(clientReferenceId, metadataReference)) {
+      safeWebhookLog('subscription', 'error', 'Rejected conflicting internal references', {
+        event: eventName, clientReferenceId: clientReferenceId, metadataReference: metadataReference
+      });
+      return res.status(400).json({ message: 'Webhook reference fields do not match.' });
+    }
+    const explicitRef = clientReferenceId || metadataReference || '';
+    const eventRef = cleanText(eventData.reference);
+    if (!explicitRef && !eventRef && !transactionId) {
       return res.status(200).json({ message: 'Webhook acknowledged; no subscription reference supplied.' });
     }
 
-    const record = await getSubscriptionByReference(ref);
+    const resolved = await resolveSubscriptionForWebhook({
+      explicitRef: explicitRef,
+      eventRef: eventRef
+    }, transactionId);
+    if (resolved.conflict) {
+      safeWebhookLog('subscription', 'error', 'Rejected ambiguous subscription match', {
+        event: eventName, references: resolved.matches, explicitRef: explicitRef, transactionId: transactionId
+      });
+      return res.status(400).json({ message: 'Webhook matched more than one stored subscription.' });
+    }
+    const record = resolved.record;
     if (!record) {
+      safeWebhookLog('subscription', 'warn', 'No matching subscription', {
+        event: eventName, status: statusRaw, explicitRef: explicitRef,
+        eventRef: eventRef, transactionId: transactionId
+      });
       return res.status(200).json({ message: 'Webhook acknowledged; subscription reference not found.' });
     }
+    const ref = String(record.reference_id);
 
     if (metadata.parent_user_id !== undefined && metadata.parent_user_id !== null &&
         String(metadata.parent_user_id) !== String(record.parent_user_id)) {
+      safeWebhookLog('subscription', 'error', 'Rejected parent mismatch', { reference: ref, field: 'metadata.parent_user_id' });
       return res.status(400).json({ message: 'Webhook parent does not match the stored subscription.' });
+    }
+    const customerId = cleanText(eventData.customer_id);
+    if (customerId && customerId !== String(record.parent_user_id)) {
+      safeWebhookLog('subscription', 'error', 'Rejected customer mismatch', { reference: ref, field: 'customer_id' });
+      return res.status(400).json({ message: 'Webhook customer does not match the stored subscription.' });
+    }
+    if (metadata.customer_id !== undefined && metadata.customer_id !== null &&
+        String(metadata.customer_id) !== String(record.parent_user_id)) {
+      safeWebhookLog('subscription', 'error', 'Rejected customer mismatch', { reference: ref, field: 'metadata.customer_id' });
+      return res.status(400).json({ message: 'Webhook customer does not match the stored subscription.' });
     }
 
     const isCompleted = eventName === 'payment.completed' && statusRaw === 'completed';
@@ -968,13 +1472,19 @@ router.post('/nardo-subscription-webhook', async function (req, res, next) {
     const eventAmount = round2(Number(eventData.amount));
     const expectedAmount = round2(Number(record.amount));
     if (!Number.isFinite(eventAmount) || eventAmount !== expectedAmount) {
+      safeWebhookLog('subscription', 'error', 'Rejected amount mismatch', {
+        reference: ref, eventAmount: eventData.amount, expectedAmount: expectedAmount
+      });
       return res.status(400).json({ message: 'Webhook amount does not match the stored subscription.' });
     }
     if (!eventCurrency || eventCurrency !== String(record.currency || 'UGX').toUpperCase()) {
+      safeWebhookLog('subscription', 'error', 'Rejected currency mismatch', {
+        reference: ref, eventCurrency: eventCurrency, expectedCurrency: String(record.currency || 'UGX').toUpperCase()
+      });
       return res.status(400).json({ message: 'Webhook currency does not match the stored subscription.' });
     }
 
-    const providerReference = String(eventData.transaction_id || eventData.reference || '').trim() || null;
+    const providerReference = transactionId || eventRef || null;
 
     if (isFailed) {
       if (String(record.status || '').toUpperCase() === 'PAID') {
@@ -1003,13 +1513,39 @@ router.post('/nardo-subscription-webhook', async function (req, res, next) {
       });
     }
 
+    if (!transactionId) {
+      safeWebhookLog('subscription', 'error', 'Rejected missing transaction_id', { reference: ref });
+      return res.status(400).json({ message: 'Webhook is missing transaction_id.' });
+    }
+
+    if (String(record.status || '').toUpperCase() === 'FAILED') {
+      return res.status(200).json({
+        message: 'Subscription is already marked failed; completion event ignored.',
+        status: 'FAILED',
+        reference: ref
+      });
+    }
+
+    const existingByTransaction = await getSubscriptionByProviderReference(transactionId);
+    if (existingByTransaction && String(existingByTransaction.reference_id) !== ref) {
+      safeWebhookLog('subscription', 'warn', 'Reused NardoPay transaction ignored', {
+        reference: ref, existingReference: existingByTransaction.reference_id, transactionId: transactionId
+      });
+      return res.status(200).json({
+        message: 'Webhook acknowledged; transaction_id was already processed for another subscription.',
+        status: 'PAID',
+        reference: ref,
+        duplicate: true
+      });
+    }
+
     const paidAt = new Date().toISOString();
     const updated = await updateSubscriptionByReference(ref, {
       status: 'PAID',
       paid_at: paidAt,
       expires_at: expiryForDate(paidAt),
       term: termForDate(paidAt),
-      provider_reference: providerReference || record.provider_reference || null
+      provider_reference: transactionId || record.provider_reference || null
     });
 
     return res.status(200).json({
@@ -1070,6 +1606,7 @@ router.post('/status', requireAuth, async function (req, res, next) {
     let wallet = await getWalletByUserId(fresh.target_user_id);
     if (!wallet) wallet = await ensureWalletForUser(fresh.target_user_id);
     const finalStatus = String(fresh.status || 'PENDING').toUpperCase();
+    const guidance = paymentStatusGuidance(fresh);
     return res.json({
       referenceId: fresh.reference_id,
       status: finalStatus,
@@ -1081,7 +1618,12 @@ router.post('/status', requireAuth, async function (req, res, next) {
       netAmount: round2(Number(fresh.net_amount !== undefined && fresh.net_amount !== null ? fresh.net_amount : fresh.amount || 0)),
       phone: fresh.phone || null,
       credited: fresh.credited === true,
-      newBalance: round2(Number(wallet.play_balance || 0))
+      newBalance: round2(Number(wallet.play_balance || 0)),
+      code: guidance.code,
+      message: guidance.message,
+      nextStep: guidance.nextStep,
+      guidance: guidance,
+      receiptPath: '/api/payments/receipt/' + encodeURIComponent(fresh.reference_id)
     });
   } catch (err) {
     return next(err);
@@ -1695,7 +2237,10 @@ router.get('/search', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async 
         status: String(p.status || '').toUpperCase(),
         currency: String(p.currency || 'UGX').toUpperCase(),
         phone: p.phone || (owner && owner.phone_number) || null,
-        description: 'NardoPay deposit' + (p.provider_reference ? ' (' + p.provider_reference + ')' : ''),
+        description: 'NardoPay deposit',
+        credited: p.credited === true && String(p.status || '').toUpperCase() === 'SUCCESSFUL',
+        receipt_path: '/api/payments/receipt/' + encodeURIComponent(p.reference_id),
+        guidance: paymentStatusGuidance(p),
         user: owner ? {
           id: owner.id, username: owner.username, phone_number: owner.phone_number || null,
           school_code: owner.school_code || null, avatar_url: owner.avatar_url || null
