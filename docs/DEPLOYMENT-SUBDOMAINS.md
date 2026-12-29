@@ -108,21 +108,23 @@ curl -sI https://schoolarhubug.com/login.html | grep -i -E '^HTTP/|^content-secu
 
 If `/login.html` returns `200` without `Content-Security-Policy`, a duplicate root copy still exists (see Step 1) or the `.htaccess` block is not active. After the protection is in place, clear the previously exposed `stderr.log` (for example truncate it from File Manager or `: > stderr.log`) so historic error traces are no longer readable.
 
-### LiteSpeed bot protection and NardoPay webhooks (required for deposits)
+### LiteSpeed bot protection and payment webhooks (required for deposits)
 
-NardoPay's webhook is a server-to-server `POST` to `https://schoolarhubug.com/api/payments/nardo-webhook` (and `/api/payments/nardo-subscription-webhook` for parent subscriptions). When LiteSpeed's bot/CAPTCHA protection (`LsRecaptcha`) is active, it answers these POSTs with a `Bot Verification` HTML page (or `403`) **before Express runs**, so signed NardoPay events never reach the app and deposits remain `PENDING` even after the customer pays.
+NardoPay's webhooks are server-to-server `POST`s to `https://schoolarhubug.com/api/payments/nardo-webhook` (and `/api/payments/nardo-subscription-webhook` for parent subscriptions); PandoraPay's optional mobile-money webhook posts to `/api/payments/pandora-webhook?token=...`. When LiteSpeed's bot/CAPTCHA protection (`LsRecaptcha`) is active, it answers these POSTs with a `Bot Verification` HTML page (or `403`) **before Express runs**, so events never reach the app and deposits remain `PENDING` even after the customer pays.
 
-Fix it in the DirectAdmin vhost configuration (recommended; `LsRecaptcha` cannot be set in `.htaccess`). Add `[E=verifycaptcha:off]` to the proxy/location for the two webhook paths, or temporarily disable reCAPTCHA on the domain in the vhost:
+Fix it in the DirectAdmin vhost configuration (recommended; `LsRecaptcha` cannot be set in `.htaccess`). Add `[E=verifycaptcha:off]` to the proxy/location for the webhook paths, or temporarily disable reCAPTCHA on the domain in the vhost:
 
 ```apache
 # DirectAdmin -> Domain Setup -> schoolarhubug.com -> Edit vhost (or
 # /usr/local/directadmin/data/users/<user>/httpd.conf)
 # Disable LiteSpeed bot verification for the API webhook paths only:
-RewriteCond %{REQUEST_URI} ^/api/payments/(nardo-webhook|nardo-subscription-webhook)$
+RewriteCond %{REQUEST_URI} ^/api/payments/(nardo-webhook|nardo-subscription-webhook|pandora-webhook)$
 RewriteRule ^ - [E=verifycaptcha:off]
 ```
 
-If your LiteSpeed build does not honour `verifycaptcha`, set `LsRecaptcha 0` in the vhost (domain-wide) and rebuild/reload LiteSpeed through DirectAdmin. As a fallback, the rewrite block in `docs/htaccess-source-protection.txt` adds the same `[E=verifycaptcha:off]` marker for both webhook paths at `.htaccess` level.
+If your LiteSpeed build does not honour `verifycaptcha`, set `LsRecaptcha 0` in the vhost (domain-wide) and rebuild/reload LiteSpeed through DirectAdmin. As a fallback, the rewrite block in `docs/htaccess-source-protection.txt` adds the same `[E=verifycaptcha:off]` marker for the webhook paths at `.htaccess` level.
+
+**PandoraPay env (optional second deposit provider):** add `PANDORAPAY_API_KEY` (live key `pk_live_...`), `PANDORAPAY_API_URL` (`https://api.pandorapayments.com/v1/transactions/mobile-money`), `PANDORAPAY_WEBHOOK_URL` (`https://schoolarhubug.com/api/payments/pandora-webhook`) and a long random `PANDORAPAY_WEBHOOK_TOKEN` to `.env`, then restart. The callback URL sent to PandoraPay carries `?token=<token>`; keep `.env` out of git and rotate any key that was ever pasted into chat. Leave the key blank to disable PandoraPay (NardoPay remains the default checkout and the only subscription provider).
 
 Verify after the change (from any machine):
 

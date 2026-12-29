@@ -2127,6 +2127,7 @@ async function creditDepositFallbackLive(pool, ref, transactionId) {
     const net = round2(payment.net_amount !== undefined && payment.net_amount !== null ? payment.net_amount : gross - fee);
     if (!(net > 0)) throw new Error('Deposit net amount must be positive.');
     const currency = String(payment.currency || 'UGX').toUpperCase();
+    const providerName = /pandora/i.test(String(payment.provider || '')) ? 'PandoraPay' : 'NardoPay';
 
     const existing = await client.query(
       "select id from public.transactions where wallet_id = $1 and trans_type = 'DEPOSIT' and reference_text = $2 limit 1",
@@ -2140,9 +2141,9 @@ async function creditDepositFallbackLive(pool, ref, transactionId) {
         "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'DEPOSIT', $2, $3, $4, $5)",
         [
           wallet.id, net, next,
-          'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
+          providerName + ' deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
             (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : '') +
-            (txnId ? ' (NardoPay txn ' + txnId + ')' : ''),
+            (txnId ? ' (' + providerName + ' txn ' + txnId + ')' : ''),
           ref
         ]
       );
@@ -2167,7 +2168,7 @@ async function creditDepositFallbackLive(pool, ref, transactionId) {
           await client.query('update public.wallets set play_balance = $1 where id = $2', [pNext, pw.id]);
           await client.query(
             "insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text) values ($1, 'DEV_FEE', $2, $3, $4, $5)",
-            [pw.id, fee, pNext, 'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on NardoPay deposit #' + ref, feeRef]
+            [pw.id, fee, pNext, 'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on ' + providerName + ' deposit #' + ref, feeRef]
           );
         }
       }
@@ -2301,6 +2302,7 @@ function memoryCreditDepositOnce(ref, transactionId) {
       ? gross - fee
       : current.net_amount);
     const currency = String(current.currency || 'UGX').toUpperCase();
+    const providerName = /pandora/i.test(String(current.provider || '')) ? 'PandoraPay' : 'NardoPay';
     let newBalance = round2(wallet.play_balance);
 
     if (!already) {
@@ -2312,9 +2314,9 @@ function memoryCreditDepositOnce(ref, transactionId) {
         trans_type: 'DEPOSIT',
         amount: net,
         balance_after: newBalance,
-        description: 'NardoPay deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
+        description: providerName + ' deposit of ' + gross.toLocaleString('en-US') + ' ' + currency +
           (fee > 0 ? ' after ' + fee.toLocaleString('en-US') + ' ' + currency + ' developer fee (' + FEE_CONFIG.developerFeePercent + '%)' : '') +
-          (txnId ? ' (NardoPay txn ' + txnId + ')' : ''),
+          (txnId ? ' (' + providerName + ' txn ' + txnId + ')' : ''),
         reference_text: ref,
         timestamp: nowIso()
       });
@@ -2323,7 +2325,7 @@ function memoryCreditDepositOnce(ref, transactionId) {
     if (fee > 0) {
       await creditDeveloperFeeMemory(
         fee,
-        'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on NardoPay deposit #' + ref,
+        'Developer fee (' + FEE_CONFIG.developerFeePercent + '%) on ' + providerName + ' deposit #' + ref,
         'DEP-FEE-' + ref
       );
     }

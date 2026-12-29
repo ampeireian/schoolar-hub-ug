@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits via NardoPay, withdrawal reviews and manual payout records on Schoolar Hub UG.">
+  <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits via NardoPay or PandoraPay mobile money, withdrawal reviews and manual payout records on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Finance portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122901">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122901">
-  <link rel="stylesheet" href="style.css?v=2026122901">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122902">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122902">
+  <link rel="stylesheet" href="style.css?v=2026122902">
 </head>
 <body data-page="finance" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Finance admin portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="finance.html" aria-label="Schoolar Hub UG finance portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122901" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122902" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Finance admin</span>
@@ -78,7 +78,7 @@
           </div>
           <div class="row hero-chips">
             <span class="chip">School-scoped access</span>
-            <span class="chip">NardoPay deposits</span>
+            <span class="chip">NardoPay + PandoraPay deposits</span>
             <span class="chip">Withdrawal review &amp; payout</span>
           </div>
         </section>
@@ -148,7 +148,7 @@
             <div class="card-head">
               <div>
                 <h2 id="financeDepositTitle">Top up a student wallet</h2>
-                <p>Start a NardoPay checkout for a student in your school. NardoPay secure checkout opens in a new tab so this dashboard stays open. The wallet is credited with the net amount after the 8% developer fee only after NardoPay confirms payment with a verified webhook.</p>
+                <p>Start a NardoPay checkout or send a PandoraPay mobile-money prompt for a student in your school. NardoPay checkout opens in a new tab; PandoraPay sends an MTN or Airtel prompt to the payer's phone. The wallet is credited with the net amount after the 8% developer fee only after the chosen provider confirms payment with a verified webhook or callback.</p>
               </div>
             </div>
             <div id="financeDepositAlert" class="alert" role="alert" hidden></div>
@@ -168,13 +168,26 @@
                 </div>
                 <span class="help">Minimum UGX 1, maximum UGX 10,000,000.</span>
               </div>
+              <div class="field">
+                <label for="financeDepositProvider">Payment method</label>
+                <select id="financeDepositProvider" class="select">
+                  <option value="NardoPay">NardoPay secure checkout (new tab)</option>
+                  <option value="PandoraPay">PandoraPay mobile money (MTN / Airtel)</option>
+                </select>
+                <span class="help" id="financeDepositProviderHelp">NardoPay secure checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.</span>
+              </div>
+              <div class="field" id="financeDepositPhoneField" hidden>
+                <label for="financeDepositPhone">Mobile-money phone number</label>
+                <input id="financeDepositPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456">
+                <span class="help">PandoraPay sends an MTN or Airtel approval prompt to this number. The wallet is credited only after PandoraPay confirms with a verified callback.</span>
+              </div>
               <button type="submit" class="btn forest block" id="financeDepositBtn">Create NardoPay checkout</button>
             </form>
 
             <hr class="divider">
             <div id="manualDepositBox" class="stack-sm mt-3">
               <h3>Add funds manually (SMS verified)</h3>
-              <p class="small muted">Add funds without NardoPay checkout. A 6-digit code is sent by SMS to your registered finance admin phone number. After verification you can add funds to the selected student's wallet for 24 hours. The 8% developer fee applies and every manual deposit is kept permanently.</p>
+              <p class="small muted">Add funds without a provider checkout. A 6-digit code is sent by SMS to your registered finance admin phone number. After verification you can add funds to the selected student's wallet for 24 hours. The 8% developer fee applies and every manual deposit is kept permanently.</p>
               <div id="manualAlert" class="alert" role="alert" hidden></div>
               <div class="field">
                 <label for="manualStudent">Student</label>
@@ -216,15 +229,15 @@
             <div class="card-body-pad" style="padding-bottom: 0;">
               <div class="card-head" style="margin-bottom: 16px;">
                 <div>
-                  <h2 id="financeDepositsTitle">School NardoPay deposits</h2>
-                  <p>Track deposits for students at your school by friendly NP-... reference. Search also accepts NardoPay UUID references printed on receipts or the dashboard. Download PDF receipts for credited deposits; pending or failed deposits show the next step for the parent or finance team.</p>
+                  <h2 id="financeDepositsTitle">School deposits</h2>
+                  <p>Track NardoPay (NP-...) and PandoraPay (PP-...) deposits for students at your school. Search also accepts NardoPay UUID references printed on receipts or the dashboard. Download PDF receipts for credited deposits; pending or failed deposits show the next step for the parent or finance team.</p>
                 </div>
                 <button type="button" class="btn outline sm" id="financeDepositsRefreshBtn">Refresh deposits</button>
               </div>
             </div>
             <div class="table-wrap">
               <table class="table" style="min-width: 820px;">
-                <caption class="sr-only">NardoPay deposits for your school</caption>
+                <caption class="sr-only">Deposits for your school</caption>
                 <thead>
                   <tr>
                     <th scope="col">Date</th>
@@ -307,12 +320,12 @@
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
                 <h2 id="financeSearchTitle">Search transactions</h2>
-                <p>Find any NardoPay payment, manual deposit, wallet ledger entry or revocation by transaction ID, NP-... reference, NardoPay Reference UUID or the phone number used to pay.</p>
+                <p>Find any NardoPay or PandoraPay deposit, manual deposit, wallet ledger entry or revocation by transaction ID, NP-... or PP-... reference, NardoPay Reference UUID or the phone number used to pay.</p>
               </div>
             </div>
             <form id="financeSearchForm" class="toolbar" novalidate>
               <label class="sr-only" for="financeTxSearch">Transaction ID, reference, NardoPay UUID or phone number</label>
-              <input id="financeTxSearch" class="input" type="search" placeholder="e.g. NP-..., NardoPay UUID or 0700123456" autocomplete="off">
+              <input id="financeTxSearch" class="input" type="search" placeholder="e.g. NP-..., PP-..., NardoPay UUID or 0700123456" autocomplete="off">
               <button type="submit" class="btn" id="financeTxSearchBtn">Search</button>
             </form>
             <div id="financeSearchAlert" class="alert" role="alert" hidden></div>
@@ -386,6 +399,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122901"></script>
+  <script src="app.js?v=2026122902"></script>
 </body>
 </html>

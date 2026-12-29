@@ -58,7 +58,7 @@ function receiptLines(data) {
   lines.push({ text: 'Net amount credited to wallet: ' + formatMoney(data.netAmount, currency), bold: true, size: 12 });
   lines.push({ text: 'Wallet play balance after credit: ' + formatMoney(data.newBalance, currency), size: 10 });
   lines.push({ text: ' ', size: 8 });
-  lines.push({ text: 'This receipt confirms a completed NardoPay deposit on Schoolar Hub UG.', size: 9 });
+  lines.push({ text: 'This receipt confirms a completed ' + (data.provider ? safeAscii(data.provider) : 'payment provider') + ' deposit on Schoolar Hub UG.', size: 9 });
   lines.push({ text: 'Keep this reference for any support request: ' + safeAscii(data.reference), size: 9 });
   lines.push({ text: 'Support: schoolarhubug@gmail.com | https://schoolarhubug.com', size: 9 });
   return lines;

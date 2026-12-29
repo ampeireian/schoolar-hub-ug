@@ -6,9 +6,9 @@
   <meta name="description" content="Super admin portal — platform overview, school approvals, user management, top students, developer fee ledger and platform lock controls for Schoolar Hub UG.">
   <meta name="theme-color" content="#2d5a27">
   <title>Super admin portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122901">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122901">
-  <link rel="stylesheet" href="style.css?v=2026122901">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122902">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122902">
+  <link rel="stylesheet" href="style.css?v=2026122902">
 </head>
 <body data-page="admin" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Super admin portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="admin.html" aria-label="Schoolar Hub UG super admin portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122901" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122902" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Super admin</span>
@@ -304,7 +304,7 @@
                   <div class="field">
                     <label for="adminSchoolImportFile">Import school backup file</label>
                     <input id="adminSchoolImportFile" class="input file-input" type="file" accept=".json,application/json">
-                    <span class="help">Max 3.5 MB. Creates a new school, or uses a new code and name if the original still exists. NardoPay payment and subscription records are not included in the backup.</span>
+                    <span class="help">Max 3.5 MB. Creates a new school, or uses a new code and name if the original still exists. NardoPay and PandoraPay payment records and subscription records are not included in the backup.</span>
                   </div>
                   <div class="row">
                     <button type="submit" class="btn forest" id="adminSchoolImportBtn">Import as new school</button>
@@ -466,8 +466,8 @@
           <div class="card-body-pad" style="padding-bottom: 0;">
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
-                <h2 id="adminDepositsTitle">Platform NardoPay deposits</h2>
-                <p>Every NardoPay deposit across schools with friendly NP-... references. Search also accepts NardoPay UUID references printed on receipts or the dashboard. Download PDF receipts for credited deposits; pending or failed deposits show the next action to guide parents and finance admins.</p>
+                <h2 id="adminDepositsTitle">Platform deposits</h2>
+                <p>Every NardoPay (NP-...) and PandoraPay (PP-...) deposit across schools with friendly references. Search also accepts NardoPay UUID references printed on receipts or the dashboard. Download PDF receipts for credited deposits; pending or failed deposits show the next action to guide parents and finance admins.</p>
               </div>
               <button type="button" class="btn outline sm" id="adminDepositsRefreshBtn">Refresh deposits</button>
             </div>
@@ -475,7 +475,7 @@
           </div>
           <div class="table-wrap">
             <table class="table" style="min-width: 900px;">
-              <caption class="sr-only">All NardoPay deposits on the platform</caption>
+              <caption class="sr-only">All deposits on the platform</caption>
               <thead>
                 <tr>
                   <th scope="col">Date</th>
@@ -614,6 +614,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122901"></script>
+  <script src="app.js?v=2026122902"></script>
 </body>
 </html>

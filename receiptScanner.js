@@ -168,10 +168,13 @@ function extractReferenceCandidates(input) {
   }
 
   /* Schoolar Hub / NardoPay deposit references: NP-<base36>-<hex>.
-   * OCR sometimes reads the hyphens as en/em dashes or spaces. */
+   * PandoraPay deposit references: PP-<base36>-<hex>. OCR sometimes
+   * reads the hyphens as en/em dashes or spaces. */
   const npRe = /\bNP\s*[-\u2010-\u2015\u2212]\s*[A-Z0-9]{3,}\s*[-\u2010-\u2015\u2212]\s*[A-Z0-9]{4,}\b/gi;
+  const ppRe = /\bPP\s*[-\u2010-\u2015\u2212]\s*[A-Z0-9]{3,}\s*[-\u2010-\u2015\u2212]\s*[A-Z0-9]{4,}\b/gi;
   let m;
   while ((m = npRe.exec(text))) push(m[0].replace(/[\u2010-\u2015\u2212]/g, '-'));
+  while ((m = ppRe.exec(text))) push(m[0].replace(/[\u2010-\u2015\u2212]/g, '-'));
 
   /* NardoPay UUID references (dashboard "Reference" and downloaded receipts).
    * Extract the full UUID as one token, allowing OCR to split it across

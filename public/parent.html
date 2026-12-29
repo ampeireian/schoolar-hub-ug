@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Parent portal - follow your children's wallets, review withdrawal requests with teacher payout phones, top up via NardoPay, record manual payouts and chat with your child on Schoolar Hub UG.">
+  <meta name="description" content="Parent portal - follow your children's wallets, review withdrawal requests with teacher payout phones, top up via NardoPay or PandoraPay mobile money, record manual payouts and chat with your child on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Parent portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122901">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122901">
-  <link rel="stylesheet" href="style.css?v=2026122901">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122902">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122902">
+  <link rel="stylesheet" href="style.css?v=2026122902">
 </head>
 <body data-page="parent" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Parent portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="parent.html" aria-label="Schoolar Hub UG parent portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122901" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122902" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Parent portal</span>
@@ -78,7 +78,7 @@
             <p id="parentHeroMeta">Your school · Parent account</p>
           </div>
           <div class="row hero-chips">
-            <span class="chip">Top up with NardoPay</span>
+            <span class="chip">Top up with NardoPay or PandoraPay</span>
             <span class="chip">Approve withdrawals</span>
             <span class="chip">Term subscription unlocks your children</span>
           </div>
@@ -161,7 +161,7 @@
                   <button type="button" class="btn outline sm" id="parentQuizReportBtn" disabled>Download quiz report</button>
                   <button type="button" class="btn outline sm" id="parentStatementBtn" disabled>Download financial statement</button>
                   <button type="button" class="btn outline" id="uploadReceiptBtn" disabled>Upload receipt</button>
-                  <button type="button" class="btn forest" id="depositBtn" disabled>Deposit via NardoPay</button>
+                  <button type="button" class="btn forest" id="depositBtn" disabled>Deposit funds</button>
                 </div>
               </div>
               <div class="row mb-4">
@@ -182,7 +182,7 @@
                 </div>
               </div>
               <div class="alert info mt-4">
-                Deposits credit your child's play balance with the net amount after an 8% developer fee. NardoPay secure checkout opens in a new tab so this dashboard stays open while you complete payment; the wallet is credited only after NardoPay confirms with a verified webhook. If NardoPay has already sent you a payment receipt (HTML, PDF, image or TXT), you can upload it here: we scan it for the payment reference (the NP-... reference or the NardoPay Reference UUID shown on the receipt/dashboard), match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
+                Deposits credit your child's play balance with the net amount after an 8% developer fee. Choose <strong>NardoPay secure checkout</strong> (opens in a new tab) or <strong>PandoraPay mobile money</strong> (sends an MTN or Airtel prompt to your phone). The wallet is credited only after the chosen provider confirms payment with a verified webhook or callback. If NardoPay or PandoraPay has already sent you a payment receipt (HTML, PDF, image or TXT), you can upload it here: we scan it for the payment reference (the NP-... or PP-... reference shown in your deposit list, or the NardoPay Reference UUID on the receipt/dashboard), match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
               </div>
               <div id="parentDepositGuidance" class="alert warning mt-4" role="status" hidden></div>
             </section>
@@ -191,15 +191,15 @@
               <div class="card-body-pad" style="padding-bottom: 0;">
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
-                    <h2 id="parentDepositsTitle">NardoPay deposits</h2>
-                    <p>Track each deposit by its friendly NP-... reference and download a PDF receipt for credited deposits; pending or failed deposits show what to do next. When uploading a NardoPay receipt, its printed Reference UUID is accepted too.</p>
+                    <h2 id="parentDepositsTitle">Deposits</h2>
+                    <p>Track each NardoPay (NP-...) or PandoraPay (PP-...) deposit by its friendly reference and download a PDF receipt for credited deposits; pending or failed deposits show what to do next. When uploading a NardoPay receipt, its printed Reference UUID is accepted too.</p>
                   </div>
                   <button type="button" class="btn outline sm" id="parentDepositsRefreshBtn">Refresh deposits</button>
                 </div>
               </div>
               <div class="table-wrap">
                 <table class="table">
-                  <caption class="sr-only">NardoPay deposits for your children</caption>
+                  <caption class="sr-only">Deposits for your children</caption>
                   <thead>
                     <tr>
                       <th scope="col">Date</th>
@@ -313,7 +313,7 @@
               </div>
               <ul class="payout-list">
                 <li><span class="tier-chip gold">Subscription</span><span>When the platform is locked, only you as the parent pay the fixed UGX 5,000 term subscription. It unlocks your account and every student linked to you; an unpaid parent means the linked student cannot use the app.</span></li>
-                <li><span class="tier-chip green">Top up</span><span>Add NardoPay deposits to your child's play balance before quizzes — 8% developer fee applies per deposit.</span></li>
+                <li><span class="tier-chip green">Top up</span><span>Add NardoPay or PandoraPay mobile-money deposits to your child's play balance before quizzes — 8% developer fee applies per deposit.</span></li>
                 <li><span class="tier-chip gold">Review</span><span>Ask what a withdrawal is for before approving. Rejections need a short reason.</span></li>
                 <li><span class="tier-chip">Payout</span><span>Approved withdrawals are paid outside the app to the teacher's phone number entered with the request (or your phone if none was given), then recorded here as paid; an 8% developer fee is retained.</span></li>
                 <li><span class="tier-chip green">Savings</span><span>Attempts at 40% and below move 92% of the stake into protected savings — the money stays safe.</span></li>
@@ -343,6 +343,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122901"></script>
+  <script src="app.js?v=2026122902"></script>
 </body>
 </html>

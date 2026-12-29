@@ -665,7 +665,7 @@ begin
       v_wallet.id, 'DEPOSIT', v_net, v_wallet.play_balance,
       coalesce(nullif(v_payment.provider, ''), 'NardoPay') || ' deposit of ' || v_gross::text || ' ' || v_currency ||
         case when v_fee > 0 then ' after ' || v_fee::text || ' ' || v_currency || ' developer fee (8%)' else '' end ||
-        case when v_transaction_id is not null then ' (NardoPay txn ' || v_transaction_id || ')' else '' end,
+        case when v_transaction_id is not null then ' (' || coalesce(nullif(v_payment.provider, ''), 'NardoPay') || ' txn ' || v_transaction_id || ')' else '' end,
       p_reference
     );
   end if;
@@ -710,7 +710,7 @@ begin
         insert into public.transactions (wallet_id, trans_type, amount, balance_after, description, reference_text)
         values (
           v_platform_wallet.id, 'DEV_FEE', v_fee, v_platform_new,
-          'Developer fee (8%) on deposit #' || p_reference,
+          'Developer fee (8%) on ' || coalesce(nullif(v_payment.provider, ''), 'NardoPay') || ' deposit #' || p_reference,
           'DEP-FEE-' || p_reference
         );
       end if;

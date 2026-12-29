@@ -66,6 +66,11 @@ function nardoSubscriptionConfigured() {
     env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET);
 }
 
+function pandoraPayConfigured() {
+  return Boolean(env.PANDORAPAY_API_KEY && env.PANDORAPAY_API_URL &&
+    env.PANDORAPAY_WEBHOOK_URL && env.PANDORAPAY_WEBHOOK_TOKEN);
+}
+
 /* ------------------------------------------------------------------ */
 /* Security & platform middleware                                      */
 /* ------------------------------------------------------------------ */
@@ -112,6 +117,8 @@ app.use(cors(function (req, callback) {
  * the global JSON parser consumes the request stream. */
 app.use('/api/payments/nardo-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
 app.use('/api/payments/nardo-subscription-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
+/* PandoraPay callback payloads are parsed from the exact raw body too. */
+app.use('/api/payments/pandora-webhook', bodyParser.raw({ type: '*/*', limit: '512kb' }));
 /* Parent payment receipts are uploaded as raw files (image/PDF/HTML/text) so
  * the receipt scanner can read them without parsing multipart form-data.
  * NardoPay downloaded receipts are standalone text/html documents. */
@@ -147,6 +154,7 @@ app.get('/api/health', function (req, res) {
   const databaseStatus = state.reachable ? 'up' : (state.configured ? 'unreachable' : 'not-configured');
   const nardoConfigured = nardoPayConfigured();
   const subscriptionConfigured = nardoSubscriptionConfigured();
+  const pandoraConfigured = pandoraPayConfigured();
   const production = env.NODE_ENV === 'production';
   const rootDupWarning = publicRootDuplicateWarning();
   let healthStatus = 'healthy';
@@ -177,6 +185,11 @@ app.get('/api/health', function (req, res) {
         status: nardoConfigured ? 'configured' : 'not-configured',
         provider: 'NardoPay',
         mode: nardoConfigured ? 'live' : 'disabled'
+      },
+      pandoraPay: {
+        status: pandoraConfigured ? 'configured' : 'not-configured',
+        provider: 'PandoraPay',
+        mode: pandoraConfigured ? 'live' : 'disabled'
       },
       subscription: {
         status: subscriptionConfigured ? 'configured' : 'not-configured',
@@ -425,6 +438,7 @@ function start() {
             listenLabel +
             ' (mode: ' + (getSupabaseState().reachable ? 'live Neon database' : 'in-memory') +
             ', NardoPay: ' + (nardoPayConfigured() ? 'configured' : 'not-configured') +
+            ', PandoraPay: ' + (pandoraPayConfigured() ? 'configured' : 'not-configured') +
             ', SMS: ' + sms.getMode() + ')'
           );
           const rootDupWarning = publicRootDuplicateWarning();
