@@ -271,8 +271,8 @@ In Xcode:
   and verified with `apksigner` and `aapt`. Build outputs:
   - `android/app/build/outputs/apk/release/app-release.apk`
   - `dist/SchoolarHubUG-1.1.0.apk`
-  - SHA-256: `9225d625b4d45bbeca0688f0e2010462b5e939877276b0c1261fcabfaebc9693`
-- The APK bundles 32 web assets and 16/16 HTML pages with `mobile-init.js` injected,
+  - SHA-256: `3f7b20df112a2391b96e5c7a342cb68bb0c08bca513196e27b82903c45b2ac75`
+- The APK bundles 28 web assets and 16/16 HTML pages with `mobile-init.js` injected (including the sign-in home page at `index.html`, which is also the bundled `login.html`),
   all 15 launcher icons and 11 splash screens, the `ic_stat_schoolar` notification icon,
   merged `POST_NOTIFICATIONS`, `BrowserControllerActivity` and notification receivers.
 - The browser test suite passes 17/17 checks with mocked native plugins (including all

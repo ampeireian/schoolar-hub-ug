@@ -4,7 +4,7 @@ Schoolar Hub UG serves three public subdomains from the same Node.js app:
 
 | Public address | Served page | Purpose |
 | --- | --- | --- |
-| `https://schoolarhubug.com` | `public/index.html` (plus login, portals, careers, support, legal pages) | Canonical apex site and all authenticated portals |
+| `https://schoolarhubug.com` | `public/index.html` - the sign-in home also served at `/login.html` (plus portals, careers, support, legal pages) | Canonical apex site and all authenticated portals |
 | `https://schools.schoolarhubug.com` | `public/schools.html` at `/` | Public directory of approved registered schools |
 | `https://partnership.schoolarhubug.com` | `public/partnership.html` at `/` | Partnership information and application form |
 | `https://payments.schoolarhubug.com` | `public/payments.html` at `/` | Payment information: deposits, UGX 5,000 term subscription, withdrawals and the 8% developer fee |
@@ -75,8 +75,8 @@ Confirm these exist directly in the app root: `server.js`, `package.json`, `pack
 > ```bash
 > cd /home/schoolar/domains/schoolarhubug.com/public_html
 > mkdir -p ~/schoolar-root-copies-backup
-> cp -a -- admin.html app.js careers.html data-protection.html favicon.svg finance.html images index.html login-hero.jpg login-hero.webp login.html logo.png parent.html partnership.html payments.html privacy.html school-admin.html schools.html student.html style.css support.html teacher.html terms.html ~/schoolar-root-copies-backup/
-> rm -- admin.html app.js careers.html data-protection.html favicon.svg finance.html index.html login-hero.jpg login-hero.webp login.html logo.png parent.html partnership.html payments.html privacy.html school-admin.html schools.html student.html style.css support.html teacher.html terms.html
+> cp -a -- admin.html app.js careers.html data-protection.html favicon.svg finance.html images index.html login.html logo.png parent.html partnership.html payments.html privacy.html school-admin.html schools.html student.html style.css support.html teacher.html terms.html ~/schoolar-root-copies-backup/
+> rm -- admin.html app.js careers.html data-protection.html favicon.svg finance.html index.html login.html logo.png parent.html partnership.html payments.html privacy.html school-admin.html schools.html student.html style.css support.html teacher.html terms.html
 > rm -rf -- images
 > ```
 >
@@ -181,7 +181,7 @@ The current `schoolar` package has `domainptr: "0"`, so adding a domain pointer 
 bash scripts/setup-directadmin-subdomains.sh
 ```
 
-The script copies the proper page (`public/schools.html`, `public/partnership.html`, `public/payments.html`) into each subdomain document root as `index.html` and under its own filename, copies the shared static assets (`style.css`, `app.js`, `logo.png`, `favicon.svg`, `login-hero.jpg`, `login-hero.webp`, `images/`), installs an `api-proxy.php` that forwards `/api/*` to `https://schoolarhubug.com` with cURL, and writes a subdomain `.htaccess` that:
+The script copies the proper page (`public/schools.html`, `public/partnership.html`, `public/payments.html`) into each subdomain document root as `index.html` and under its own filename, copies the shared static assets (`style.css`, `app.js`, `logo.png`, `favicon.svg`, `images/`), installs an `api-proxy.php` that forwards `/api/*` to `https://schoolarhubug.com` with cURL, and writes a subdomain `.htaccess` that:
 
 - rewrites `/api/*` to the local PHP proxy (same-origin API calls work on the subdomain);
 - serves the copied page and assets locally;
@@ -201,8 +201,8 @@ From any machine with internet access:
 ```powershell
 # Apex: should return the app API JSON, NOT "It works!"
 curl.exe https://schoolarhubug.com/api/health
-# Apex landing page
-curl.exe https://schoolarhubug.com/ | Select-String 'data-page="landing"'
+# Apex sign-in home page
+curl.exe https://schoolarhubug.com/ | Select-String 'data-page="login"'
 # Subdomains: should be 200 and contain their page markers
 curl.exe https://schools.schoolarhubug.com/ | Select-String 'data-page="schools"'
 curl.exe https://partnership.schoolarhubug.com/ | Select-String 'data-page="partnership"'
@@ -236,7 +236,7 @@ node -e "fetch('http://127.0.0.1:3000/login.html', {redirect:'manual', headers:{
 - **`/login.html` or other pages load but API calls fail with 404/503, or CSP headers are missing:** old copies of `public/` files are sitting in the app root and being served statically by LiteSpeed. Remove the root duplicates (Step 1) and apply the `.htaccess` protection (Step 2a) so Express serves every page and asset from `public/`.
 - **Old brown graduation-cap logo or favicon still shows after uploading new files:** two causes — either stale root-level `login.html` / `logo.png` / `favicon.svg` copies are bypassing Express (remove them per Step 1), or the browser cached the old `/favicon.ico`. The app now serves `/favicon.ico` from `public/logo.png` with `Cache-Control: no-cache`, and `public/favicon.svg` matches the current green/teal/navy brand. Purge LiteSpeed cache, restart the app in DirectAdmin, then hard-refresh (`Ctrl+F5`) or reopen the site in a private window.
 - **Subdomain shows `This is a placeholder for the subdomain ...`:** the subdomain still uses its own placeholder document root. Convert it to a domain pointer/alias of `schoolarhubug.com` (Step 5 Option A), or run `scripts/setup-directadmin-subdomains.sh` to populate each subdomain document root with its proper page, shared assets and `/api/*` PHP proxy (Step 5 Option B, required when the package has `domainptr=0`).
-- **Subdomain shows the landing page instead of its page:** the app is not receiving the `Host: schools.schoolarhubug.com` (or partnership/payments) header, or the `*_HOST` variable does not match. Check that the proxy preserves the original host.
+- **Subdomain shows the apex sign-in home page instead of its page:** the app is not receiving the `Host: schools.schoolarhubug.com` (or partnership/payments) header, or the `*_HOST` variable does not match. Check that the proxy preserves the original host.
 - **Subdomain redirects to apex at `/`:** a hosting-level redirect is configured for the subdomain; remove it so the Node app serves `/` on the subdomain.
 - **Styles or scripts missing on subdomain:** keep asset paths origin-relative (`/style.css`, `/app.js`, `/logo.png`); check `/style.css`, `/app.js`, `/logo.png` and `/images/*` reach the Node app, not a separate document root.
 - **Mixed-content or certificate warnings:** issue SSL covering every hostname/alias after DNS resolves.

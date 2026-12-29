@@ -28,7 +28,7 @@ PUBLIC_DIR="${PUBLIC_DIR:-$APP_ROOT/public}"
 DOMAINS_ROOT="${DOMAINS_ROOT:-$(dirname "$(dirname "$APP_ROOT")")}"
 APEX_ORIGIN="${APEX_ORIGIN:-https://schoolarhubug.com}"
 APEX_HOST="${APEX_HOST:-${APEX_ORIGIN#https://}}"
-ASSETS="style.css app.js logo.png favicon.svg login-hero.jpg login-hero.webp"
+ASSETS="style.css app.js logo.png favicon.svg"
 
 if [ ! -f "$PUBLIC_DIR/schools.html" ] || [ ! -f "$PUBLIC_DIR/partnership.html" ] || [ ! -f "$PUBLIC_DIR/payments.html" ]; then
   echo "Missing subdomain pages under $PUBLIC_DIR" >&2

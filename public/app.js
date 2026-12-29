@@ -2671,122 +2671,6 @@
     });
   }
 
-  function initLandingPage() {
-    applyTheme(currentTheme());
-    bindThemeButtons();
-    setText('#landingYear', String(new Date().getFullYear()));
-    initHeroSlideshow();
-  }
-
-  function initHeroSlideshow() {
-    var root = $('#landingHero');
-    if (!root) return;
-    var slides = $$('[data-hero-slide]', root);
-    if (slides.length < 2) return;
-    var dots = $$('[data-hero-dot]', root);
-    var prevBtn = $('[data-hero-prev]', root);
-    var nextBtn = $('[data-hero-next]', root);
-    var pauseBtn = $('#heroSlideshowToggle');
-    var statusEl = $('#heroSlideStatus');
-    var index = 0;
-    var paused = false;
-    var hoverPaused = false;
-    var timer = null;
-    var reduceMotion = false;
-    try {
-      reduceMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    } catch (e) { reduceMotion = false; }
-
-    function loadSlideImage(i) {
-      var slide = slides[i];
-      if (!slide) return;
-      var img = slide.querySelector('img[data-src]');
-      if (!img) return;
-      var src = img.getAttribute('data-src');
-      if (src) {
-        img.setAttribute('src', src);
-        img.removeAttribute('data-src');
-      }
-    }
-
-    function render() {
-      slides.forEach(function (slide, i) {
-        var active = i === index;
-        if (active) loadSlideImage(i);
-        slide.classList.toggle('is-active', active);
-        if (active) slide.removeAttribute('aria-hidden');
-        else slide.setAttribute('aria-hidden', 'true');
-      });
-      dots.forEach(function (dot, i) {
-        var active = i === index;
-        dot.classList.toggle('is-active', active);
-        dot.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
-      if (statusEl) setText(statusEl, String(index + 1) + ' / ' + String(slides.length));
-    }
-
-    function stop() {
-      if (timer) {
-        window.clearInterval(timer);
-        timer = null;
-      }
-    }
-
-    function start() {
-      stop();
-      if (paused || hoverPaused || reduceMotion) return;
-      timer = window.setInterval(function () {
-        if (document.hidden) return;
-        index = (index + 1) % slides.length;
-        render();
-      }, 5500);
-    }
-
-    function go(step) {
-      index = (index + step + slides.length) % slides.length;
-      render();
-      start();
-    }
-
-    function setPaused(value) {
-      paused = Boolean(value);
-      if (pauseBtn) {
-        pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
-        setText(pauseBtn, paused ? 'Play slideshow' : 'Pause slideshow');
-      }
-      start();
-    }
-
-    if (prevBtn) prevBtn.addEventListener('click', function () { go(-1); });
-    if (nextBtn) nextBtn.addEventListener('click', function () { go(1); });
-    dots.forEach(function (dot) {
-      dot.addEventListener('click', function () {
-        var next = parseInt(dot.getAttribute('data-hero-dot'), 10);
-        if (!isNaN(next) && next >= 0 && next < slides.length) {
-          index = next;
-          render();
-          start();
-        }
-      });
-    });
-    if (pauseBtn) pauseBtn.addEventListener('click', function () { setPaused(!paused); });
-    root.addEventListener('mouseenter', function () { hoverPaused = true; stop(); });
-    root.addEventListener('mouseleave', function () { hoverPaused = false; start(); });
-    root.addEventListener('focusin', function () { hoverPaused = true; stop(); });
-    root.addEventListener('focusout', function () { hoverPaused = false; start(); });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) start(); });
-
-    render();
-    start();
-    /* Warm the next slide once the first screen has finished loading so the
-     * first transition is instant without blocking the initial page load. */
-    function warmNextSlide() {
-      loadSlideImage((index + 1) % slides.length);
-    }
-    if (document.readyState === 'complete') window.setTimeout(warmNextSlide, 1200);
-    else window.addEventListener('load', function () { window.setTimeout(warmNextSlide, 1200); }, { once: true });
-  }
-
   function initCareersPage() {
     applyTheme(currentTheme());
     bindThemeButtons();
@@ -7737,7 +7621,6 @@
     initResponsiveTables();
     var page = (document.body && document.body.getAttribute('data-page')) || '';
     if (page === 'login') initLogin();
-    else if (page === 'landing') initLandingPage();
     else if (page === 'careers') initCareersPage();
     else if (page === 'partnership') initPartnershipPage();
     else if (page === 'schools') initSchoolsPage();
