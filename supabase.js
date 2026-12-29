@@ -2127,7 +2127,7 @@ async function creditDepositFallbackLive(pool, ref, transactionId) {
     const net = round2(payment.net_amount !== undefined && payment.net_amount !== null ? payment.net_amount : gross - fee);
     if (!(net > 0)) throw new Error('Deposit net amount must be positive.');
     const currency = String(payment.currency || 'UGX').toUpperCase();
-    const providerName = /pandora/i.test(String(payment.provider || '')) ? 'PandoraPay' : 'NardoPay';
+    const providerName = 'NardoPay';
 
     const existing = await client.query(
       "select id from public.transactions where wallet_id = $1 and trans_type = 'DEPOSIT' and reference_text = $2 limit 1",
@@ -2302,7 +2302,7 @@ function memoryCreditDepositOnce(ref, transactionId) {
       ? gross - fee
       : current.net_amount);
     const currency = String(current.currency || 'UGX').toUpperCase();
-    const providerName = /pandora/i.test(String(current.provider || '')) ? 'PandoraPay' : 'NardoPay';
+    const providerName = 'NardoPay';
     let newBalance = round2(wallet.play_balance);
 
     if (!already) {

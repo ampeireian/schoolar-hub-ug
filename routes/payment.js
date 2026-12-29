@@ -101,51 +101,10 @@ function nardoSubscriptionConfigured() {
     env.NARDOPAY_SUBSCRIPTION_WEBHOOK_SECRET);
 }
 
-function pandoraPayConfigured() {
-  return Boolean(env.PANDORAPAY_API_KEY && env.PANDORAPAY_API_URL &&
-    env.PANDORAPAY_WEBHOOK_URL && env.PANDORAPAY_WEBHOOK_TOKEN);
-}
-
 function paymentProviderName(payment) {
   const raw = String((payment && payment.provider) || '').trim();
-  if (/pandora/i.test(raw)) return 'PandoraPay';
   if (/nardo/i.test(raw)) return 'NardoPay';
   return raw || 'NardoPay';
-}
-
-function isPandoraPayment(payment) {
-  if (!payment) return false;
-  if (/pandora/i.test(String(payment.provider || ''))) return true;
-  return /^PP-/i.test(String(payment.reference_id || ''));
-}
-
-function resolvePandoraCallbackUrl() {
-  try {
-    const url = new URL(env.PANDORAPAY_WEBHOOK_URL);
-    url.searchParams.set('token', env.PANDORAPAY_WEBHOOK_TOKEN);
-    return url.toString();
-  } catch (err) {
-    return '';
-  }
-}
-
-function timingSafeTokenEqual(provided, expected) {
-  const a = String(provided === undefined || provided === null ? '' : provided);
-  const b = String(expected === undefined || expected === null ? '' : expected);
-  if (!a || !b) return false;
-  const ah = crypto.createHash('sha256').update(a, 'utf8').digest();
-  const bh = crypto.createHash('sha256').update(b, 'utf8').digest();
-  return crypto.timingSafeEqual(ah, bh);
-}
-
-function pandoraLog(scope, level, message, details) {
-  let suffix = '';
-  if (details && typeof details === 'object') {
-    try { suffix = ' ' + JSON.stringify(details); } catch (e) { suffix = ''; }
-  }
-  const line = '[pandora-' + scope + '] ' + message + suffix;
-  if (level === 'error') console.error(line);
-  else console.warn(line);
 }
 
 function canManageWallet(caller, target) {
@@ -641,196 +600,6 @@ router.post('/nardo-deposit', requireAuth, async function (req, res, next) {
 });
 
 /* ------------------------------------------------------------------ */
-/* POST /api/payments/pandora-deposit (auth)                          */
-/* Optional second deposit provider: PandoraPay mobile-money          */
-/* collection request (MTN/Airtel prompt on the customer's phone).     */
-/* The wallet is credited only by a token-verified PandoraPay callback.*/
-/* ------------------------------------------------------------------ */
-router.post('/pandora-deposit', requireAuth, async function (req, res, next) {
-  try {
-    if (!pandoraPayConfigured()) {
-      return res.status(503).json({
-        message: 'PandoraPay is not configured. Set PANDORAPAY_API_KEY, PANDORAPAY_API_URL, PANDORAPAY_WEBHOOK_URL and PANDORAPAY_WEBHOOK_TOKEN.'
-      });
-    }
-
-    const body = req.body || {};
-    if (body.userId === undefined || body.userId === null || String(body.userId).trim() === '') {
-      return res.status(400).json({ message: 'A wallet user is required.' });
-    }
-    const target = await getUserById(body.userId);
-    if (!target) return res.status(404).json({ message: 'Wallet user not found.' });
-    if (!canManageWallet(req.user, target)) {
-      return res.status(403).json({ message: 'You cannot deposit into this wallet.' });
-    }
-
-    const amount = round2(Number(body.amount));
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
-      return res.status(400).json({ message: 'Deposit amount must be greater than 0 and not more than UGX 10,000,000.' });
-    }
-    const currency = String(body.currency || 'UGX').trim().toUpperCase();
-    if (currency !== 'UGX') {
-      return res.status(400).json({ message: 'Only UGX wallet deposits are supported.' });
-    }
-    if (target.approved === false) {
-      return res.status(400).json({ message: 'This account is still pending approval.' });
-    }
-
-    const rawPhone = body.phone !== undefined && body.phone !== null && String(body.phone).trim() !== ''
-      ? body.phone
-      : body.contact;
-    const contact = normalizeUgandaPhone(rawPhone);
-    if (!contact) {
-      return res.status(400).json({ message: 'Enter a valid Ugandan mobile-money phone number, e.g. 0700123456 or +256700123456.' });
-    }
-
-    const fee = computeDeveloperFee(amount);
-    const net = round2(amount - fee);
-    if (!(net > 0)) {
-      return res.status(400).json({ message: 'Deposit amount is too small after the ' + FEE_CONFIG.developerFeePercent + '% developer fee.' });
-    }
-
-    const callbackUrl = resolvePandoraCallbackUrl();
-    if (!callbackUrl) {
-      return res.status(503).json({ message: 'PandoraPay callback URL is not configured.' });
-    }
-
-    const reference = 'PP-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(5).toString('hex').toUpperCase();
-    await createPayment({
-      reference_id: reference,
-      target_user_id: target.id,
-      initiated_by: req.user.id,
-      amount: amount,
-      fee: fee,
-      net_amount: net,
-      phone: contact,
-      status: 'PENDING',
-      mode: 'live',
-      credited: false,
-      provider: 'PandoraPay',
-      currency: currency
-    });
-
-    const payload = {
-      amount: amount,
-      transaction_ref: reference,
-      contact: contact,
-      narrative: 'Schoolar Hub UG wallet deposit ' + reference,
-      callback_url: callbackUrl
-    };
-
-    let providerResponse;
-    try {
-      providerResponse = await fetch(env.PANDORAPAY_API_URL, {
-        method: 'POST',
-        headers: {
-          'X-API-Key': env.PANDORAPAY_API_KEY,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-    } catch (fetchErr) {
-      await markPaymentFailed(reference);
-      pandoraLog('deposit', 'error', 'Mobile-money request failed to reach provider', { reference: reference });
-      return res.status(502).json({ message: 'Unable to reach PandoraPay. Please try again.' });
-    }
-
-    const responseText = await providerResponse.text();
-    let responseData = null;
-    try { responseData = responseText ? JSON.parse(responseText) : null; } catch (parseErr) { responseData = null; }
-
-    const providerMessage = responseData && (
-      (Array.isArray(responseData.messages) && responseData.messages.length ? responseData.messages.join(' ') : '') ||
-      responseData.message || responseData.error || ''
-    );
-
-    if (!providerResponse.ok || !responseData || responseData.success !== true) {
-      await markPaymentFailed(reference);
-      pandoraLog('deposit', 'error', 'Mobile-money request rejected', {
-        reference: reference,
-        status: providerResponse.status,
-        providerMessage: truncateForLog(providerMessage || responseText)
-      });
-      return res.status(502).json({
-        code: 'PANDORA_DEPOSIT_FAILED',
-        message: providerMessage
-          ? 'PandoraPay could not start the mobile-money request: ' + truncateForLog(providerMessage)
-          : 'PandoraPay mobile-money request failed. Please try again or contact schoolarhubug@gmail.com.'
-      });
-    }
-
-    const item = Array.isArray(responseData.data) ? responseData.data[0] : responseData.data;
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      await markPaymentFailed(reference);
-      pandoraLog('deposit', 'error', 'Provider response had no transaction data', { reference: reference });
-      return res.status(502).json({ code: 'PANDORA_INVALID_RESPONSE', message: 'PandoraPay did not return a valid mobile-money request. Nothing was credited; please try again.' });
-    }
-
-    const providerStatus = String(item.status || '').trim().toLowerCase();
-    const failureStatuses = ['failed', 'cancelled', 'canceled', 'expired'];
-    if (failureStatuses.indexOf(providerStatus) !== -1) {
-      await markPaymentFailed(reference);
-      pandoraLog('deposit', 'error', 'Provider returned a failed status at initiation', {
-        reference: reference, status: providerStatus
-      });
-      return res.status(502).json({
-        code: 'PANDORA_DEPOSIT_FAILED',
-        message: 'PandoraPay did not accept the mobile-money request (status: ' + providerStatus + '). Nothing was credited.'
-      });
-    }
-    if (providerStatus !== 'processing' && providerStatus !== 'completed') {
-      await markPaymentFailed(reference);
-      pandoraLog('deposit', 'error', 'Provider returned an unexpected status', {
-        reference: reference, status: providerStatus
-      });
-      return res.status(502).json({ code: 'PANDORA_INVALID_RESPONSE', message: 'PandoraPay returned an unexpected request status. Nothing was credited.' });
-    }
-
-    const providerReference = cleanText(item.transaction_reference);
-    if (!providerReference || providerReference.length > 120 || /[\u0000-\u001f\u007f]/.test(providerReference)) {
-      await markPaymentFailed(reference);
-      pandoraLog('deposit', 'error', 'Provider response was missing a valid transaction reference', { reference: reference });
-      return res.status(502).json({ code: 'PANDORA_INVALID_RESPONSE', message: 'PandoraPay did not return a valid transaction reference. Nothing was credited.' });
-    }
-
-    const returnedAmount = Number(item.amount);
-    if (!Number.isFinite(returnedAmount) || round2(returnedAmount) !== amount) {
-      await markPaymentFailed(reference);
-      pandoraLog('deposit', 'error', 'Provider returned a mismatched amount', {
-        reference: reference, returnedAmount: item.amount, expectedAmount: amount
-      });
-      return res.status(502).json({ code: 'PANDORA_AMOUNT_MISMATCH', message: 'PandoraPay returned a different amount than requested. Nothing was credited; please try again.' });
-    }
-
-    try {
-      await updatePaymentByReference(reference, {
-        provider_reference: providerReference
-      });
-    } catch (saveErr) { /* pending payment is already saved; webhook can match the reference */ }
-
-    return res.json({
-      message: 'PandoraPay mobile-money request sent. Approve the prompt on ' + contact + '; your wallet is credited once PandoraPay confirms.',
-      reference: reference,
-      referenceId: reference,
-      amount: amount,
-      fee: fee,
-      netAmount: net,
-      currency: currency,
-      status: 'PENDING',
-      mode: 'live',
-      provider: 'PandoraPay',
-      phone: contact,
-      network: cleanText(item.network) || null,
-      providerStatus: providerStatus,
-      providerReference: providerReference
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-/* ------------------------------------------------------------------ */
 /* POST /api/payments/receipt (auth; parent/owner of target wallet)    */
 /* Uploads a payment receipt, scans it for a payment reference,        */
 /* matches the server-owned payment record, rejects reused receipts    */
@@ -926,7 +695,7 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
       if (detectedMime === 'text/html') {
         return res.status(422).json({
           code: 'RECEIPT_UNREADABLE',
-          message: 'We could not read a payment reference from this HTML receipt. Upload the full receipt emailed or downloaded from NardoPay or PandoraPay.'
+          message: 'We could not read a payment reference from this HTML receipt. Upload the full receipt emailed or downloaded from NardoPay.'
         });
       }
       return res.status(422).json({
@@ -953,7 +722,7 @@ router.post('/receipt', requireAuth, async function (req, res, next) {
     if (!payment) {
       return res.status(422).json({
         code: 'RECEIPT_NOT_MATCHED',
-        message: 'No Schoolar Hub deposit matches the reference on this receipt. Use the NardoPay or PandoraPay receipt for a deposit started from this portal; the reference may be the NP-... or PP-... reference shown in your deposit list or the NardoPay UUID printed as Reference on the receipt or dashboard.'
+        message: 'No Schoolar Hub deposit matches the reference on this receipt. Use the NardoPay receipt for a deposit started from this portal; the reference may be the NP-... reference shown in your deposit list or the NardoPay UUID printed as Reference on the receipt or dashboard.'
       });
     }
 
@@ -1167,7 +936,7 @@ router.get('/receipt/:reference', requireAuth, async function (req, res, next) {
     if (!payment) {
       return res.status(404).json({
         code: 'RECEIPT_NOT_FOUND',
-        message: 'No payment matches receipt reference ' + rawRef + '. Check the NP-... or PP-... reference in your deposit list or the NardoPay Reference UUID on the receipt.'
+        message: 'No payment matches receipt reference ' + rawRef + '. Check the NP-... reference in your deposit list or the NardoPay Reference UUID on the receipt.'
       });
     }
     const allowed = await canViewPaymentForCaller(req.user, payment);
@@ -1460,192 +1229,6 @@ router.post('/nardo-webhook', async function (req, res, next) {
       userId: paymentRecord.target_user_id,
       amount: expectedAmount,
       currency: expectedCurrency,
-      newBalance: newBalance,
-      credited: Boolean(creditedResult && creditedResult.credited),
-      duplicate: !(creditedResult && creditedResult.credited)
-    });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-/* ------------------------------------------------------------------ */
-/* POST /api/payments/pandora-webhook (public)                        */
-/* Raw body is captured by server.js before the global JSON parser.   */
-/* PandoraPay callbacks are unsigned, so the callback URL carries a   */
-/* shared token (query ?token=) that is verified timing-safe before   */
-/* the stored reference and exact amount are matched.                 */
-/* ------------------------------------------------------------------ */
-router.post('/pandora-webhook', async function (req, res, next) {
-  try {
-    if (!env.PANDORAPAY_WEBHOOK_TOKEN) {
-      return res.status(503).json({ message: 'PandoraPay webhook is not configured.' });
-    }
-    const providedToken = typeof req.query.token === 'string' ? req.query.token : '';
-    if (!timingSafeTokenEqual(providedToken, env.PANDORAPAY_WEBHOOK_TOKEN)) {
-      return res.status(401).json({ code: 'PANDORA_INVALID_WEBHOOK_TOKEN', message: 'Invalid PandoraPay webhook token.' });
-    }
-
-    const rawBody = req.body;
-    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
-      return res.status(400).json({ message: 'No raw body received.' });
-    }
-    let payload;
-    try {
-      payload = JSON.parse(rawBody.toString('utf8'));
-    } catch (e) {
-      return res.status(400).json({ message: 'Invalid JSON in webhook body.' });
-    }
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      return res.status(400).json({ message: 'Invalid webhook payload.' });
-    }
-
-    const transactionReference = cleanText(payload.transaction_reference);
-    const statusRaw = String(payload.status || '').trim().toLowerCase();
-    if (!transactionReference) {
-      return res.status(400).json({ code: 'PANDORA_MISSING_REFERENCE', message: 'Webhook is missing transaction_reference.' });
-    }
-    const allowedStatuses = ['processing', 'completed', 'failed', 'cancelled', 'canceled', 'expired'];
-    if (allowedStatuses.indexOf(statusRaw) === -1) {
-      pandoraLog('webhook', 'error', 'Rejected unsupported status', {
-        status: truncateForLog(statusRaw), transactionReference: transactionReference
-      });
-      return res.status(400).json({ code: 'PANDORA_INVALID_STATUS', message: 'Unsupported PandoraPay webhook status.' });
-    }
-    const transactionType = cleanText(payload.transaction_type).toLowerCase();
-    if (transactionType && transactionType !== 'deposit') {
-      pandoraLog('webhook', 'error', 'Rejected non-deposit transaction type', {
-        transactionType: truncateForLog(transactionType), transactionReference: transactionReference
-      });
-      return res.status(400).json({ code: 'PANDORA_INVALID_TYPE', message: 'Webhook is not a deposit notification.' });
-    }
-
-    const resolved = await resolvePaymentForWebhook({
-      explicitRef: transactionReference,
-      eventRef: '',
-      linkCandidates: []
-    }, null);
-    if (resolved.conflict) {
-      pandoraLog('webhook', 'error', 'Rejected ambiguous payment match', {
-        transactionReference: transactionReference,
-        matches: resolved.matches
-      });
-      return res.status(400).json({ message: 'Webhook matched more than one stored payment.' });
-    }
-    const paymentRecord = resolved.payment;
-    if (!paymentRecord) {
-      pandoraLog('webhook', 'warn', 'No matching payment', {
-        status: statusRaw, transactionReference: transactionReference
-      });
-      return res.status(200).json({ message: 'Webhook acknowledged; payment reference not found.' });
-    }
-    if (!isPandoraPayment(paymentRecord)) {
-      pandoraLog('webhook', 'error', 'Rejected reference for another payment provider', {
-        reference: paymentRecord.reference_id, transactionReference: transactionReference
-      });
-      return res.status(400).json({ code: 'PANDORA_PROVIDER_MISMATCH', message: 'Webhook reference does not belong to a PandoraPay payment.' });
-    }
-
-    const ref = String(paymentRecord.reference_id);
-    const expectedAmount = round2(Number(paymentRecord.amount));
-    const eventAmount = round2(Number(payload.amount));
-    if (!Number.isFinite(eventAmount) || eventAmount !== expectedAmount) {
-      pandoraLog('webhook', 'error', 'Rejected amount mismatch', {
-        reference: ref, eventAmount: payload.amount, expectedAmount: expectedAmount
-      });
-      return res.status(400).json({ code: 'PANDORA_AMOUNT_MISMATCH', message: 'Webhook amount does not match the stored payment.' });
-    }
-
-    const validProviderReference = transactionReference.length <= 120 &&
-      !/[\u0000-\u001f\u007f]/.test(transactionReference);
-    if (!validProviderReference) {
-      return res.status(400).json({ code: 'PANDORA_INVALID_REFERENCE', message: 'Webhook transaction_reference is invalid.' });
-    }
-
-    if (statusRaw === 'processing') {
-      if (!paymentRecord.provider_reference && transactionReference !== ref) {
-        await updatePaymentByReference(ref, { provider_reference: transactionReference }).catch(function () { return null; });
-      }
-      return res.status(200).json({
-        message: 'Webhook acknowledged; payment is still processing.',
-        status: String(paymentRecord.status || 'PENDING').toUpperCase(),
-        reference: ref,
-        credited: false
-      });
-    }
-
-    const isFailed = ['failed', 'cancelled', 'canceled', 'expired'].indexOf(statusRaw) !== -1;
-    if (isFailed) {
-      if (paymentRecord.credited === true) {
-        return res.status(200).json({
-          message: 'Payment was already credited; failure event ignored.',
-          status: 'SUCCESSFUL',
-          reference: ref,
-          credited: false,
-          duplicate: true
-        });
-      }
-      if (String(paymentRecord.status || '').toUpperCase() !== 'FAILED') {
-        await updatePaymentByReference(ref, {
-          status: 'FAILED',
-          completed_at: new Date().toISOString(),
-          provider_reference: transactionReference || paymentRecord.provider_reference || null
-        });
-      }
-      return res.status(200).json({
-        message: 'Payment marked as failed.',
-        status: 'FAILED',
-        reference: ref,
-        credited: false
-      });
-    }
-
-    /* status === 'completed' */
-    if (String(paymentRecord.status || '').toUpperCase() === 'FAILED' && paymentRecord.credited !== true) {
-      return res.status(200).json({
-        message: 'Payment is already marked failed; completion event ignored.',
-        status: 'FAILED',
-        reference: ref,
-        credited: false
-      });
-    }
-
-    const existingByReference = await getPaymentByProviderReference(transactionReference);
-    if (existingByReference && String(existingByReference.reference_id) !== ref) {
-      pandoraLog('webhook', 'warn', 'Reused transaction reference ignored', {
-        reference: ref, existingReference: existingByReference.reference_id
-      });
-      return res.status(200).json({
-        message: 'Webhook acknowledged; transaction reference was already processed for another payment.',
-        status: 'SUCCESSFUL',
-        reference: ref,
-        transactionId: transactionReference,
-        credited: false,
-        duplicate: true
-      });
-    }
-
-    const creditedResult = await creditDepositOnce(paymentRecord, { transactionId: transactionReference });
-    if (creditedResult && creditedResult.failed) {
-      return res.status(200).json({
-        message: 'Payment is already marked failed; completion event ignored.',
-        status: 'FAILED',
-        reference: ref,
-        credited: false
-      });
-    }
-    const newBalance = creditedResult && creditedResult.newBalance !== undefined && creditedResult.newBalance !== null
-      ? round2(creditedResult.newBalance)
-      : round2(Number((creditedResult && creditedResult.wallet && creditedResult.wallet.play_balance) || 0));
-
-    return res.status(200).json({
-      message: creditedResult && creditedResult.credited ? 'Payment completed and wallet credited.' : 'Payment already credited.',
-      status: 'SUCCESSFUL',
-      reference: ref,
-      transactionId: transactionReference,
-      userId: paymentRecord.target_user_id,
-      amount: expectedAmount,
-      currency: String(paymentRecord.currency || 'UGX').toUpperCase(),
       newBalance: newBalance,
       credited: Boolean(creditedResult && creditedResult.credited),
       duplicate: !(creditedResult && creditedResult.credited)
@@ -2679,7 +2262,7 @@ router.get('/search', requireAuth, requireRole('FINANCE_ADMIN', 'ADMIN'), async 
       const providerName = paymentProviderName(p);
       const depositDescription = providerName + ' deposit';
       results.push({
-        kind: providerName === 'PandoraPay' ? 'PANDORA_DEPOSIT' : 'NARDO_DEPOSIT',
+        kind: 'NARDO_DEPOSIT',
         record_type: depositDescription,
         id: p.id,
         reference: p.reference_id,

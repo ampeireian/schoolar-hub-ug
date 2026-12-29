@@ -38,12 +38,11 @@
   # not intercept these POSTs before Express sees them. Without the bypass,
   # NardoPay receives a "Bot Verification" HTML page and deposits stay pending.
   # NOTE: no leading slash in .htaccess RewriteRule patterns.
-  RewriteRule ^api/payments/(nardo-webhook|nardo-subscription-webhook|pandora-webhook)$ - [E=verifycaptcha:off]
+  RewriteRule ^api/payments/(nardo-webhook|nardo-subscription-webhook)$ - [E=verifycaptcha:off]
 </IfModule>
 # If the rewrite rule above is not enough on this server, disable CAPTCHA in
 # the DirectAdmin vhost config for the domain (LsRecaptcha cannot be set in
 # .htaccess) or add [E=verifycaptcha:off] to the Passenger/LiteSpeed proxy
 # location for /api/payments/nardo-webhook,
-# /api/payments/nardo-subscription-webhook and
-# /api/payments/pandora-webhook. See docs/DEPLOYMENT-SUBDOMAINS.md
+# /api/payments/nardo-subscription-webhook. See docs/DEPLOYMENT-SUBDOMAINS.md
 # section "LiteSpeed bot protection and NardoPay webhooks".

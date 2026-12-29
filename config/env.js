@@ -68,33 +68,8 @@ function nardoLivemodeForKey(apiKey) {
   return null;
 }
 
-/* PandoraPay mobile-money collections (optional second deposit provider).
- * Its API is a single documented endpoint: POST /transactions/mobile-money.
- * Webhooks are unsigned, so Schoolar Hub requires a shared secret in the
- * callback URL query string (PANDORAPAY_WEBHOOK_TOKEN) in addition to
- * matching the stored reference and amount. */
-const PANDORAPAY_API_URL_DEFAULT = 'https://api.pandorapayments.com/v1/transactions/mobile-money';
-const PANDORAPAY_WEBHOOK_URL_DEFAULT = 'https://schoolarhubug.com/api/payments/pandora-webhook';
-const pandoraConfigWarnings = [];
-
-function resolvePandoraUrl(value, name, fallback) {
-  const raw = clean(value);
-  if (!raw) return fallback;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('protocol');
-    return raw;
-  } catch (err) {
-    pandoraConfigWarnings.push(name + ' is not a valid http(s) URL; using ' + fallback + '.');
-    return fallback;
-  }
-}
-
 if (nardoConfigWarnings.length) {
   nardoConfigWarnings.forEach(function (warning) { console.warn('[config] ' + warning); });
-}
-if (pandoraConfigWarnings.length) {
-  pandoraConfigWarnings.forEach(function (warning) { console.warn('[config] ' + warning); });
 }
 
 const env = {
@@ -165,13 +140,6 @@ const env = {
   SUBSCRIPTION_FEE_UGX: Math.max(1, Math.round(Number(process.env.SUBSCRIPTION_FEE_UGX) || 5000)),
   SUBSCRIPTION_TERM_DAYS: Math.max(1, Math.min(366, parseInt(process.env.SUBSCRIPTION_TERM_DAYS, 10) || 120)),
 
-  /* PandoraPay mobile-money collections (UGX deposits only; subscriptions
-   * stay on NardoPay because PandoraPay has no hosted checkout). */
-  PANDORAPAY_API_KEY: clean(process.env.PANDORAPAY_API_KEY),
-  PANDORAPAY_API_URL: resolvePandoraUrl(process.env.PANDORAPAY_API_URL, 'PANDORAPAY_API_URL', PANDORAPAY_API_URL_DEFAULT),
-  PANDORAPAY_WEBHOOK_TOKEN: clean(process.env.PANDORAPAY_WEBHOOK_TOKEN),
-  PANDORAPAY_WEBHOOK_URL: resolvePandoraUrl(process.env.PANDORAPAY_WEBHOOK_URL, 'PANDORAPAY_WEBHOOK_URL', PANDORAPAY_WEBHOOK_URL_DEFAULT),
-  PANDORAPAY_CONFIG_WARNINGS: pandoraConfigWarnings
 };
 
 /* Helper used by payment routes to validate create-link responses and webhook

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Parent portal - follow your children's wallets, review withdrawal requests with teacher payout phones, top up via NardoPay or PandoraPay mobile money, record manual payouts and chat with your child on Schoolar Hub UG.">
+  <meta name="description" content="Parent portal - follow your children's wallets, review withdrawal requests with teacher payout phones, top up via NardoPay secure checkout, record manual payouts and chat with your child on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Parent portal · Schoolar Hub UG</title>
   <link rel="icon" type="image/png" href="logo.png?v=2026122902">
@@ -78,7 +78,7 @@
             <p id="parentHeroMeta">Your school · Parent account</p>
           </div>
           <div class="row hero-chips">
-            <span class="chip">Top up with NardoPay or PandoraPay</span>
+            <span class="chip">Top up with NardoPay</span>
             <span class="chip">Approve withdrawals</span>
             <span class="chip">Term subscription unlocks your children</span>
           </div>
@@ -182,7 +182,7 @@
                 </div>
               </div>
               <div class="alert info mt-4">
-                Deposits credit your child's play balance with the net amount after an 8% developer fee. Choose <strong>NardoPay secure checkout</strong> (opens in a new tab) or <strong>PandoraPay mobile money</strong> (sends an MTN or Airtel prompt to your phone). The wallet is credited only after the chosen provider confirms payment with a verified webhook or callback. If NardoPay or PandoraPay has already sent you a payment receipt (HTML, PDF, image or TXT), you can upload it here: we scan it for the payment reference (the NP-... or PP-... reference shown in your deposit list, or the NardoPay Reference UUID on the receipt/dashboard), match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
+                Deposits credit your child's play balance with the net amount after an 8% developer fee. Choose <strong>NardoPay secure checkout</strong> (opens in a new tab). The wallet is credited only after NardoPay confirms payment with a verified webhook. If NardoPay has already sent you a payment receipt (HTML, PDF, image or TXT), you can upload it here: we scan it for the payment reference (the NP-... reference shown in your deposit list, or the NardoPay Reference UUID on the receipt/dashboard), match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
               </div>
               <div id="parentDepositGuidance" class="alert warning mt-4" role="status" hidden></div>
             </section>
@@ -192,7 +192,7 @@
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
                     <h2 id="parentDepositsTitle">Deposits</h2>
-                    <p>Track each NardoPay (NP-...) or PandoraPay (PP-...) deposit by its friendly reference and download a PDF receipt for credited deposits; pending or failed deposits show what to do next. When uploading a NardoPay receipt, its printed Reference UUID is accepted too.</p>
+                    <p>Track each NardoPay (NP-...) deposit by its friendly reference and download a PDF receipt for credited deposits; pending or failed deposits show what to do next. When uploading a NardoPay receipt, its printed Reference UUID is accepted too.</p>
                   </div>
                   <button type="button" class="btn outline sm" id="parentDepositsRefreshBtn">Refresh deposits</button>
                 </div>
@@ -313,7 +313,7 @@
               </div>
               <ul class="payout-list">
                 <li><span class="tier-chip gold">Subscription</span><span>When the platform is locked, only you as the parent pay the fixed UGX 5,000 term subscription. It unlocks your account and every student linked to you; an unpaid parent means the linked student cannot use the app.</span></li>
-                <li><span class="tier-chip green">Top up</span><span>Add NardoPay or PandoraPay mobile-money deposits to your child's play balance before quizzes — 8% developer fee applies per deposit.</span></li>
+                <li><span class="tier-chip green">Top up</span><span>Add NardoPay deposits to your child's play balance before quizzes — 8% developer fee applies per deposit.</span></li>
                 <li><span class="tier-chip gold">Review</span><span>Ask what a withdrawal is for before approving. Rejections need a short reason.</span></li>
                 <li><span class="tier-chip">Payout</span><span>Approved withdrawals are paid outside the app to the teacher's phone number entered with the request (or your phone if none was given), then recorded here as paid; an 8% developer fee is retained.</span></li>
                 <li><span class="tier-chip green">Savings</span><span>Attempts at 40% and below move 92% of the stake into protected savings — the money stays safe.</span></li>

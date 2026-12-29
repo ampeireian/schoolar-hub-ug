@@ -42,98 +42,6 @@ const FORM_MOCK_PORT = parseInt(process.env.SMOKE_FORM_MOCK_PORT || '43112', 10)
 const FORM_MOCK_ORIGIN = 'http://127.0.0.1:' + FORM_MOCK_PORT;
 let formMockServer = null;
 const formMockRequests = [];
-const PANDORA_MOCK_PORT = parseInt(process.env.SMOKE_PANDORA_MOCK_PORT || '43113', 10);
-const PANDORA_MOCK_ORIGIN = 'http://127.0.0.1:' + PANDORA_MOCK_PORT;
-const PANDORA_API_KEY = String(process.env.PANDORAPAY_API_KEY || '').trim();
-const PANDORA_WEBHOOK_TOKEN = String(process.env.PANDORAPAY_WEBHOOK_TOKEN || '').trim();
-const PANDORA_WEBHOOK_URL = String(process.env.PANDORAPAY_WEBHOOK_URL || '').trim();
-const PANDORA_API_URL = String(process.env.PANDORAPAY_API_URL || '').trim();
-const PANDORA_MOCK_ACTIVE = Boolean(PANDORA_API_KEY && PANDORA_WEBHOOK_TOKEN && PANDORA_WEBHOOK_URL &&
-  PANDORA_API_URL.indexOf(PANDORA_MOCK_ORIGIN + '/') === 0);
-let pandoraMockMode = 'ok';
-let pandoraMockServer = null;
-const pandoraMockRequests = [];
-
-function startPandoraMock() {
-  return new Promise(function (resolve) {
-    pandoraMockServer = http.createServer(function (httpReq, httpRes) {
-      let raw = '';
-      httpReq.on('data', function (chunk) { raw += chunk; });
-      httpReq.on('end', function () {
-        let parsed = null;
-        try { parsed = raw ? JSON.parse(raw) : null; } catch (e) { parsed = null; }
-        pandoraMockRequests.push({ method: httpReq.method, url: httpReq.url, headers: httpReq.headers, body: parsed });
-        if (httpReq.method === 'POST' && httpReq.url === '/mobile-money') {
-          if (pandoraMockMode === 'provider-error') {
-            httpRes.writeHead(400, { 'Content-Type': 'application/json' });
-            httpRes.end(JSON.stringify({ statusCode: 400, success: false, messages: ['Merchant account not configured'], data: [] }));
-            return;
-          }
-          const ref = String((parsed && parsed.transaction_ref) || 'PP-MOCK');
-          const amount = Number(parsed && parsed.amount) || 0;
-          const item = {
-            status: pandoraMockMode === 'failed-response' ? 'failed' : 'processing',
-            transaction_reference: 'PP-PROV-' + ref,
-            amount: amount.toFixed(2),
-            transaction_charge: '35.00',
-            narrative: parsed && parsed.narrative,
-            callback_url: parsed && parsed.callback_url,
-            sub_account: 'Schoolar Hub UG',
-            transaction_type: 'Deposit',
-            network: 'MTN UG',
-            processing_method: 'mobile_money',
-            initiated_at: new Date().toISOString(),
-            processed_on: null
-          };
-          if (pandoraMockMode === 'amount-mismatch') item.amount = (amount + 1).toFixed(2);
-          else if (pandoraMockMode === 'missing-reference') delete item.transaction_reference;
-          else if (pandoraMockMode === 'bad-status') item.status = 'queued';
-          httpRes.writeHead(200, { 'Content-Type': 'application/json' });
-          httpRes.end(JSON.stringify({ statusCode: 200, success: true, messages: ['Mobile money request initiated'], data: [item] }));
-          return;
-        }
-        httpRes.writeHead(404, { 'Content-Type': 'application/json' });
-        httpRes.end(JSON.stringify({ success: false, message: 'Not found' }));
-      });
-    });
-    pandoraMockServer.on('error', function (err) {
-      console.log('PandoraPay mock server error: ' + err.message);
-      resolve(false);
-    });
-    pandoraMockServer.listen(PANDORA_MOCK_PORT, '127.0.0.1', function () { resolve(true); });
-  });
-}
-
-function stopPandoraMock() {
-  return new Promise(function (resolve) {
-    if (!pandoraMockServer) return resolve();
-    pandoraMockServer.close(function () { resolve(); });
-  });
-}
-
-async function sendPandoraWebhook(payload, options) {
-  const opts = options || {};
-  let query = '';
-  if (opts.token !== null) {
-    const token = opts.token === undefined ? PANDORA_WEBHOOK_TOKEN : opts.token;
-    if (token) query = '?token=' + encodeURIComponent(token);
-  }
-  const raw = opts.raw !== undefined ? opts.raw : JSON.stringify(payload);
-  try {
-    const res = await fetch(BASE + '/api/payments/pandora-webhook' + query, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: raw
-    });
-    const text = await res.text();
-    let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
-    return { status: res.status, data: data, text: text };
-  } catch (err) {
-    return { status: 0, data: null, text: '', error: err.message };
-  }
-}
-
 function startFormMock() {
   return new Promise(function (resolve) {
     formMockServer = http.createServer(function (httpReq, httpRes) {
@@ -382,8 +290,6 @@ async function main() {
   console.log('NardoPay mock: ' + (mockStarted ? NARDO_MOCK_ORIGIN : 'not started'));
   const formMockStarted = await startFormMock();
   console.log('FormSubmit mock: ' + (formMockStarted ? FORM_MOCK_ORIGIN + '/formsubmit' : 'not started'));
-  const pandoraMockStarted = await startPandoraMock();
-  console.log('PandoraPay mock: ' + (pandoraMockStarted ? PANDORA_MOCK_ORIGIN + '/mobile-money' : 'not started'));
   if (!NARDO_WEBHOOK_SECRET) {
     console.error('\nMissing NARDOPAY_WEBHOOK_SECRET in .env (needed to sign test webhook payloads).');
     process.exitCode = 1;
@@ -426,7 +332,7 @@ async function main() {
   check('health mode is in-memory or live', health.data && ['in-memory', 'live'].indexOf(health.data.mode) !== -1, health.data && health.data.mode);
   check('health reports database status', health.data && health.data.checks && health.data.checks.database && ['up', 'fallback', 'not-configured'].indexOf(health.data.checks.database.status) !== -1, health.data && health.data.checks && health.data.checks.database.status);
   check('health reports NardoPay deposit status as configured or not-configured', health.data && health.data.checks && health.data.checks.nardoPay && ['configured', 'not-configured'].indexOf(health.data.checks.nardoPay.status) !== -1, health.data && health.data.checks && health.data.checks.nardoPay && health.data.checks.nardoPay.status);
-  check('health reports PandoraPay deposit status as configured or not-configured', health.data && health.data.checks && health.data.checks.pandoraPay && ['configured', 'not-configured'].indexOf(health.data.checks.pandoraPay.status) !== -1 && health.data.checks.pandoraPay.provider === 'PandoraPay', health.data && health.data.checks && health.data.checks.pandoraPay && JSON.stringify(health.data.checks.pandoraPay));
+  check('health no longer reports a PandoraPay provider', health.data && health.data.checks && !health.data.checks.pandoraPay && !/pandora/i.test(JSON.stringify(health.data)));
   check('health reports parent term subscription status and 5,000 UGX amount', health.data && health.data.checks && health.data.checks.subscription && ['configured', 'not-configured'].indexOf(health.data.checks.subscription.status) !== -1 && Number(health.data.checks.subscription.amountUgx) === 5000, health.data && health.data.checks && health.data.checks.subscription && JSON.stringify(health.data.checks.subscription));
   check('health reports SMS status as configured or simulated', health.data && health.data.checks && health.data.checks.sms && ['configured', 'simulated'].indexOf(health.data.checks.sms.status) !== -1, health.data && health.data.checks && health.data.checks.sms && health.data.checks.sms.status);
   check('health reports no root-level public duplicates in a clean deployment', health.data && Array.isArray(health.data.warnings) && health.data.warnings.length === 0, health.data && JSON.stringify(health.data.warnings));
@@ -2916,243 +2822,22 @@ async function main() {
     JSON.stringify(receiptUuidSearchRow));
 
   /* ------------------------------------------------------------------ */
-  group('18. PandoraPay mobile-money deposits, token-verified webhooks and provider coverage');
+  group('18. PandoraPay removal: endpoints, UI and health report carry no PandoraPay');
   /* ------------------------------------------------------------------ */
 
-  check('Frontend exposes PandoraPay deposit flow, provider selection and phone field',
-    appJs.indexOf('/api/payments/pandora-deposit') !== -1 && appJs.indexOf('function startPandoraPayDeposit') !== -1 &&
-    appJs.indexOf('id="depositProvider"') !== -1 && appJs.indexOf('financeDepositProvider') !== -1 &&
-    appJs.indexOf('Send mobile-money prompt') !== -1);
-  check('Parent, finance, payments and support pages explain PandoraPay as an optional deposit provider',
-    pageTexts['/parent.html'].indexOf('PandoraPay') !== -1 &&
-    pageTexts['/finance.html'].indexOf('id="financeDepositProvider"') !== -1 &&
-    pageTexts['/finance.html'].indexOf('PandoraPay') !== -1 &&
-    pageTexts['/payments.html'].indexOf('PandoraPay') !== -1 &&
-    pageTexts['/support.html'].indexOf('PandoraPay') !== -1);
-
-  if (!PANDORA_MOCK_ACTIVE) {
-    check('PandoraPay mock env is not configured; set PANDORAPAY_API_KEY, PANDORAPAY_API_URL and PANDORAPAY_WEBHOOK_TOKEN to run live-path tests', true, 'skipped');
-  } else {
-    const ppHealth = await req('GET', '/api/health');
-    check('Health reports PandoraPay configured when API key, API URL and webhook token are set',
-      ppHealth.data && ppHealth.data.checks && ppHealth.data.checks.pandoraPay && ppHealth.data.checks.pandoraPay.status === 'configured',
-      ppHealth.data && JSON.stringify(ppHealth.data.checks && ppHealth.data.checks.pandoraPay));
-
-    const ppBaselineWallet = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-    const ppBaselinePlay = Number(ppBaselineWallet.data && ppBaselineWallet.data.play_balance) || 0;
-    const ppBaselineAdminWallet = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-    const ppBaselineAdmin = Number(ppBaselineAdminWallet.data && ppBaselineAdminWallet.data.play_balance) || 0;
-
-    const ppZero = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 0, phone: '0700123456' }, tokens.PARENT);
-    check('PandoraPay zero amount is rejected (400)', ppZero.status === 400, 'status ' + ppZero.status);
-    const ppHuge = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 10000001, phone: '0700123456' }, tokens.PARENT);
-    check('PandoraPay amount above UGX 10,000,000 is rejected (400)', ppHuge.status === 400, 'status ' + ppHuge.status);
-    const ppCurrency = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 1000, currency: 'USD', phone: '0700123456' }, tokens.PARENT);
-    check('PandoraPay non-UGX currency is rejected (400)', ppCurrency.status === 400, 'status ' + ppCurrency.status);
-    const ppNoPhone = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX' }, tokens.PARENT);
-    check('PandoraPay deposit without a mobile-money phone is rejected (400)', ppNoPhone.status === 400, 'status ' + ppNoPhone.status);
-    const ppBadPhone = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 1000, currency: 'UGX', phone: '12345' }, tokens.PARENT);
-    check('PandoraPay deposit with an invalid phone is rejected (400)', ppBadPhone.status === 400, 'status ' + ppBadPhone.status);
-    const ppTeacher = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 1000, phone: '0700123456' }, tokens.TEACHER);
-    check('Teacher cannot start a PandoraPay deposit for a student (403)', ppTeacher.status === 403, 'status ' + ppTeacher.status);
-    const ppUnlinked = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 1000, phone: '0700123456' }, tokens.PARENT_B);
-    check('Unlinked parent cannot start a PandoraPay deposit (403)', ppUnlinked.status === 403, 'status ' + ppUnlinked.status);
-
-    const ppDeposit = await req('POST', '/api/payments/pandora-deposit', {
-      userId: U.student.id, amount: 2000, currency: 'UGX', phone: '0700123456'
-    }, tokens.PARENT);
-    const ppRef = ppDeposit.data && ppDeposit.data.referenceId;
-    const ppProviderRef = ppDeposit.data && ppDeposit.data.providerReference;
-    check('Parent starts a UGX 2,000 PandoraPay deposit with a PP- reference (200)',
-      ok(ppDeposit) && ppDeposit.data && ppDeposit.data.status === 'PENDING' && ppDeposit.data.provider === 'PandoraPay' &&
-      /^PP-[A-Z0-9]+-[A-F0-9]+$/.test(String(ppRef || '')) && typeof ppProviderRef === 'string' && ppProviderRef.indexOf('PP-PROV-') === 0 &&
-      !ppDeposit.data.checkoutUrl, 'status ' + ppDeposit.status + ' ' + JSON.stringify(ppDeposit.data));
-    check('PandoraPay deposit normalizes the phone, network and 8% fee (UGX 160 / net UGX 1,840)',
-      ppDeposit.data && ppDeposit.data.phone === '256700123456' && ppDeposit.data.network === 'MTN UG' &&
-      Number(ppDeposit.data.fee) === 160 && Number(ppDeposit.data.netAmount) === 1840 && ppDeposit.data.providerStatus === 'processing');
-
-    const ppReq = pandoraMockRequests[pandoraMockRequests.length - 1];
-    check('PandoraPay request sends the X-API-Key header and only documented fields',
-      ppReq && ppReq.method === 'POST' && ppReq.headers && ppReq.headers['x-api-key'] === PANDORA_API_KEY &&
-      ppReq.body && Object.keys(ppReq.body).sort().join(',') === 'amount,callback_url,contact,narrative,transaction_ref' &&
-      ppReq.body.amount === 2000 && ppReq.body.transaction_ref === ppRef && ppReq.body.contact === '256700123456' &&
-      String(ppReq.body.narrative || '').indexOf(ppRef) !== -1,
-      JSON.stringify(ppReq && ppReq.body));
-    check('PandoraPay callback_url points at the webhook and carries the shared token',
-      ppReq && ppReq.body && String(ppReq.body.callback_url || '').indexOf(PANDORA_WEBHOOK_URL) === 0 &&
-      String(ppReq.body.callback_url).indexOf('token=' + encodeURIComponent(PANDORA_WEBHOOK_TOKEN)) !== -1);
-
-    const ppPendingStatus = await req('POST', '/api/payments/status', { referenceId: ppRef }, tokens.PARENT);
-    check('PandoraPay deposit stays PENDING and uncredited with provider-specific guidance',
-      ok(ppPendingStatus) && ppPendingStatus.data && ppPendingStatus.data.provider === 'PandoraPay' &&
-      ppPendingStatus.data.status === 'PENDING' && ppPendingStatus.data.credited === false &&
-      /PandoraPay/i.test(String(ppPendingStatus.data.message || '')) && /not confirmed/i.test(String(ppPendingStatus.data.message || '')) &&
-      /receipt/i.test(String(ppPendingStatus.data.nextStep || '')) && /Do not pay twice/i.test(String(ppPendingStatus.data.nextStep || '')),
-      JSON.stringify(ppPendingStatus.data));
-
-    const ppRejectCases = [
-      ['provider-error', 1000, 'PANDORA_DEPOSIT_FAILED', /Merchant account not configured/i],
-      ['failed-response', 1000, 'PANDORA_DEPOSIT_FAILED', /failed/i],
-      ['missing-reference', 1000, 'PANDORA_INVALID_RESPONSE', /transaction reference/i],
-      ['amount-mismatch', 1000, 'PANDORA_AMOUNT_MISMATCH', /different amount/i],
-      ['bad-status', 1000, 'PANDORA_INVALID_RESPONSE', /unexpected request status/i]
-    ];
-    for (const [mode, amount, expectedCode, pattern] of ppRejectCases) {
-      pandoraMockMode = mode;
-      const rejected = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount, phone: '0700123456' }, tokens.PARENT);
-      check('PandoraPay response "' + mode + '" is rejected with ' + expectedCode + ' (502)',
-        rejected.status === 502 && rejected.data && rejected.data.code === expectedCode && pattern.test(String(rejected.data.message || '')),
-        'status ' + rejected.status + ' ' + JSON.stringify(rejected.data));
-    }
-    pandoraMockMode = 'ok';
-    const ppWalletAfterRejected = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-    check('Rejected PandoraPay requests credit nothing', Number(ppWalletAfterRejected.data && ppWalletAfterRejected.data.play_balance) === ppBaselinePlay);
-
-    const ppNoToken = await sendPandoraWebhook({ transaction_reference: ppRef, status: 'completed', amount: '2000.00', transaction_type: 'Deposit' }, { token: null });
-    check('PandoraPay webhook without the shared token is rejected (401)', ppNoToken.status === 401 && ppNoToken.data && ppNoToken.data.code === 'PANDORA_INVALID_WEBHOOK_TOKEN', 'status ' + ppNoToken.status);
-    const ppWrongToken = await sendPandoraWebhook({ transaction_reference: ppRef, status: 'completed', amount: '2000.00', transaction_type: 'Deposit' }, { token: 'wrong-token' });
-    check('PandoraPay webhook with a wrong shared token is rejected (401)', ppWrongToken.status === 401 && ppWrongToken.data && ppWrongToken.data.code === 'PANDORA_INVALID_WEBHOOK_TOKEN', 'status ' + ppWrongToken.status);
-    const ppBadStatus = await sendPandoraWebhook({ transaction_reference: ppRef, status: 'pending-review', amount: '2000.00', transaction_type: 'Deposit' });
-    check('PandoraPay webhook with an unsupported status is rejected (400)', ppBadStatus.status === 400 && ppBadStatus.data && ppBadStatus.data.code === 'PANDORA_INVALID_STATUS', 'status ' + ppBadStatus.status);
-    const ppWrongType = await sendPandoraWebhook({ transaction_reference: ppRef, status: 'completed', amount: '2000.00', transaction_type: 'Withdrawal' });
-    check('PandoraPay webhook with a non-deposit transaction type is rejected (400)', ppWrongType.status === 400 && ppWrongType.data && ppWrongType.data.code === 'PANDORA_INVALID_TYPE', 'status ' + ppWrongType.status);
-    const ppMissingRef = await sendPandoraWebhook({ status: 'completed', amount: '2000.00', transaction_type: 'Deposit' });
-    check('PandoraPay webhook without transaction_reference is rejected (400)', ppMissingRef.status === 400 && ppMissingRef.data && ppMissingRef.data.code === 'PANDORA_MISSING_REFERENCE', 'status ' + ppMissingRef.status);
-    const ppUnknownRef = await sendPandoraWebhook({ transaction_reference: 'PP-UNKNOWN-00000000', status: 'completed', amount: '2000.00', transaction_type: 'Deposit' });
-    check('Token-verified PandoraPay webhook for an unknown payment is acknowledged without crediting (200)', ppUnknownRef.status === 200 && ppUnknownRef.data && /not found/i.test(String(ppUnknownRef.data.message || '')), 'status ' + ppUnknownRef.status + ' ' + JSON.stringify(ppUnknownRef.data));
-    const ppWrongAmount = await sendPandoraWebhook({ transaction_reference: ppRef, status: 'completed', amount: '1999.00', transaction_type: 'Deposit' });
-    check('PandoraPay webhook with a mismatched amount is rejected (400)', ppWrongAmount.status === 400 && ppWrongAmount.data && ppWrongAmount.data.code === 'PANDORA_AMOUNT_MISMATCH', 'status ' + ppWrongAmount.status);
-    const ppNardoRef = await sendPandoraWebhook({ transaction_reference: U.depositRef, status: 'completed', amount: '2000.00', transaction_type: 'Deposit' });
-    check('PandoraPay webhook cannot mark a NardoPay payment as completed (400 PANDORA_PROVIDER_MISMATCH)', ppNardoRef.status === 400 && ppNardoRef.data && ppNardoRef.data.code === 'PANDORA_PROVIDER_MISMATCH', 'status ' + ppNardoRef.status + ' ' + JSON.stringify(ppNardoRef.data));
-    const ppProcessing = await sendPandoraWebhook({ transaction_reference: ppRef, status: 'processing', amount: '2000.00', transaction_type: 'Deposit' });
-    check('PandoraPay processing webhook is acknowledged without crediting', ppProcessing.status === 200 && ppProcessing.data && ppProcessing.data.credited === false && ppProcessing.data.status === 'PENDING', JSON.stringify(ppProcessing.data));
-    const ppWalletWhilePending = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-    check('Processing callback leaves the wallet unchanged', Number(ppWalletWhilePending.data && ppWalletWhilePending.data.play_balance) === ppBaselinePlay);
-
-    const ppCompleted = await sendPandoraWebhook({
-      transaction_reference: ppProviderRef, status: 'completed', amount: '2000.00',
-      transaction_charge: '35.00', narrative: 'Schoolar Hub UG wallet deposit ' + ppRef,
-      sub_account: 'Schoolar Hub UG', transaction_type: 'Deposit', network: 'MTN UG',
-      completed_on: new Date().toISOString()
-    });
-    check('Token-verified PandoraPay completed webhook credits the wallet once (200)',
-      ppCompleted.status === 200 && ppCompleted.data && ppCompleted.data.status === 'SUCCESSFUL' &&
-      ppCompleted.data.credited === true && Number(ppCompleted.data.newBalance) === ppBaselinePlay + 1840 &&
-      ppCompleted.data.transactionId === ppProviderRef && ppCompleted.data.reference === ppRef,
-      'status ' + ppCompleted.status + ' ' + JSON.stringify(ppCompleted.data));
-    const ppAdminAfterCredit = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-    check('PandoraPay deposit credits the UGX 160 developer fee once',
-      Number(ppAdminAfterCredit.data && ppAdminAfterCredit.data.play_balance) === ppBaselineAdmin + 160);
-    const ppDuplicate = await sendPandoraWebhook({ transaction_reference: ppProviderRef, status: 'completed', amount: '2000.00', transaction_type: 'Deposit' });
-    check('Duplicate PandoraPay completed webhook is idempotent',
-      ppDuplicate.status === 200 && ppDuplicate.data && ppDuplicate.data.credited === false && ppDuplicate.data.duplicate === true &&
-      Number(ppDuplicate.data.newBalance) === ppBaselinePlay + 1840, JSON.stringify(ppDuplicate.data));
-    const ppDuplicateByMerchantRef = await sendPandoraWebhook({ transaction_reference: ppRef, status: 'completed', amount: '2000.00', transaction_type: 'Deposit' });
-    check('PandoraPay completion replay using the merchant reference is also idempotent',
-      ppDuplicateByMerchantRef.status === 200 && ppDuplicateByMerchantRef.data && ppDuplicateByMerchantRef.data.credited === false &&
-      Number(ppDuplicateByMerchantRef.data.newBalance) === ppBaselinePlay + 1840, JSON.stringify(ppDuplicateByMerchantRef.data));
-    const ppLateFailure = await sendPandoraWebhook({ transaction_reference: ppProviderRef, status: 'failed', amount: '2000.00', transaction_type: 'Deposit' });
-    check('PandoraPay failure callback cannot reverse an already credited payment',
-      ppLateFailure.status === 200 && ppLateFailure.data && ppLateFailure.data.status === 'SUCCESSFUL' &&
-      ppLateFailure.data.credited === false && ppLateFailure.data.duplicate === true, JSON.stringify(ppLateFailure.data));
-    const ppStatusAfter = await req('POST', '/api/payments/status', { referenceId: ppRef }, tokens.PARENT);
-    check('Credited PandoraPay payment status reports SUCCESSFUL with provider guidance and receipt path',
-      ok(ppStatusAfter) && ppStatusAfter.data && ppStatusAfter.data.provider === 'PandoraPay' &&
-      ppStatusAfter.data.status === 'SUCCESSFUL' && ppStatusAfter.data.credited === true &&
-      ppStatusAfter.data.code === 'PAYMENT_CREDITED' && /PandoraPay/i.test(String(ppStatusAfter.data.message || '')) &&
-      ppStatusAfter.data.receiptPath === '/api/payments/receipt/' + encodeURIComponent(ppRef), JSON.stringify(ppStatusAfter.data));
-    const ppTx = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id) + '/transactions', null, tokens.STUDENT);
-    const ppDepositTx = arr(ppTx.data).find(function (t) {
-      return String(t.trans_type).toUpperCase() === 'DEPOSIT' && t.reference_text === ppRef;
-    });
-    check('PandoraPay deposit ledger row uses the PandoraPay provider label and net UGX 1,840',
-      ppDepositTx && Number(ppDepositTx.amount) === 1840 && /PandoraPay deposit/i.test(String(ppDepositTx.description || '')) &&
-      String(ppDepositTx.description || '').indexOf(ppProviderRef) !== -1, JSON.stringify(ppDepositTx));
-
-    const ppDepositsList = await req('GET', '/api/payments/deposits', null, tokens.PARENT);
-    const ppListRow = ok(ppDepositsList) && Array.isArray(ppDepositsList.data && ppDepositsList.data.deposits)
-      ? ppDepositsList.data.deposits.find(function (d) { return d.referenceId === ppRef; }) : null;
-    check('Deposit history lists the PandoraPay deposit with provider, guidance and receipt path',
-      ppListRow && ppListRow.provider === 'PandoraPay' && ppListRow.status === 'SUCCESSFUL' && ppListRow.credited === true &&
-      ppListRow.guidance && ppListRow.guidance.code === 'PAYMENT_CREDITED' &&
-      ppListRow.receiptPath === '/api/payments/receipt/' + encodeURIComponent(ppRef), JSON.stringify(ppListRow));
-
-    const ppSearch = await req('GET', '/api/payments/search?q=' + encodeURIComponent(ppRef), null, tokens.ADMIN);
-    const ppSearchRow = ok(ppSearch) && Array.isArray(ppSearch.data.results)
-      ? ppSearch.data.results.find(function (r) { return r.kind === 'PANDORA_DEPOSIT' && r.reference === ppRef; }) : null;
-    check('Finance search returns a PandoraPay deposit record with its provider label and receipt path',
-      ppSearchRow && ppSearchRow.record_type === 'PandoraPay deposit' && ppSearchRow.description === 'PandoraPay deposit' &&
-      ppSearchRow.credited === true && ppSearchRow.receipt_path === '/api/payments/receipt/' + encodeURIComponent(ppRef),
-      JSON.stringify(ppSearchRow));
-    const ppSearchProvider = await req('GET', '/api/payments/search?q=' + encodeURIComponent(ppProviderRef), null, tokens.ADMIN);
-    const ppSearchProviderRow = ok(ppSearchProvider) && Array.isArray(ppSearchProvider.data.results)
-      ? ppSearchProvider.data.results.find(function (r) { return r.kind === 'PANDORA_DEPOSIT' && r.reference === ppRef; }) : null;
-    check('Finance search also finds the PandoraPay deposit by its provider transaction reference',
-      Boolean(ppSearchProviderRow), JSON.stringify(ppSearchProviderRow));
-
-    const ppReceiptTxt = await fetchReceipt(ppRef, tokens.PARENT, '?format=txt');
-    check('Credited PandoraPay deposit downloads a friendly PP-... PDF/text receipt labelled with PandoraPay',
-      ppReceiptTxt.status === 200 && /^text\/plain/.test(ppReceiptTxt.contentType) &&
-      ppReceiptTxt.disposition.indexOf('SchoolarHub-Receipt-' + ppRef + '.txt') !== -1 &&
-      ppReceiptTxt.text.indexOf('Receipt reference: ' + ppRef) !== -1 &&
-      ppReceiptTxt.text.indexOf('PandoraPay') !== -1 && ppReceiptTxt.text.indexOf('UGX 1,840') !== -1,
-      'status ' + ppReceiptTxt.status + ' ' + ppReceiptTxt.disposition);
-    const ppReceiptPdf = await fetchReceipt(ppRef, tokens.PARENT);
-    check('Credited PandoraPay deposit receipt is a real PDF named with the PP-... reference',
-      ppReceiptPdf.status === 200 && /^application\/pdf/.test(ppReceiptPdf.contentType) &&
-      ppReceiptPdf.buf.slice(0, 5).toString('ascii') === '%PDF-' &&
-      ppReceiptPdf.disposition.indexOf('SchoolarHub-Receipt-' + ppRef + '.pdf') !== -1,
-      'status ' + ppReceiptPdf.status + ' ' + ppReceiptPdf.disposition);
-
-    const ppFailDeposit = await req('POST', '/api/payments/pandora-deposit', {
-      userId: U.student.id, amount: 1000, currency: 'UGX', phone: '0750123456'
-    }, tokens.PARENT);
-    const ppFailRef = ppFailDeposit.data && ppFailDeposit.data.referenceId;
-    const ppFailProviderRef = ppFailDeposit.data && ppFailDeposit.data.providerReference;
-    check('Second PandoraPay deposit starts PENDING for an Airtel number with fee 80 / net 920',
-      ok(ppFailDeposit) && ppFailDeposit.data && ppFailDeposit.data.phone === '256750123456' &&
-      Number(ppFailDeposit.data.fee) === 80 && Number(ppFailDeposit.data.netAmount) === 920 &&
-      /^PP-/.test(String(ppFailRef || '')));
-    const ppFailedWebhook = await sendPandoraWebhook({ transaction_reference: ppFailProviderRef, status: 'failed', amount: '1000.00', transaction_type: 'Deposit' });
-    check('Token-verified PandoraPay failed webhook marks an uncredited deposit FAILED',
-      ppFailedWebhook.status === 200 && ppFailedWebhook.data && ppFailedWebhook.data.status === 'FAILED' &&
-      ppFailedWebhook.data.credited === false, JSON.stringify(ppFailedWebhook.data));
-    const ppLateCompletion = await sendPandoraWebhook({ transaction_reference: ppFailProviderRef, status: 'completed', amount: '1000.00', transaction_type: 'Deposit' });
-    check('PandoraPay completion after failure is ignored and does not credit',
-      ppLateCompletion.status === 200 && ppLateCompletion.data && ppLateCompletion.data.status === 'FAILED' &&
-      ppLateCompletion.data.credited === false, JSON.stringify(ppLateCompletion.data));
-    const ppWalletAfterFailed = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-    check('Failed PandoraPay deposit leaves the wallet unchanged',
-      Number(ppWalletAfterFailed.data && ppWalletAfterFailed.data.play_balance) === ppBaselinePlay + 1840);
-
-    const ppReceiptDeposit = await req('POST', '/api/payments/pandora-deposit', {
-      userId: U.student.id, amount: 1000, currency: 'UGX', phone: '0700123456'
-    }, tokens.PARENT);
-    const ppReceiptDepositRef = ppReceiptDeposit.data && ppReceiptDeposit.data.referenceId;
-    check('Pending PandoraPay deposit for receipt-upload fallback has a PP- reference',
-      ok(ppReceiptDeposit) && /^PP-/.test(String(ppReceiptDepositRef || '')));
-    const ppReceiptBody = Buffer.from('PandoraPay payment receipt\nReference: ' + ppReceiptDepositRef + '\nAmount: UGX 1,000\nStatus: Completed\nThank you for using PandoraPay', 'utf8');
-    const ppReceiptUpload = await uploadReceipt(ppReceiptBody, 'text/plain', { 'X-File-Name': 'pandora-receipt.txt' }, tokens.PARENT);
-    check('Uploaded PandoraPay receipt with a PP- reference is scanned and credits once (200)',
-      ok(ppReceiptUpload) && ppReceiptUpload.data && ppReceiptUpload.data.credited === true &&
-      ppReceiptUpload.data.referenceId === ppReceiptDepositRef &&
-      ppReceiptUpload.data.scan && ppReceiptUpload.data.scan.reference === ppReceiptDepositRef &&
-      Number(ppReceiptUpload.data.netAmount) === 920 && Number(ppReceiptUpload.data.newBalance) === ppBaselinePlay + 1840 + 920,
-      'status ' + ppReceiptUpload.status + ' ' + JSON.stringify(ppReceiptUpload.data));
-    const ppReceiptReuse = await uploadReceipt(ppReceiptBody, 'text/plain', { 'X-File-Name': 'pandora-receipt-again.txt' }, tokens.PARENT);
-    check('Re-uploading the same PandoraPay receipt is rejected as already used/credited (409)',
-      ppReceiptReuse.status === 409, 'status ' + ppReceiptReuse.status + ' ' + JSON.stringify(ppReceiptReuse.data));
-    const ppAdminAfterReceipt = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-    check('PandoraPay receipt credit also sends the 8% fee to the platform wallet',
-      Number(ppAdminAfterReceipt.data && ppAdminAfterReceipt.data.play_balance) === ppBaselineAdmin + 160 + 80);
-  }
+  const removedDeposit = await req('POST', '/api/payments/pandora-deposit', { userId: U.student.id, amount: 1000, phone: '0700123456' }, tokens.PARENT);
+  check('POST /api/payments/pandora-deposit is gone (404)', removedDeposit.status === 404, 'status ' + removedDeposit.status);
+  const removedWebhook = await req('POST', '/api/payments/pandora-webhook?token=anything', { transaction_reference: 'x', status: 'completed', amount: 1000 });
+  check('POST /api/payments/pandora-webhook is gone (404)', removedWebhook.status === 404, 'status ' + removedWebhook.status);
+  check('app.js has no PandoraPay code, provider selector or PP- receipt references', !/pandora/i.test(appJs) && appJs.indexOf('PP-') === -1 && appJs.indexOf('depositProvider') === -1 && appJs.indexOf('financeDepositProvider') === -1);
+  check('portals and public payment pages carry no PandoraPay copy or PP- guidance', Object.keys(pageTexts).every(function (key) { return !/pandora/i.test(pageTexts[key]) && pageTexts[key].indexOf('PP-') === -1; }));
+  check('health has no PandoraPay check', !health.data.checks.pandoraPay && !/pandora/i.test(JSON.stringify(health.data)));
 
   const logout = await req('POST', '/api/auth/logout', {}, tokens.ADMIN);
   check('Logout endpoint responds successfully', ok(logout), 'status ' + logout.status);
 
   await stopFormMock();
   await stopNardoMock();
-  await stopPandoraMock();
 
   /* ------------------------------------------------------------------ */
   console.log('\n' + '='.repeat(64));

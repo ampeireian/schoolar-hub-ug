@@ -837,32 +837,6 @@
     return true;
   }
 
-  /* PandoraPay sends a mobile-money prompt to the payer's phone; there is no
-   * hosted checkout tab. The deposit stays pending until the token-verified
-   * PandoraPay callback credits it, and the dashboard polls the same status. */
-  function startPandoraPayDeposit(data, userId, onUpdate) {
-    var referenceId = (data && (data.referenceId || data.reference)) || '';
-    if (!referenceId) return false;
-    savePendingDeposit({
-      referenceId: referenceId,
-      userId: String(userId),
-      amount: Number(data.amount || 0),
-      provider: 'PandoraPay',
-      createdAt: Date.now()
-    });
-    showDepositGuidance({
-      referenceId: referenceId,
-      status: 'PENDING',
-      credited: false,
-      provider: 'PandoraPay',
-      message: (data && data.message) || ('PandoraPay mobile-money request sent for ' + money(data.amount) + '. Approve the prompt on your phone.'),
-      nextStep: 'Approve the MTN or Airtel mobile-money prompt on ' + ((data && data.phone) || 'your phone') +
-        '. If the prompt does not appear, check your mobile-money pending requests. If PandoraPay does not confirm within a minute, check the Deposits list below or upload your PandoraPay receipt. Do not pay twice.'
-    });
-    checkPendingDeposit([userId], onUpdate, { maxTries: 400, silentStart: true });
-    return true;
-  }
-
   /* ------------------------------------------------------------------ */
   /* Parent term subscription checkout + return polling                 */
   /* ------------------------------------------------------------------ */
@@ -4323,7 +4297,6 @@
       var child = selectedChild();
       if (!child) { toast('Select a linked child first.', 'error'); return; }
       var wallet = state.childWallets[String(child.id)] || {};
-      var parentPhone = String((state.user && state.user.phone_number) || '');
       var bodyHtml =
         '<div class="stack-sm">' +
           '<div class="row">' +
@@ -4342,75 +4315,26 @@
             '<button type="button" class="chip js-deposit-quick" data-amount="10000">UGX 10,000</button>' +
           '</div>' +
           '<div class="field">' +
-            '<label for="depositProvider">Payment method</label>' +
-            '<select id="depositProvider" class="select">' +
-              '<option value="NardoPay">NardoPay secure checkout (new tab)</option>' +
-              '<option value="PandoraPay">PandoraPay mobile money (MTN / Airtel)</option>' +
-            '</select>' +
-            '<span class="help" id="depositProviderHelp">NardoPay checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
-          '</div>' +
-          '<div class="field" id="depositPhoneField" hidden>' +
-            '<label for="depositPhone">Mobile-money phone number</label>' +
-            '<input id="depositPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456" value="' + esc(parentPhone) + '">' +
-            '<span class="help">PandoraPay sends an MTN or Airtel approval prompt to this number. Approve it on your phone; the wallet is credited only after PandoraPay confirms with a verified callback.</span>' +
+            '<label>Payment method</label>' +
+            '<div class="strong">NardoPay secure checkout</div>' +
+            '<span class="help">NardoPay checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
           '</div>' +
         '</div>';
       openModal({
         title: 'Deposit to wallet',
-        subtitle: (child.username || 'Child') + ' · NardoPay or PandoraPay mobile money',
+        subtitle: (child.username || 'Child') + ' · NardoPay secure checkout',
         body: bodyHtml,
         footer: '<button type="button" class="btn outline" data-modal-close>Cancel</button><button type="button" class="btn" id="depositConfirmBtn">Continue to NardoPay</button>'
       });
       $$('.js-deposit-quick').forEach(function (chip) {
         chip.addEventListener('click', function () { $('#depositAmount').value = chip.getAttribute('data-amount'); });
       });
-      var providerSel = $('#depositProvider');
-      var phoneField = $('#depositPhoneField');
       var confirmBtn = $('#depositConfirmBtn');
-      function selectedProvider() {
-        return (providerSel && providerSel.value === 'PandoraPay') ? 'PandoraPay' : 'NardoPay';
-      }
-      function syncProviderFields() {
-        var provider = selectedProvider();
-        if (phoneField) phoneField.hidden = provider !== 'PandoraPay';
-        if (confirmBtn) confirmBtn.textContent = provider === 'PandoraPay' ? 'Send mobile-money prompt' : 'Continue to NardoPay';
-        var help = $('#depositProviderHelp');
-        if (help) {
-          help.textContent = provider === 'PandoraPay'
-            ? 'PandoraPay sends a mobile-money prompt to the phone number below. Keep this page open; the wallet is credited only after PandoraPay confirms with a verified callback.'
-            : 'NardoPay checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.';
-        }
-      }
-      if (providerSel) providerSel.addEventListener('change', syncProviderFields);
-      syncProviderFields();
       confirmBtn.addEventListener('click', function () {
         var amount = Number(val('depositAmount'));
-        var provider = selectedProvider();
         setAlert('#depositAlert', '');
         if (!isFinite(amount) || amount <= 0) { setAlert('#depositAlert', 'Enter a deposit amount greater than 0.', 'error'); return; }
         if (amount > 10000000) { setAlert('#depositAlert', 'Deposits cannot exceed UGX 10,000,000.', 'error'); return; }
-        if (provider === 'PandoraPay') {
-          var phone = String(val('depositPhone') || '').trim();
-          if (!phone) { setAlert('#depositAlert', 'Enter the mobile-money phone number for PandoraPay.', 'error'); $('#depositPhone').focus(); return; }
-          setBusy(confirmBtn, true, 'Sending prompt...');
-          api('/api/payments/pandora-deposit', { method: 'POST', body: { userId: child.id, amount: amount, currency: 'UGX', phone: phone } })
-            .then(function (data) {
-              setBusy(confirmBtn, false, null, 'Send mobile-money prompt');
-              if (startPandoraPayDeposit(data, child.id, function () {
-                refreshParent();
-              })) {
-                closeModal();
-                toast('PandoraPay prompt sent to ' + ((data && data.phone) || phone) + '.', 'info');
-                return;
-              }
-              setAlert('#depositAlert', (data && data.message) || 'PandoraPay did not accept the mobile-money request.', 'error');
-            })
-            .catch(function (err) {
-              setBusy(confirmBtn, false, null, 'Send mobile-money prompt');
-              setAlert('#depositAlert', errorMessage(err), 'error');
-            });
-          return;
-        }
         var checkoutTab = openNardoPayTab();
         setBusy(confirmBtn, true, 'Opening NardoPay...');
         api('/api/payments/nardo-deposit', { method: 'POST', body: { userId: child.id, amount: amount, currency: 'UGX' } })
@@ -4469,12 +4393,12 @@
           '<div class="field">' +
             '<label for="receiptFile">Payment receipt</label>' +
             '<input id="receiptFile" class="input" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/html,application/xhtml+xml,.png,.jpg,.jpeg,.webp,.pdf,.txt,.html,.htm">' +
-            '<span class="help">PNG, JPG, WEBP, PDF, HTML or TXT, up to 6 MB. NardoPay and PandoraPay receipts (including downloaded HTML receipts) are supported. We scan the receipt for the payment reference (the NP-... or PP-... reference, or the NardoPay Reference UUID), match it to this child\'s deposit record, and add the net funds once after the ' + DEVELOPER_FEE_PERCENT + '% developer fee.</span>' +
+            '<span class="help">PNG, JPG, WEBP, PDF, HTML or TXT, up to 6 MB. NardoPay receipts (including downloaded HTML receipts) are supported. We scan the receipt for the payment reference (the NP-... reference or the NardoPay Reference UUID), match it to this child\'s deposit record, and add the net funds once after the ' + DEVELOPER_FEE_PERCENT + '% developer fee.</span>' +
           '</div>' +
           '<div class="field">' +
             '<label for="receiptReference">Reference on receipt (optional)</label>' +
-            '<input id="receiptReference" class="input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. NP-XXXXXXXX-XXXXXXXXXX, PP-XXXXXXXX-XXXXXXXXXX or NardoPay UUID">' +
-            '<span class="help">Use the NP-... or PP-... reference from your deposit list, or the NardoPay UUID shown as Reference on the receipt or dashboard. It only helps pick the right reference when the scan sees more than one; it cannot replace the reference printed on the receipt.</span>' +
+            '<input id="receiptReference" class="input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. NP-XXXXXXXX-XXXXXXXXXX or NardoPay UUID">' +
+            '<span class="help">Use the NP-... reference from your deposit list, or the NardoPay UUID shown as Reference on the receipt or dashboard. It only helps pick the right reference when the scan sees more than one; it cannot replace the reference printed on the receipt.</span>' +
           '</div>' +
           '<div class="alert info">A receipt that has already been uploaded, or a payment whose funds were already added, is rejected. Only receipts whose reference matches a pending deposit for your child are accepted.</div>' +
         '</div>';
@@ -7271,32 +7195,12 @@
 
     var depositForm = $('#financeDepositForm');
     if (depositForm) {
-      var financeProviderSel = $('#financeDepositProvider');
-      var financePhoneField = $('#financeDepositPhoneField');
-      var financePhoneInput = $('#financeDepositPhone');
       var financeDepositBtn = $('#financeDepositBtn');
-      function financeProvider() {
-        return (financeProviderSel && financeProviderSel.value === 'PandoraPay') ? 'PandoraPay' : 'NardoPay';
-      }
-      function syncFinanceProviderFields() {
-        var provider = financeProvider();
-        if (financePhoneField) financePhoneField.hidden = provider !== 'PandoraPay';
-        if (financeDepositBtn) financeDepositBtn.textContent = provider === 'PandoraPay' ? 'Send PandoraPay mobile-money prompt' : 'Create NardoPay checkout';
-        var help = $('#financeDepositProviderHelp');
-        if (help) {
-          help.textContent = provider === 'PandoraPay'
-            ? 'PandoraPay sends a mobile-money prompt to the payer phone below. Keep this dashboard open; the wallet is credited only after PandoraPay confirms with a verified callback.'
-            : 'NardoPay secure checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.';
-        }
-      }
-      if (financeProviderSel) financeProviderSel.addEventListener('change', syncFinanceProviderFields);
-      syncFinanceProviderFields();
       depositForm.addEventListener('submit', function (event) {
         event.preventDefault();
         var btn = $('#financeDepositBtn');
         var userId = val('financeDepositStudent');
         var amount = Number(val('financeDepositAmount'));
-        var provider = financeProvider();
         setAlert('#financeDepositAlert', '');
         if (!userId) {
           setAlert('#financeDepositAlert', 'Choose a student wallet to top up.', 'error');
@@ -7311,30 +7215,6 @@
         if (amount > 10000000) {
           setAlert('#financeDepositAlert', 'Deposit amount cannot exceed UGX 10,000,000.', 'error');
           $('#financeDepositAmount').focus();
-          return;
-        }
-        if (provider === 'PandoraPay') {
-          var phone = String((financePhoneInput && financePhoneInput.value) || '').trim();
-          if (!phone) {
-            setAlert('#financeDepositAlert', 'Enter the mobile-money phone number for PandoraPay.', 'error');
-            if (financePhoneInput) financePhoneInput.focus();
-            return;
-          }
-          setBusy(btn, true, 'Sending prompt...');
-          api('/api/payments/pandora-deposit', { method: 'POST', body: { userId: userId, amount: amount, currency: 'UGX', phone: phone } })
-            .then(function (data) {
-              setBusy(btn, false, null, 'Send PandoraPay mobile-money prompt');
-              if (startPandoraPayDeposit(data, userId, function () {
-                refreshFinance();
-              })) {
-                toast('PandoraPay prompt sent to ' + ((data && data.phone) || phone) + '.', 'info');
-                return;
-              }
-              setAlert('#financeDepositAlert', (data && data.message) || 'PandoraPay did not accept the mobile-money request.', 'error');
-            }).catch(function (err) {
-              setBusy(btn, false, null, 'Send PandoraPay mobile-money prompt');
-              setAlert('#financeDepositAlert', errorMessage(err), 'error');
-            });
           return;
         }
         var checkoutTab = openNardoPayTab();
@@ -7553,7 +7433,7 @@
         var user = r.user || {};
         var status = String(r.status || '').toUpperCase();
         var tone = status === 'COMPLETED' || status === 'POSTED' || status === 'SUCCESS' || status === 'SUCCESSFUL' ? 'green' : (status === 'FAILED' || status === 'REVERSED' ? 'gold' : 'blue');
-        var receiptCell = ((r.kind === 'NARDO_DEPOSIT' || r.kind === 'PANDORA_DEPOSIT') && r.credited === true && r.receipt_path)
+        var receiptCell = (r.kind === 'NARDO_DEPOSIT' && r.credited === true && r.receipt_path)
           ? '<button type="button" class="btn outline sm js-download-receipt" data-reference="' + esc(r.reference) + '">Download receipt (PDF)</button>'
           : '<div class="cell-sub" style="white-space:normal;max-width:240px;">' + esc((r.guidance && (r.guidance.nextStep || r.guidance.message)) || '—') + '</div>';
         return '<tr>' +
@@ -7577,7 +7457,7 @@
         var q = val('financeTxSearch');
         var btn = $('#financeTxSearchBtn');
         setAlert('#financeSearchAlert', '');
-        if (!q) { setAlert('#financeSearchAlert', 'Enter a transaction ID, NP-... or PP-... reference, NardoPay UUID or phone number.', 'error'); $('#financeTxSearch').focus(); return; }
+        if (!q) { setAlert('#financeSearchAlert', 'Enter a transaction ID, NP-... reference, NardoPay UUID or phone number.', 'error'); $('#financeTxSearch').focus(); return; }
         setBusy(btn, true, 'Searching...');
         api('/api/payments/search?q=' + encodeURIComponent(q))
           .then(function (data) {

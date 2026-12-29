@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits via NardoPay or PandoraPay mobile money, withdrawal reviews and manual payout records on Schoolar Hub UG.">
+  <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits via NardoPay secure checkout, withdrawal reviews and manual payout records on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Finance portal · Schoolar Hub UG</title>
   <link rel="icon" type="image/png" href="logo.png?v=2026122902">
@@ -78,7 +78,7 @@
           </div>
           <div class="row hero-chips">
             <span class="chip">School-scoped access</span>
-            <span class="chip">NardoPay + PandoraPay deposits</span>
+            <span class="chip">NardoPay deposits</span>
             <span class="chip">Withdrawal review &amp; payout</span>
           </div>
         </section>
@@ -148,7 +148,7 @@
             <div class="card-head">
               <div>
                 <h2 id="financeDepositTitle">Top up a student wallet</h2>
-                <p>Start a NardoPay checkout or send a PandoraPay mobile-money prompt for a student in your school. NardoPay checkout opens in a new tab; PandoraPay sends an MTN or Airtel prompt to the payer's phone. The wallet is credited with the net amount after the 8% developer fee only after the chosen provider confirms payment with a verified webhook or callback.</p>
+                <p>Start a NardoPay checkout for a student in your school. NardoPay checkout opens in a new tab. The wallet is credited with the net amount after the 8% developer fee only after NardoPay confirms payment with a verified webhook.</p>
               </div>
             </div>
             <div id="financeDepositAlert" class="alert" role="alert" hidden></div>
@@ -169,19 +169,11 @@
                 <span class="help">Minimum UGX 1, maximum UGX 10,000,000.</span>
               </div>
               <div class="field">
-                <label for="financeDepositProvider">Payment method</label>
-                <select id="financeDepositProvider" class="select">
-                  <option value="NardoPay">NardoPay secure checkout (new tab)</option>
-                  <option value="PandoraPay">PandoraPay mobile money (MTN / Airtel)</option>
-                </select>
-                <span class="help" id="financeDepositProviderHelp">NardoPay secure checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.</span>
+                <label>Payment method</label>
+                <div class="strong">NardoPay secure checkout</div>
+                <span class="help">NardoPay secure checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.</span>
               </div>
-              <div class="field" id="financeDepositPhoneField" hidden>
-                <label for="financeDepositPhone">Mobile-money phone number</label>
-                <input id="financeDepositPhone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0700123456">
-                <span class="help">PandoraPay sends an MTN or Airtel approval prompt to this number. The wallet is credited only after PandoraPay confirms with a verified callback.</span>
-              </div>
-              <button type="submit" class="btn forest block" id="financeDepositBtn">Create NardoPay checkout</button>
+              <button type="submit" class="btn forest block" id="financeDepositBtn">Create NardoPay checkout</button>Create NardoPay checkout</button>
             </form>
 
             <hr class="divider">
@@ -230,7 +222,7 @@
               <div class="card-head" style="margin-bottom: 16px;">
                 <div>
                   <h2 id="financeDepositsTitle">School deposits</h2>
-                  <p>Track NardoPay (NP-...) and PandoraPay (PP-...) deposits for students at your school. Search also accepts NardoPay UUID references printed on receipts or the dashboard. Download PDF receipts for credited deposits; pending or failed deposits show the next step for the parent or finance team.</p>
+                  <p>Track NardoPay (NP-...) deposits for students at your school. Search also accepts NardoPay UUID references printed on receipts or the dashboard. Download PDF receipts for credited deposits; pending or failed deposits show the next step for the parent or finance team.</p>
                 </div>
                 <button type="button" class="btn outline sm" id="financeDepositsRefreshBtn">Refresh deposits</button>
               </div>
@@ -320,12 +312,12 @@
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
                 <h2 id="financeSearchTitle">Search transactions</h2>
-                <p>Find any NardoPay or PandoraPay deposit, manual deposit, wallet ledger entry or revocation by transaction ID, NP-... or PP-... reference, NardoPay Reference UUID or the phone number used to pay.</p>
+                <p>Find any NardoPay deposit, manual deposit, wallet ledger entry or revocation by transaction ID, NP-... reference, NardoPay Reference UUID or the phone number used to pay.</p>
               </div>
             </div>
             <form id="financeSearchForm" class="toolbar" novalidate>
               <label class="sr-only" for="financeTxSearch">Transaction ID, reference, NardoPay UUID or phone number</label>
-              <input id="financeTxSearch" class="input" type="search" placeholder="e.g. NP-..., PP-..., NardoPay UUID or 0700123456" autocomplete="off">
+              <input id="financeTxSearch" class="input" type="search" placeholder="e.g. NP-..., NardoPay UUID or 0700123456" autocomplete="off">
               <button type="submit" class="btn" id="financeTxSearchBtn">Search</button>
             </form>
             <div id="financeSearchAlert" class="alert" role="alert" hidden></div>

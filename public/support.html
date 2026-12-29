@@ -127,7 +127,7 @@
                 <tr>
                   <td><code>Unable to reach NardoPay. Please try again.</code></td>
                   <td>The payment provider could not be reached or returned an error.</td>
-                  <td>Wait a moment and try again. If mobile money was already deducted, do not pay twice - email support with the NardoPay or PandoraPay reference.</td>
+                  <td>Wait a moment and try again. If mobile money was already deducted, do not pay twice - email support with the NardoPay reference.</td>
                 </tr>
                 <tr>
                   <td><code>Only parents can pay the term subscription. Students do not pay.</code></td>
@@ -221,12 +221,11 @@
             <li><strong>Students cannot pay the subscription.</strong> If a student sees the subscription notice, the linked parent must sign in as Parent and pay. If the student has no linked parent, ask the school administrator to link one.</li>
             <li><strong>Access unlocks only after NardoPay confirms payment by webhook.</strong> Returning from checkout, closing the browser or a status refresh alone does not unlock the account. Wait for confirmation and refresh the page.</li>
             <li><strong>Term subscription already active:</strong> no further payment is needed until it expires. The parent portal shows the active term and expiry date.</li>
-            <li><strong>Deposits:</strong> parents top up a linked child’s play balance through NardoPay secure checkout or, optionally, PandoraPay mobile money (MTN or Airtel); finance administrators can start either deposit type for students in their own school. Only UGX deposits are supported, and the amount must be greater than 0 and no more than UGX 10,000,000.</li>
-            <li><strong>Fees on deposits:</strong> an <strong>8% developer fee</strong> is deducted once the payment is confirmed. For example, a UGX 1,000 deposit credits UGX 920 to play balance. The wallet is credited only once, after a verified NardoPay webhook or token-verified PandoraPay callback.</li>
-            <li><strong>PandoraPay mobile-money deposits:</strong> enter a valid Ugandan MTN or Airtel number (e.g. 0700123456 or +256700123456), then approve the prompt sent to that phone. The wallet stays unchanged until PandoraPay confirms; if you were debited but the wallet is still pending after a few minutes, upload the PandoraPay receipt or email support with the PP-... reference. Do not pay twice.</li>
-            <li><strong>Deposit still pending:</strong> if mobile money was deducted but the wallet has not updated, wait a few minutes and refresh. If it is still pending after about 15 minutes, email support with the NP-... or PP-... reference, amount, currency, phone number used and account email. Do not start a second payment unless support confirms the first one failed.</li>
+            <li><strong>Deposits:</strong> parents top up a linked child’s play balance through NardoPay secure checkout; finance administrators can start NardoPay deposits for students in their own school. Only UGX deposits are supported, and the amount must be greater than 0 and no more than UGX 10,000,000.</li>
+            <li><strong>Fees on deposits:</strong> an <strong>8% developer fee</strong> is deducted once the payment is confirmed. For example, a UGX 1,000 deposit credits UGX 920 to play balance. The wallet is credited only once, after a verified NardoPay webhook.</li>
+            <li><strong>Deposit still pending:</strong> if mobile money was deducted but the wallet has not updated, wait a few minutes and refresh. If it is still pending after about 15 minutes, email support with the NP-... reference, amount, currency, phone number used and account email. Do not start a second payment unless support confirms the first one failed.</li>
             <li><strong>Deposit amount too small:</strong> the amount must leave a positive net balance after the 8% fee. Use a larger amount and try again.</li>
-            <li><strong>NardoPay or PandoraPay not configured / unable to reach the provider:</strong> this is a server or provider issue. Retry later; if money left your mobile-money account, contact support with the transaction reference.</li>
+            <li><strong>NardoPay not configured / unable to reach the provider:</strong> this is a server or provider issue. Retry later; if money left your mobile-money account, contact support with the transaction reference.</li>
           </ul>
 
           <h2 id="withdrawals">Withdrawals, approvals and manual payouts</h2>
@@ -283,7 +282,7 @@
             <li>Your full name, account role and school name or school code.</li>
             <li>The email address or phone number registered on the account (do not include passwords or PINs).</li>
             <li>The exact error message you saw, which page you were on, and the date and time it happened.</li>
-            <li>For payments or withdrawals: the NardoPay (NP-...), PandoraPay (PP-...) or transaction reference, amount, currency and payout phone number.</li>
+            <li>For payments or withdrawals: the NardoPay (NP-...) or transaction reference, amount, currency and payout phone number.</li>
             <li>For quizzes or accounts: the quiz title, class name, or the name/email of the affected user.</li>
             <li>For public forms: which form you submitted and the approximate time of submission.</li>
           </ul>
