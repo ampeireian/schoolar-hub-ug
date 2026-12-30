@@ -6,9 +6,9 @@
   <meta name="description" content="Super admin portal — platform overview, school approvals, user management, top students, developer fee ledger and platform lock controls for Schoolar Hub UG.">
   <meta name="theme-color" content="#2d5a27">
   <title>Super admin portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122903">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122903">
-  <link rel="stylesheet" href="style.css?v=2026122903">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
+  <link rel="stylesheet" href="style.css?v=2026122904">
 </head>
 <body data-page="admin" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Super admin portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="admin.html" aria-label="Schoolar Hub UG super admin portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122903" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122904" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Super admin</span>
@@ -42,8 +42,10 @@
         <a class="side-link" href="#users"><span class="side-ico" aria-hidden="true">✎</span>All users</a>
         <a class="side-link" href="#data-tools"><span class="side-ico" aria-hidden="true">⇅</span>Import / export</a>
         <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">₵</span>Withdrawals</a>
+        <a class="side-link" href="#adminDeposits"><span class="side-ico" aria-hidden="true">&#9636;</span>Deposits</a>
         <a class="side-link" href="#top-students"><span class="side-ico" aria-hidden="true">★</span>Top students</a>
         <a class="side-link" href="#developer-fees"><span class="side-ico" aria-hidden="true">₵</span>Developer fees</a>
+        <a class="side-link" href="#revoke-funds"><span class="side-ico" aria-hidden="true">&#8722;</span>Revoke funds</a>
         <a class="side-link" href="#register-school"><span class="side-ico" aria-hidden="true">＋</span>Register a school</a>
         <a class="side-link" href="#lock"><span class="side-ico" aria-hidden="true">⚙</span>Platform lock</a>
       </nav>
@@ -73,8 +75,8 @@
         </div>
       </header>
 
-      <main class="portal-content" id="mainContent">
-        <section class="dash-hero" id="overview" aria-labelledby="adminGreeting">
+      <main class="portal-content portal-paged" id="mainContent" data-portal-paged="true">
+        <section class="dash-hero" id="overview" aria-labelledby="adminGreeting" data-portal-page="overview">
           <div>
             <span class="eyebrow">Super administrator</span>
             <h1 id="adminGreeting">Welcome back, Admin.</h1>
@@ -87,7 +89,7 @@
           </div>
         </section>
 
-        <section class="stats-grid" aria-label="Platform totals">
+        <section class="stats-grid" aria-label="Platform totals" data-portal-page="overview">
           <div class="stat purple">
             <div class="stat-label"><span class="dot" aria-hidden="true"></span>Total staked</div>
             <div class="stat-value money" id="adminStatStaked">UGX 0</div>
@@ -110,7 +112,7 @@
           </div>
         </section>
 
-        <div class="dash-widgets">
+        <div class="dash-widgets" data-portal-page="overview">
           <section class="card widget-card" aria-labelledby="adminDonutTitle">
             <div class="card-head">
               <div>
@@ -140,7 +142,7 @@
           </section>
         </div>
 
-        <section class="card warm mt-5" id="roster" aria-labelledby="rosterTitle">
+        <section class="card warm mt-5" id="roster" aria-labelledby="rosterTitle" data-portal-page="roster">
           <div class="card-head">
             <div>
               <h2 id="rosterTitle">Platform roster</h2>
@@ -160,7 +162,7 @@
         </section>
 
         <div class="section layout-even">
-          <section class="card lock-card" id="lock" aria-labelledby="lockTitle">
+          <section class="card lock-card" id="lock" aria-labelledby="lockTitle" data-portal-page="lock">
             <div class="card-head">
               <div>
                 <h2 id="lockTitle">Platform lock</h2>
@@ -185,7 +187,7 @@
             </div>
           </section>
 
-          <section class="card" id="register-school" aria-labelledby="registerSchoolTitle">
+          <section class="card" id="register-school" aria-labelledby="registerSchoolTitle" data-portal-page="register-school">
             <div class="card-head">
               <div>
                 <h2 id="registerSchoolTitle">Register a school</h2>
@@ -226,7 +228,7 @@
           </section>
         </div>
 
-        <section class="card flush mt-5" id="schools" aria-labelledby="schoolsTitle">
+        <section class="card flush mt-5" id="schools" aria-labelledby="schoolsTitle" data-portal-page="schools">
           <div class="card-body-pad" style="padding-bottom: 0;">
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
@@ -255,7 +257,7 @@
           </div>
         </section>
 
-        <section class="card flush mt-5" id="data-tools" aria-labelledby="dataToolsTitle">
+        <section class="card flush mt-5" id="data-tools" aria-labelledby="dataToolsTitle" data-portal-page="data-tools">
           <div class="card-body-pad">
             <div class="card-head">
               <div>
@@ -319,7 +321,7 @@
         </section>
 
         <div class="section layout-main">
-          <section class="card flush" id="users" aria-labelledby="adminUsersTitle">
+          <section class="card flush" id="users" aria-labelledby="adminUsersTitle" data-portal-page="users">
             <div class="card-body-pad" style="padding-bottom: 0;">
               <div class="card-head" style="margin-bottom: 16px;">
                 <div>
@@ -373,7 +375,7 @@
           </section>
 
           <div class="stack">
-            <section class="card flush" id="top-students" aria-labelledby="topStudentsTitle">
+            <section class="card flush" id="top-students" aria-labelledby="topStudentsTitle" data-portal-page="top-students">
               <div class="card-body-pad" style="padding-bottom: 0;">
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
@@ -404,7 +406,7 @@
           </div>
         </div>
 
-        <section class="card flush mt-5" id="withdrawals" aria-labelledby="adminWithdrawTitle">
+        <section class="card flush mt-5" id="withdrawals" aria-labelledby="adminWithdrawTitle" data-portal-page="withdrawals">
           <div class="card-body-pad" style="padding-bottom: 0;">
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
@@ -462,7 +464,7 @@
           </div>
         </section>
 
-        <section class="card flush mt-5" id="adminDeposits" aria-labelledby="adminDepositsTitle">
+        <section class="card flush mt-5" id="adminDeposits" aria-labelledby="adminDepositsTitle" data-portal-page="adminDeposits">
           <div class="card-body-pad" style="padding-bottom: 0;">
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
@@ -494,7 +496,7 @@
           </div>
         </section>
 
-        <section class="card flush mt-5" id="developer-fees" aria-labelledby="devTitle">
+        <section class="card flush mt-5" id="developer-fees" aria-labelledby="devTitle" data-portal-page="developer-fees">
           <div class="card-body-pad">
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
@@ -537,7 +539,7 @@
           </div>
         </section>
 
-        <section class="card mt-5" id="revoke-funds" aria-labelledby="revokeFundsTitle">
+        <section class="card mt-5" id="revoke-funds" aria-labelledby="revokeFundsTitle" data-portal-page="revoke-funds">
           <div class="card-head">
             <div>
               <h2 id="revokeFundsTitle">Revoke student wallet funds</h2>
@@ -614,6 +616,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122903"></script>
+  <script src="app.js?v=2026122904"></script>
 </body>
 </html>

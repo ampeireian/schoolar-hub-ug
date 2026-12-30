@@ -6,9 +6,9 @@
   <meta name="description" content="School admin portal — manage your school profile, approve accounts, add users, link parents to students by email and reset passwords on Schoolar Hub UG.">
   <meta name="theme-color" content="#2d5a27">
   <title>School admin portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122903">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122903">
-  <link rel="stylesheet" href="style.css?v=2026122903">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
+  <link rel="stylesheet" href="style.css?v=2026122904">
 </head>
 <body data-page="school-admin" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="School admin portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="school-admin.html" aria-label="Schoolar Hub UG school admin portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122903" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122904" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">School admin</span>
@@ -68,8 +68,8 @@
         </div>
       </header>
 
-      <main class="portal-content" id="mainContent">
-        <section class="dash-hero gold" id="overview" aria-labelledby="saGreeting">
+      <main class="portal-content portal-paged" id="mainContent" data-portal-paged="true">
+        <section class="dash-hero gold" id="overview" aria-labelledby="saGreeting" data-portal-page="overview">
           <div>
             <span class="eyebrow">School administration</span>
             <h1 id="saGreeting">Welcome, Administrator.</h1>
@@ -82,7 +82,7 @@
           </div>
         </section>
 
-        <section class="stats-grid" id="saStatsGrid" aria-label="School roster summary">
+        <section class="stats-grid" id="saStatsGrid" aria-label="School roster summary" data-portal-page="overview">
           <div class="stat purple">
             <div class="stat-label"><span class="dot" aria-hidden="true"></span>Students</div>
             <div class="stat-value" id="saStatStudents">0</div>
@@ -105,7 +105,7 @@
           </div>
         </section>
 
-        <div class="dash-widgets">
+        <div class="dash-widgets" data-portal-page="overview">
           <section class="card widget-card" aria-labelledby="saDonutTitle">
             <div class="card-head">
               <div>
@@ -137,7 +137,7 @@
 
         <div class="section layout-main">
           <div class="stack">
-            <section class="card flush" id="users" aria-labelledby="saUsersTitle">
+            <section class="card flush" id="users" aria-labelledby="saUsersTitle" data-portal-page="users">
               <div class="card-body-pad" style="padding-bottom: 0;">
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
@@ -181,7 +181,7 @@
           </div>
 
           <div class="stack">
-            <section class="card warm" id="profile" aria-labelledby="profileTitle">
+            <section class="card warm" id="profile" aria-labelledby="profileTitle" data-portal-page="profile">
               <div class="card-head">
                 <div>
                   <h2 id="profileTitle">School profile</h2>
@@ -201,7 +201,7 @@
               </div>
             </section>
 
-            <section class="card" id="pending" aria-labelledby="pendingTitle">
+            <section class="card" id="pending" aria-labelledby="pendingTitle" data-portal-page="pending">
               <div class="card-head">
                 <div>
                   <h2 id="pendingTitle">Pending approvals</h2>
@@ -213,7 +213,7 @@
               </div>
             </section>
 
-            <section class="card accent-tint" aria-labelledby="saGuideTitle">
+            <section class="card accent-tint" aria-labelledby="saGuideTitle" data-portal-page="overview">
               <div class="card-head">
                 <div>
                   <h2 id="saGuideTitle">Admin quick guide</h2>
@@ -228,7 +228,7 @@
           </div>
         </div>
 
-        <section class="card mt-5" id="performance" aria-labelledby="saPerformanceTitle">
+        <section class="card mt-5" id="performance" aria-labelledby="saPerformanceTitle" data-portal-page="performance">
           <div class="card-head">
             <div>
               <h2 id="saPerformanceTitle">School, class &amp; stream performance</h2>
@@ -272,6 +272,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122903"></script>
+  <script src="app.js?v=2026122904"></script>
 </body>
 </html>

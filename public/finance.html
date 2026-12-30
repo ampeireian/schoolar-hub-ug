@@ -6,9 +6,9 @@
   <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits via NardoPay secure checkout, withdrawal reviews and manual payout records on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Finance portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122903">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122903">
-  <link rel="stylesheet" href="style.css?v=2026122903">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
+  <link rel="stylesheet" href="style.css?v=2026122904">
 </head>
 <body data-page="finance" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Finance admin portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="finance.html" aria-label="Schoolar Hub UG finance portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122903" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122904" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Finance admin</span>
@@ -39,8 +39,9 @@
         <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">&#9670;</span>Overview</a>
         <a class="side-link" href="#school-wallets"><span class="side-ico" aria-hidden="true">&#128101;</span>Students &amp; wallets</a>
         <a class="side-link" href="#deposit"><span class="side-ico" aria-hidden="true">&#43;</span>Top up wallet</a>
+        <a class="side-link" href="#financeDeposits"><span class="side-ico" aria-hidden="true">&#9636;</span>Deposit history</a>
         <a class="side-link" href="#search"><span class="side-ico" aria-hidden="true">&#128269;</span>Search transactions</a>
-        <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">&#128179;</span>Withdrawals</a>
+        <a class="side-link" href="#withdrawals"><span class="side-ico" aria-hidden="true">&#9636;</span>Withdrawals</a>
         <a class="side-link" href="#parents-chat"><span class="side-ico" aria-hidden="true">&#9993;</span>Parent messages</a>
       </nav>
 
@@ -69,8 +70,8 @@
         </div>
       </header>
 
-      <main class="portal-content" id="mainContent">
-        <section class="dash-hero gold" id="overview" aria-labelledby="financeGreeting">
+      <main class="portal-content portal-paged" id="mainContent" data-portal-paged="true">
+        <section class="dash-hero gold" id="overview" aria-labelledby="financeGreeting" data-portal-page="overview">
           <div>
             <span class="eyebrow">Finance super admin</span>
             <h1 id="financeGreeting">Welcome, Finance Admin.</h1>
@@ -83,7 +84,7 @@
           </div>
         </section>
 
-        <section class="stats-grid" aria-label="School finance totals">
+        <section class="stats-grid" aria-label="School finance totals" data-portal-page="overview">
           <div class="stat purple">
             <div class="stat-label"><span class="dot" aria-hidden="true"></span>Students</div>
             <div class="stat-value" id="financeStatStudents">0</div>
@@ -107,7 +108,7 @@
         </section>
 
         <div class="section layout-main mt-5">
-          <section class="card flush" id="school-wallets" aria-labelledby="financeStudentsTitle">
+          <section class="card flush" id="school-wallets" aria-labelledby="financeStudentsTitle" data-portal-page="school-wallets">
             <div class="card-body-pad" style="padding-bottom: 0;">
               <div class="card-head" style="margin-bottom: 16px;">
                 <div>
@@ -144,7 +145,7 @@
             </div>
           </section>
 
-          <section class="card" id="deposit" aria-labelledby="financeDepositTitle">
+          <section class="card" id="deposit" aria-labelledby="financeDepositTitle" data-portal-page="deposit">
             <div class="card-head">
               <div>
                 <h2 id="financeDepositTitle">Top up a student wallet</h2>
@@ -217,7 +218,7 @@
             </div>
           </section>
 
-          <section class="card flush mt-5" id="financeDeposits" aria-labelledby="financeDepositsTitle">
+          <section class="card flush mt-5" id="financeDeposits" aria-labelledby="financeDepositsTitle" data-portal-page="financeDeposits">
             <div class="card-body-pad" style="padding-bottom: 0;">
               <div class="card-head" style="margin-bottom: 16px;">
                 <div>
@@ -249,7 +250,7 @@
           </section>
         </div>
 
-        <section class="card flush mt-5" id="withdrawals" aria-labelledby="financeWithdrawTitle">
+        <section class="card flush mt-5" id="withdrawals" aria-labelledby="financeWithdrawTitle" data-portal-page="withdrawals">
           <div class="card-body-pad" style="padding-bottom: 0;">
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
@@ -307,7 +308,7 @@
           </div>
         </section>
 
-        <section class="card flush mt-5" id="search" aria-labelledby="financeSearchTitle">
+        <section class="card flush mt-5" id="search" aria-labelledby="financeSearchTitle" data-portal-page="search">
           <div class="card-body-pad" style="padding-bottom: 0;">
             <div class="card-head" style="margin-bottom: 16px;">
               <div>
@@ -344,7 +345,7 @@
           </div>
         </section>
 
-        <section class="card mt-5" id="parents-chat" aria-labelledby="financeChatTitle">
+        <section class="card mt-5" id="parents-chat" aria-labelledby="financeChatTitle" data-portal-page="parents-chat">
           <div class="card-head">
             <div>
               <h2 id="financeChatTitle">Parent messages</h2>
@@ -391,6 +392,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122903"></script>
+  <script src="app.js?v=2026122904"></script>
 </body>
 </html>

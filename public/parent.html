@@ -6,9 +6,9 @@
   <meta name="description" content="Parent portal - follow your children's wallets, review withdrawal requests with teacher payout phones, top up via NardoPay secure checkout, record manual payouts and chat with your child on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Parent portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122903">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122903">
-  <link rel="stylesheet" href="style.css?v=2026122903">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
+  <link rel="stylesheet" href="style.css?v=2026122904">
 </head>
 <body data-page="parent" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Parent portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="parent.html" aria-label="Schoolar Hub UG parent portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122903" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122904" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Parent portal</span>
@@ -39,6 +39,7 @@
         <a class="side-link active" href="#overview"><span class="side-ico" aria-hidden="true">◈</span>Overview</a>
         <a class="side-link" href="#children"><span class="side-ico" aria-hidden="true">◉</span>Your children</a>
         <a class="side-link" href="#wallet"><span class="side-ico" aria-hidden="true">▤</span>Child wallet</a>
+        <a class="side-link" href="#parentDeposits"><span class="side-ico" aria-hidden="true">&#9636;</span>Deposits</a>
         <a class="side-link" href="#transactions"><span class="side-ico" aria-hidden="true">◔</span>Transactions</a>
         <a class="side-link" href="#requests"><span class="side-ico" aria-hidden="true">⇩</span>Withdrawal requests</a>
         <a class="side-link" href="#chat"><span class="side-ico" aria-hidden="true">✉</span>Messages</a>
@@ -70,8 +71,8 @@
         </div>
       </header>
 
-      <main class="portal-content" id="mainContent">
-        <section class="dash-hero forest" id="overview" aria-labelledby="parentGreeting">
+      <main class="portal-content portal-paged" id="mainContent" data-portal-paged="true">
+        <section class="dash-hero forest" id="overview" aria-labelledby="parentGreeting" data-portal-page="overview">
           <div>
             <span class="eyebrow">Parent dashboard</span>
             <h1 id="parentGreeting">Welcome, Parent.</h1>
@@ -84,7 +85,7 @@
           </div>
         </section>
 
-        <section class="stats-grid" aria-label="Family summary">
+        <section class="stats-grid" aria-label="Family summary" data-portal-page="overview">
           <div class="stat purple">
             <div class="stat-label"><span class="dot" aria-hidden="true"></span>Linked children</div>
             <div class="stat-value" id="parentStatChildren">0</div>
@@ -107,7 +108,7 @@
           </div>
         </section>
 
-        <div class="dash-widgets">
+        <div class="dash-widgets" data-portal-page="overview">
           <section class="card widget-card" aria-labelledby="parentDonutTitle">
             <div class="card-head">
               <div>
@@ -139,7 +140,7 @@
 
         <div class="section layout-main">
           <div class="stack">
-            <section class="card" id="children" aria-labelledby="childrenTitle">
+            <section class="card" id="children" aria-labelledby="childrenTitle" data-portal-page="children">
               <div class="card-head">
                 <div>
                   <h2 id="childrenTitle">Your children</h2>
@@ -151,7 +152,7 @@
               </div>
             </section>
 
-            <section class="card" id="wallet" aria-labelledby="childWalletTitle">
+            <section class="card" id="wallet" aria-labelledby="childWalletTitle" data-portal-page="wallet">
               <div class="card-head">
                 <div>
                   <h2 id="childWalletTitle">Child wallet</h2>
@@ -187,7 +188,7 @@
               <div id="parentDepositGuidance" class="alert warning mt-4" role="status" hidden></div>
             </section>
 
-            <section class="card flush" id="parentDeposits" aria-labelledby="parentDepositsTitle">
+            <section class="card flush" id="parentDeposits" aria-labelledby="parentDepositsTitle" data-portal-page="parentDeposits">
               <div class="card-body-pad" style="padding-bottom: 0;">
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
@@ -217,7 +218,7 @@
               </div>
             </section>
 
-            <section class="card flush" id="transactions" aria-labelledby="childTxTitle">
+            <section class="card flush" id="transactions" aria-labelledby="childTxTitle" data-portal-page="transactions">
               <div class="card-body-pad" style="padding-bottom: 0;">
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
@@ -247,7 +248,7 @@
           </div>
 
           <div class="stack">
-            <section class="card" id="requests" aria-labelledby="parentRequestsTitle">
+            <section class="card" id="requests" aria-labelledby="parentRequestsTitle" data-portal-page="requests">
               <div class="card-head">
                 <div>
                   <h2 id="parentRequestsTitle">Withdrawal requests</h2>
@@ -260,7 +261,7 @@
               </div>
             </section>
 
-            <section class="card" id="chat" aria-labelledby="chatTitle">
+            <section class="card" id="chat" aria-labelledby="chatTitle" data-portal-page="chat">
               <div class="card-head">
                 <div>
                   <h2 id="chatTitle">Family chat</h2>
@@ -286,7 +287,7 @@
               </div>
             </section>
 
-            <section class="card" id="performance" aria-labelledby="parentPerformanceTitle">
+            <section class="card" id="performance" aria-labelledby="parentPerformanceTitle" data-portal-page="performance">
               <div class="card-head">
                 <div>
                   <h2 id="parentPerformanceTitle">School &amp; class performance</h2>
@@ -305,7 +306,7 @@
               </div>
             </section>
 
-            <section class="card warm" aria-labelledby="parentTipsTitle">
+            <section class="card warm" aria-labelledby="parentTipsTitle" data-portal-page="overview">
               <div class="card-head">
                 <div>
                   <h2 id="parentTipsTitle">Supporting your child</h2>
@@ -343,6 +344,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122903"></script>
+  <script src="app.js?v=2026122904"></script>
 </body>
 </html>

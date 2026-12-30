@@ -1439,8 +1439,100 @@
     bindPhoneVerification(user);
     bindThemeButtons();
     bindPortalNav();
+    initPortalPages();
     checkWebappLock();
     return user;
+  }
+
+  /* Each portal sidebar destination is its own page: only the selected
+   * data page is shown, so users never scroll past unrelated sections.
+   * The URL hash keeps the current page addressable and back/forward works. */
+  var portalPageActivator = null;
+
+  function initPortalPages() {
+    var main = document.querySelector('main.portal-content[data-portal-paged]');
+    if (!main) return;
+    var pages = {};
+    $$('[data-portal-page]', main).forEach(function (el) {
+      var key = String(el.getAttribute('data-portal-page') || '').trim();
+      if (!key) return;
+      if (!pages[key]) pages[key] = [];
+      pages[key].push(el);
+    });
+    var keys = Object.keys(pages);
+    if (!keys.length) return;
+    var defaultKey = keys.indexOf('overview') !== -1 ? 'overview' : keys[0];
+    var sidebar = $('#portalSidebar');
+    var links = sidebar ? $$('.side-link', sidebar) : [];
+    var titleEl = document.querySelector('.topbar-page-title');
+    var defaultTitle = titleEl ? String(titleEl.textContent || '') : '';
+
+    function keyFromHash() {
+      var raw = String(window.location.hash || '').replace(/^#\/?/, '').split('?')[0];
+      try { raw = decodeURIComponent(raw); } catch (e) { /* ignore */ }
+      return pages[raw] ? raw : defaultKey;
+    }
+    function labelFor(key) {
+      var found = '';
+      links.forEach(function (link) {
+        if (!found && String(link.getAttribute('href') || '') === '#' + key) {
+          var clone = link.cloneNode(true);
+          $$('.side-ico', clone).forEach(function (ico) {
+            if (ico.parentNode) ico.parentNode.removeChild(ico);
+          });
+          found = String(clone.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+      });
+      return found;
+    }
+    function activate(key, opts) {
+      if (!pages[key]) key = defaultKey;
+      keys.forEach(function (k) {
+        pages[k].forEach(function (el) {
+          var active = k === key;
+          el.hidden = !active;
+          el.classList.toggle('is-portal-page-active', active);
+        });
+      });
+      links.forEach(function (link) {
+        var target = String(link.getAttribute('href') || '').replace(/^#/, '');
+        var active = target === key;
+        link.classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      });
+      if (titleEl) {
+        var label = labelFor(key);
+        titleEl.textContent = key === defaultKey ? defaultTitle : (label || defaultTitle);
+      }
+      if (!opts || opts.scroll !== false) {
+        try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+      }
+    }
+    portalPageActivator = activate;
+    links.forEach(function (link) {
+      var target = String(link.getAttribute('href') || '').replace(/^#/, '');
+      if (!pages[target]) return;
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        if (window.location.hash !== '#' + target) {
+          try { window.history.pushState(null, '', '#' + target); }
+          catch (e) { window.location.hash = target; }
+        }
+        activate(target);
+      });
+    });
+    window.addEventListener('hashchange', function () { activate(keyFromHash()); });
+    activate(keyFromHash(), { scroll: false });
+  }
+
+  function revealPortalPageFor(el) {
+    if (!el || !el.closest || !portalPageActivator) return;
+    var pageEl = el.closest('[data-portal-page]');
+    if (!pageEl) return;
+    if (pageEl.classList.contains('is-portal-page-active')) return;
+    var key = String(pageEl.getAttribute('data-portal-page') || '');
+    if (key) portalPageActivator(key, { scroll: false });
   }
 
   /* Responsive sidebar navigation for portal shells. */
@@ -1838,7 +1930,14 @@
   }
 
   function showDepositGuidance(source) {
-    ['#parentDepositGuidance', '#financeDepositGuidance', '#adminDepositGuidance'].forEach(function (sel) {
+    var targets = ['#parentDepositGuidance', '#financeDepositGuidance', '#adminDepositGuidance'];
+    if (source) {
+      for (var i = 0; i < targets.length; i += 1) {
+        var targetEl = $(targets[i]);
+        if (targetEl) { revealPortalPageFor(targetEl); break; }
+      }
+    }
+    targets.forEach(function (sel) {
       var el = $(sel);
       if (el) renderDepositGuidanceBox(el, source);
     });
@@ -7790,7 +7889,12 @@
     bindModalChrome();
     initResponsiveTables();
     var page = (document.body && document.body.getAttribute('data-page')) || '';
-    if (page === 'login') initLogin();
+    if (page === 'landing') {
+      applyTheme(currentTheme());
+      bindThemeButtons();
+      setText('#landingYear', String(new Date().getFullYear()));
+    }
+    else if (page === 'login') initLogin();
     else if (page === 'careers') initCareersPage();
     else if (page === 'partnership') initPartnershipPage();
     else if (page === 'schools') initSchoolsPage();

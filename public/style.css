@@ -4132,3 +4132,13 @@ body[data-page="schools"] {
   .table[data-responsive="1"] tbody td .table-cell-value > .badge { align-self: flex-end; }
   .table[data-responsive="1"] tbody td .table-cell-value > .btn { align-self: flex-end; }
 }
+
+
+/* Portal pages: each sidebar destination is a separate page */
+.portal-paged [data-portal-page]:not(.is-portal-page-active) { display: none !important; }
+.portal-paged .layout-main,
+.portal-paged .layout-even { display: block; }
+.portal-paged .layout-main > .stack,
+.portal-paged .layout-even > .stack { width: 100%; max-width: none; }
+.portal-content.portal-paged { padding-bottom: var(--space-8); }
+.portal-paged .footer-note { margin-top: var(--space-6); }

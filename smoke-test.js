@@ -339,7 +339,7 @@ async function main() {
   check('health reports no root-level public duplicates in a clean deployment', health.data && Array.isArray(health.data.warnings) && health.data.warnings.length === 0, health.data && JSON.stringify(health.data.warnings));
 
   const pages = [
-    { path: '/index.html', page: 'login' },
+    { path: '/index.html', page: 'landing' },
     { path: '/login.html', page: 'login' },
     { path: '/careers.html', page: 'careers' },
     { path: '/partnership.html', page: 'partnership' },
@@ -366,7 +366,7 @@ async function main() {
   }
 
   const rootHome = await req('GET', '/');
-  check('GET / serves the sign-in home page with the shared login markup', rootHome.status === 200 && String(rootHome.text || '') === pageTexts['/index.html'] && String(rootHome.text || '').indexOf('data-page="login"') !== -1 && String(rootHome.text || '').indexOf('id="loginForm"') !== -1, 'status ' + rootHome.status);
+  check('GET / serves the public Schoolar Hub UG landing page', rootHome.status === 200 && String(rootHome.text || '') === pageTexts['/index.html'] && String(rootHome.text || '').indexOf('data-page="landing"') !== -1 && String(rootHome.text || '').indexOf('id="whyTitle"') !== -1 && String(rootHome.text || '').indexOf('id="loginForm"') === -1, 'status ' + rootHome.status);
 
   /* Current brand logo must be used everywhere: /favicon.ico, /favicon.svg
    * and every page's icon links. The retired brown graduation-cap icon must
@@ -423,12 +423,29 @@ async function main() {
     /\.auth-card \.auth-switch\s*\{[^}]*color:\s*rgba\(255, 253, 248/.test(css) &&
     /\.auth-card \.auth-switch \.auth-text-link\s*\{[^}]*text-decoration:\s*underline/.test(css));
   check('CSS contains EduDash portal layout rules', css.indexOf('.portal-shell') !== -1 && css.indexOf('.portal-sidebar') !== -1 && css.indexOf('.stats-grid') !== -1 && css.indexOf('.donut-ring') !== -1);
+  const homeCssRes = await req('GET', '/home.css');
+  const homeCss = String(homeCssRes.text || '');
+  check('GET /home.css returns the landing page styles', homeCssRes.status === 200 && homeCss.indexOf('.home-hero') !== -1 && homeCss.indexOf('.home-role') !== -1 && homeCss.indexOf('prefers-reduced-motion') !== -1);
+  check('Portal pages are paged: each sidebar link maps to its own data page', ['student', 'teacher', 'parent', 'school-admin', 'finance', 'admin'].every(function (role) {
+    const html = pageTexts['/' + role + '.html'] || '';
+    const links = [];
+    const re = /class="side-link[^"]*"[^>]*href="#([^"]+)"/g;
+    let m;
+    while ((m = re.exec(html))) links.push(m[1]);
+    const pages = [];
+    const rePage = /data-portal-page="([^"]+)"/g;
+    while ((m = rePage.exec(html))) { if (pages.indexOf(m[1]) === -1) pages.push(m[1]); }
+    return html.indexOf('data-portal-paged="true"') !== -1 && links.length > 1 && pages.length > 1 && pages.every(function (key) { return links.indexOf(key) !== -1; }) && links.every(function (key) { return pages.indexOf(key) !== -1; });
+  }));
+  check('CSS shows only the active portal page and hides inactive ones', css.indexOf('.portal-paged [data-portal-page]:not(.is-portal-page-active)') !== -1 && css.indexOf('display: none !important') !== -1);
   check('CSS supports reduced motion', css.indexOf('prefers-reduced-motion') !== -1);
   check('CSS includes mobile sidebar behaviour', css.indexOf('@media (max-width: 1024px)') !== -1 && css.indexOf('translateX(-106%)') !== -1);
 
   const appRes = await req('GET', '/app.js');
   const appJs = String(appRes.text || '');
   check('GET /app.js returns the SPA bundle', appRes.status === 200 && appJs.indexOf('function checkWebappLock') !== -1);
+  check('app.js implements portal page switching with hash support', appJs.indexOf('function initPortalPages') !== -1 && appJs.indexOf('function revealPortalPageFor') !== -1 && appJs.indexOf('portalPageActivator') !== -1);
+  check('app.js wires the landing page year and theme toggle', appJs.indexOf("page === 'landing'") !== -1 && appJs.indexOf('#landingYear') !== -1);
   check('app.js declares shared helpers', ['function esc', 'function money', 'function openModal', 'function closeModal', 'function setAlert', 'function toast'].every(function (name) { return appJs.indexOf(name) !== -1; }));
   check('app.js clears modalTimer in closeModal', /function closeModal\(\)\s*\{[\s\S]*?clearModalTimer\(\)/.test(appJs));
   check('app.js renders "Attempt graded"', appJs.indexOf("'Attempt graded'") !== -1);
@@ -479,7 +496,7 @@ async function main() {
   check('Schools page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(schoolsCsp) && /script-src-attr\s+'none'/.test(schoolsCsp) && /frame-ancestors\s+'none'/.test(schoolsCsp) && String(schoolsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
   check('Schools page has search controls and directory containers', ['id="schoolSearchForm"', 'id="schoolSearch"', 'id="schoolSearchClear"', 'id="schoolDirectoryStatus"', 'id="schoolDirectoryList"', 'role="search"', 'aria-live="polite"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page table of contents links to matching section anchors', ['before-you-search', 'school-directory', 'find-code', 'register-school', 'join-partnership', 'contact-schools'].every(function (id) { return schoolsText.indexOf('href="#' + id + '"') !== -1 && schoolsText.indexOf('id="' + id + '"') !== -1; }));
-  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css?v=2026122903"', 'src="/app.js?v=2026122903"', 'src="/logo.png?v=2026122903"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
+  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css?v=2026122904"', 'src="/app.js?v=2026122904"', 'src="/logo.png?v=2026122904"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page explains approved-only listings, sign-in codes and terms', ['Approved schools only', '8% developer fee', 'UGX 5,000 per term', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   const homeText = pageTexts['/index.html'];
   const loginText = pageTexts['/login.html'];
@@ -493,22 +510,26 @@ async function main() {
   const paymentsCsp = String(paymentsPageRes.headers.get('content-security-policy') || '');
   check('Payments page has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(paymentsText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(paymentsText));
   check('Payments page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(paymentsCsp) && /script-src-attr\s+'none'/.test(paymentsCsp) && /frame-ancestors\s+'none'/.test(paymentsCsp) && String(paymentsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
-  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css?v=2026122903"', 'src="/app.js?v=2026122903"', 'src="/logo.png?v=2026122903"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
+  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css?v=2026122904"', 'src="/app.js?v=2026122904"', 'src="/logo.png?v=2026122904"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
   check('Payments page table of contents links to matching section anchors', ['deposits', 'subscription', 'withdrawals', 'fees'].every(function (id) { return paymentsText.indexOf('href="#' + id + '"') !== -1 && paymentsText.indexOf('id="' + id + '"') !== -1; }));
   check('Payments page explains the 8% developer fee, UGX 5,000 term subscription, deposits and withdrawals', ['8% developer fee', 'UGX 5,000 per parent per term', 'UGX 400', 'UGX 4,600', 'UGX 160', 'UGX 1,840', 'UGX 800', 'UGX 9,200', 'Student deposits', 'Withdrawal requests', 'NardoPay', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
 
-  const signInMarkup = [homeText, loginText];
-  check('Home page and /login.html are the same focused sign-in experience', homeText === loginText && signInMarkup.every(function (text) { return text.indexOf('data-page="login"') !== -1 && text.indexOf('id="loginForm"') !== -1 && text.indexOf('id="registerForm"') !== -1; }));
-  check('Sign-in home contains only sign-in and registration UI, with no landing or careers marketing', signInMarkup.every(function (text) {
-    return ['data-hero-slide', 'id="heroSlideshow"', 'id="involved"', 'id="schools"', 'class="landing-hero', 'landing-audience-card', 'landing-school-card', 'data-career-form', 'id="careers"', 'Why get involved', 'Schools we want to work with'].every(function (marker) { return text.indexOf(marker) === -1; });
+  const signInMarkup = [loginText];
+  check('Public home page and /login.html are separate pages with distinct markup', homeText !== loginText && homeText.indexOf('data-page="landing"') !== -1 && loginText.indexOf('data-page="login"') !== -1 && loginText.indexOf('id="loginForm"') !== -1 && loginText.indexOf('id="registerForm"') !== -1);
+  check('Public home page explains Schoolar Hub UG importance and how every role gains', ['id="whyTitle"', 'Why Schoolar Hub UG matters', 'id="rolesTitle"', 'How everyone gains', '<h3>Students</h3>', '<h3>Parents</h3>', '<h3>Teachers</h3>', '<h3>School admins</h3>', '<h3>Finance admins</h3>', '<h3>Super admin</h3>', 'id="moneyTitle"', 'NardoPay is the only payment provider', 'id="schoolsTitle"'].every(function (s) { return homeText.indexOf(s) !== -1; }));
+  check('Public home page keeps all seven school photographs and loads the home stylesheet', [1, 2, 3, 4, 5, 6, 7].every(function (n) { return homeText.indexOf('images/schools/school-' + n + '.jpg') !== -1; }) && homeText.indexOf('href="home.css?v=2026122904"') !== -1);
+  check('Public home page links to sign in, partnership, careers, support, schools, payments and legal pages', ['href="login.html"', 'href="https://schools.schoolarhubug.com/"', 'href="https://payments.schoolarhubug.com/"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'schoolarhubug@gmail.com'].every(function (marker) { return homeText.indexOf(marker) !== -1; }));
+  check('Public home page preloads its hero photograph and keeps strict CSP-compatible markup', ['rel="preload" as="image" href="images/schools/school-1.jpg"', 'fetchpriority="high"', 'rel="canonical" href="https://schoolarhubug.com/"', 'meta property="og:image" content="https://schoolarhubug.com/images/schools/school-1.jpg"', 'data-page="landing"'].every(function (marker) { return homeText.indexOf(marker) !== -1; }));
+  check('Sign-in page contains only sign-in and registration UI, with no landing or careers marketing', signInMarkup.every(function (text) {
+    return ['data-hero-slide', 'id="heroSlideshow"', 'id="involved"', 'id="schools"', 'class="landing-hero', 'landing-audience-card', 'landing-school-card', 'data-career-form', 'id="careers"', 'Why get involved', 'Schools we want to work with', 'data-page="landing"'].every(function (marker) { return text.indexOf(marker) === -1; });
   }));
-  check('Sign-in home uses the full-bleed hero, ambient light, gridlines and layered glass structure', signInMarkup.every(function (text) {
+  check('Sign-in page uses the full-bleed hero, ambient light, gridlines and layered glass structure', signInMarkup.every(function (text) {
     return ['class="auth-shell"', 'class="auth-backdrop"', 'images/schools/school-1.jpg', 'class="auth-ambient"', 'class="auth-light auth-light-gold"', 'class="auth-gridlines"', 'class="auth-story"', 'class="auth-story-title"', 'class="auth-value-list"', 'class="auth-trust-row"', 'class="auth-card"', 'class="role-picker"'].every(function (marker) { return text.indexOf(marker) !== -1; });
   }));
-  check('Sign-in home retains links to schools, payments, partnership, careers, support and legal pages', signInMarkup.every(function (text) {
+  check('Sign-in page retains links to schools, payments, partnership, careers, support and legal pages', signInMarkup.every(function (text) {
     return ['href="index.html"', 'href="https://schools.schoolarhubug.com/"', 'href="https://payments.schoolarhubug.com/"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'schoolarhubug@gmail.com'].every(function (marker) { return text.indexOf(marker) !== -1; });
   }));
-  check('Sign-in home preloads the hero photograph and keeps strict CSP-compatible markup', ['rel="preload" as="image" href="images/schools/school-1.jpg"', 'fetchpriority="high"', 'rel="canonical" href="https://schoolarhubug.com/"', 'meta property="og:image" content="https://schoolarhubug.com/images/schools/school-1.jpg"'].every(function (marker) { return homeText.indexOf(marker) !== -1; }));
+  check('Sign-in page preloads the hero photograph and keeps strict CSP-compatible markup', ['rel="preload" as="image" href="images/schools/school-1.jpg"', 'fetchpriority="high"', 'rel="canonical" href="https://schoolarhubug.com/login.html"', 'meta property="og:image" content="https://schoolarhubug.com/images/schools/school-1.jpg"'].every(function (marker) { return loginText.indexOf(marker) !== -1; }));
   check('Careers page includes both role tabs and interview forms', ['data-page="careers"', 'id="careers"', 'data-career-tab="MARKETING_OFFICER"', 'data-career-tab="FINANCE_ADMINISTRATOR"', 'id="careerPanelMarketing"', 'id="careerPanelFinance"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
   check('Marketing Officer interview form has applicant, scope, term, pay and consent fields', ['id="careerFormMarketing"', 'data-career-form="MARKETING_OFFICER"', 'id="mktFullName"', 'name="services"', 'value="Social media management"', 'id="mktStartDate"', 'id="mktEngagement"', 'id="mktInterviewMode"', 'id="mktExpectedPay"', 'id="mktConsentAccurate"', 'id="mktConsentLegal"', 'name="_honey"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
   check('Finance Administrator interview form has applicant, scope, term, pay and consent fields', ['id="careerFormFinance"', 'data-career-form="FINANCE_ADMINISTRATOR"', 'id="finFullName"', 'name="services"', 'value="Bookkeeping and financial records"', 'id="finStartDate"', 'id="finEngagement"', 'id="finInterviewMode"', 'id="finExpectedPay"', 'id="finConsentAccurate"', 'id="finConsentLegal"', 'name="_honey"'].every(function (s) { return careersText.indexOf(s) !== -1; }));
@@ -592,9 +613,11 @@ async function main() {
   check('Payments subdomain redirects non-payments pages to apex with query preserved', paymentsLoginRedirect.status === 302 && String(paymentsLoginRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/login.html?next=payments' && paymentsTermsRedirect.status === 302 && String(paymentsTermsRedirect.headers.get('location') || '') === 'https://schoolarhubug.com/terms.html');
 
   const apexHome = await hostReq('GET', 'schoolarhubug.com', '/');
-  check('Apex host serves the sign-in home page', apexHome.status === 200 && String(apexHome.text).indexOf('data-page="login"') !== -1 && String(apexHome.text).indexOf('id="loginForm"') !== -1);
+  check('Apex host serves the public landing home page', apexHome.status === 200 && String(apexHome.text).indexOf('data-page="landing"') !== -1 && String(apexHome.text).indexOf('id="whyTitle"') !== -1);
+  const apexLogin = await hostReq('GET', 'schoolarhubug.com', '/login.html');
+  check('Apex host serves the focused sign-in page at /login.html', apexLogin.status === 200 && String(apexLogin.text).indexOf('data-page="login"') !== -1 && String(apexLogin.text).indexOf('id="loginForm"') !== -1);
   const otherHost = await hostReq('GET', 'not-a-configured-host.example', '/');
-  check('Unconfigured host headers are not routed to subdomain pages', otherHost.status === 200 && String(otherHost.text).indexOf('data-page="login"') !== -1);
+  check('Unconfigured host headers are not routed to subdomain pages', otherHost.status === 200 && String(otherHost.text).indexOf('data-page="landing"') !== -1);
 
   let staticLeak = false;
   Object.keys(pageTexts).forEach(function (k) {

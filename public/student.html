@@ -6,9 +6,9 @@
   <meta name="description" content="Student portal - stake on teacher-timed quizzes, track payouts, request withdrawals to a teacher's payout phone number and chat with your linked parent on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Student portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122903">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122903">
-  <link rel="stylesheet" href="style.css?v=2026122903">
+  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
+  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
+  <link rel="stylesheet" href="style.css?v=2026122904">
 </head>
 <body data-page="student" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Student portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="student.html" aria-label="Schoolar Hub UG student portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122903" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122904" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Student portal</span>
@@ -68,8 +68,8 @@
         </div>
       </header>
 
-      <main class="portal-content" id="mainContent">
-        <section class="dash-hero" id="overview" aria-labelledby="studentGreeting">
+      <main class="portal-content portal-paged" id="mainContent" data-portal-paged="true">
+        <section class="dash-hero" id="overview" aria-labelledby="studentGreeting" data-portal-page="overview">
           <div>
             <span class="eyebrow">Student dashboard</span>
             <h1 id="studentGreeting">Karibu, Student.</h1>
@@ -82,7 +82,7 @@
           </div>
         </section>
 
-        <section class="stats-grid" aria-label="Your wallet and quiz summary">
+        <section class="stats-grid" aria-label="Your wallet and quiz summary" data-portal-page="overview">
           <div class="stat purple">
             <div class="stat-label"><span class="dot" aria-hidden="true"></span>Play balance</div>
             <div class="stat-value money" id="statPlay">UGX 0</div>
@@ -105,7 +105,7 @@
           </div>
         </section>
 
-        <div class="dash-widgets">
+        <div class="dash-widgets" data-portal-page="overview">
           <section class="card widget-card" aria-labelledby="studentDonutTitle">
             <div class="card-head">
               <div>
@@ -137,7 +137,7 @@
 
         <div class="section layout-main">
           <div class="stack">
-            <section class="card" id="quizzes" aria-labelledby="quizListTitle">
+            <section class="card" id="quizzes" aria-labelledby="quizListTitle" data-portal-page="quizzes">
               <div class="card-head">
                 <div>
                   <h2 id="quizListTitle">Available quizzes</h2>
@@ -149,7 +149,7 @@
               </div>
             </section>
 
-            <section class="card flush" id="attempts" aria-labelledby="attemptsTitle">
+            <section class="card flush" id="attempts" aria-labelledby="attemptsTitle" data-portal-page="attempts">
               <div class="card-body-pad" style="padding-bottom: 0;">
                 <div class="card-head" style="margin-bottom: 16px;">
                   <div>
@@ -178,7 +178,7 @@
               </div>
             </section>
 
-            <section class="card" id="chat" aria-labelledby="studentChatTitle">
+            <section class="card" id="chat" aria-labelledby="studentChatTitle" data-portal-page="chat">
               <div class="card-head">
                 <div>
                   <h2 id="studentChatTitle">Family chat</h2>
@@ -201,7 +201,7 @@
           </div>
 
           <div class="stack">
-            <section class="card accent-tint" aria-labelledby="payoutRulesTitle">
+            <section class="card accent-tint" aria-labelledby="payoutRulesTitle" data-portal-page="quizzes">
               <div class="card-head">
                 <div>
                   <h2 id="payoutRulesTitle">How staking works</h2>
@@ -216,7 +216,7 @@
               </ul>
             </section>
 
-            <section class="card" id="withdrawals" aria-labelledby="withdrawTitle">
+            <section class="card" id="withdrawals" aria-labelledby="withdrawTitle" data-portal-page="withdrawals">
               <div class="card-head">
                 <div>
                   <h2 id="withdrawTitle">Request a withdrawal</h2>
@@ -257,7 +257,7 @@
               </div>
             </section>
 
-            <section class="card warm" aria-labelledby="myRequestsTitle">
+            <section class="card warm" aria-labelledby="myRequestsTitle" data-portal-page="withdrawals">
               <div class="card-head">
                 <div>
                   <h2 id="myRequestsTitle">My withdrawal requests</h2>
@@ -292,6 +292,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122903"></script>
+  <script src="app.js?v=2026122904"></script>
 </body>
 </html>
