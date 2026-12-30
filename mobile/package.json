@@ -1,6 +1,6 @@
 {
   "name": "schoolar-hub-ug-mobile",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Official Schoolar Hub UG Android and iOS app with offline data cache.",
   "scripts": {

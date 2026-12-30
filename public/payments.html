@@ -9,9 +9,9 @@
   <meta property="og:title" content="Payments — Schoolar Hub UG">
   <meta property="og:description" content="Process deposits, term subscriptions, and withdrawals on Schoolar Hub UG.">
   <title>Payments — Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="/logo.png?v=2026122904">
-  <link rel="apple-touch-icon" href="/logo.png?v=2026122904">
-  <link rel="stylesheet" href="/style.css?v=2026122904">
+  <link rel="icon" type="image/png" href="/logo.png?v=2026123001">
+  <link rel="apple-touch-icon" href="/logo.png?v=2026123001">
+  <link rel="stylesheet" href="/style.css?v=2026123001">
 </head>
 <body data-page="payments">
   <a class="skip-link" href="#paymentSection">Skip to payment section</a>
@@ -20,7 +20,7 @@
     <header class="legal-topbar">
       <div class="legal-topbar-inner">
         <a class="brand legal-brand" href="https://schoolarhubug.com/index.html">
-          <span class="brand-mark brand-mark-logo legal-brand-mark" aria-hidden="true"><img src="/logo.png?v=2026122904" alt=""></span>
+          <span class="brand-mark brand-mark-logo legal-brand-mark" aria-hidden="true"><img src="/logo.png?v=2026123001" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub UG</span>
             <span class="brand-sub">Learn · Stake · Save</span>
@@ -78,7 +78,7 @@
           </div>
 
           <h2 id="deposits">Student deposits</h2>
-          <p>To deposit funds, sign in to the finance administrator portal or parent portal and choose NardoPay secure checkout. NardoPay is the only payment provider. NardoPay checkout opens in a new tab. The wallet is credited only after NardoPay confirms the payment with a verified webhook. An SMS with the deposit reference (NP-...) and a 6-digit confirmation code is sent to the payer's registered phone; SMS confirmation records your payment details and never credits the wallet by itself, but it lets school finance administrators reconcile a paid deposit if the webhook is delayed.</p>
+          <p>To deposit funds, sign in to the finance administrator portal or parent portal and choose NardoPay secure checkout. NardoPay is the only payment provider. NardoPay checkout opens in a new tab. An SMS with the deposit reference (NP-...) and a 6-digit confirmation code is sent to the payer's registered phone. Confirming the code checks the stored deposit status: a pending deposit is credited once with the net amount and marked complete, an already credited deposit stays unchanged, and a failed deposit needs no SMS confirmation and is not credited. A verified NardoPay webhook credits the same pending deposit once, so a late webhook or duplicate confirmation never double-credits the wallet.</p>
           <ul>
             <li>Minimum deposit: UGX 100</li>
             <li>Maximum per transaction: UGX 10,000,000</li>
@@ -142,6 +142,6 @@
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
-  <script src="/app.js?v=2026122904"></script>
+  <script src="/app.js?v=2026123001"></script>
 </body>
 </html>

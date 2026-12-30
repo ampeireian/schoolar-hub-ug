@@ -536,7 +536,9 @@
       if (!page) return;
       var config = getCurrentPortalConfig();
       if (config && config.file === page) {
-        if (hash && config.pages[hash]) navigateToPortalPage(hash, true);
+        var pageExists = hash && (config.pages[hash] ||
+          (document.querySelector('#mainContent [data-portal-page="' + hash + '"]')));
+        if (pageExists) navigateToPortalPage(hash, true);
         return;
       }
       window.location.href = page + (hash ? '#' + hash : '');
@@ -1020,6 +1022,8 @@
     state.blocks.forEach(function (info) {
       var visible = info.page === pageId;
       info.el.classList.toggle('schoolar-page-hidden', !visible);
+      info.el.classList.toggle('is-portal-page-active', visible);
+      if ('hidden' in info.el) info.el.hidden = !visible;
       info.el.setAttribute('data-schoolar-page', info.page);
     });
     state.wrappers.forEach(function (wrapper) {
@@ -1085,10 +1089,31 @@
     injectPagingStyles();
     var blocks = [];
     var wrappers = [];
+    /* The website pages mark each page with data-portal-page; use those
+     * attributes as the source of truth so the app and website always show
+     * the same page for each sidebar link. Older pages fall back to the
+     * selector configuration below. */
+    var dataPageNodes = main.querySelectorAll('[data-portal-page]');
+    if (dataPageNodes.length) {
+      var dataPages = {};
+      Array.prototype.forEach.call(dataPageNodes, function (el) {
+        var pageId = String(el.getAttribute('data-portal-page') || '').trim();
+        if (!pageId) return;
+        if (!dataPages[pageId]) dataPages[pageId] = [];
+        dataPages[pageId].push(el);
+      });
+      if (Object.keys(dataPages).length) {
+        config = Object.assign({}, config, { pages: dataPages });
+      }
+    }
     Object.keys(config.pages).forEach(function (pageId) {
-      config.pages[pageId].forEach(function (selector) {
+      config.pages[pageId].forEach(function (item) {
         var nodes;
-        try { nodes = document.querySelectorAll(selector); } catch (e) { nodes = []; }
+        if (typeof item === 'string') {
+          try { nodes = document.querySelectorAll(item); } catch (e) { nodes = []; }
+        } else {
+          nodes = [item];
+        }
         Array.prototype.forEach.call(nodes, function (el) {
           if (!el || !main.contains(el)) return;
           for (var i = 0; i < blocks.length; i += 1) {

@@ -2468,7 +2468,8 @@ async function deleteActionVerification(id) {
 }
 
 /* ------------------------------------------------------------------ */
-/* SMS deposit confirmations (hashed codes; verify never credits)      */
+/* SMS deposit confirmations (hashed codes; verify checks status and   */
+/* credits a pending deposit once via the idempotent credit path)     */
 /* ------------------------------------------------------------------ */
 
 async function createDepositConfirmation(data) {

@@ -368,12 +368,12 @@ function check(name, detail) {
     assert.deepStrictEqual(paging.initial.activeLinks, ['#overview']);
     assert.strictEqual(paging.quizzes.active, 'quizzes');
     assert.strictEqual(paging.quizzes.hash, '#quizzes');
-    assert(paging.quizzes.quizzes && paging.quizzes.quizListHasText, 'quizzes page should show quiz list');
+    assert(paging.quizzes.quizzes && paging.quizzes.payoutRules && paging.quizzes.quizListHasText, 'quizzes page should show quiz list and payout rules');
     assert(!paging.quizzes.overview && !paging.quizzes.stats && !paging.quizzes.withdrawals && !paging.quizzes.attempts && !paging.quizzes.chat, 'only quizzes page should be visible');
     assert.strictEqual(paging.quizzes.layoutHidden, false);
     assert.deepStrictEqual(paging.quizzes.activeLinks, ['#quizzes']);
     assert.strictEqual(paging.withdrawals.active, 'withdrawals');
-    assert(paging.withdrawals.withdrawals && paging.withdrawals.payoutRules && paging.withdrawals.myRequests, 'withdrawals page should include payout rules and request history');
+    assert(paging.withdrawals.withdrawals && !paging.withdrawals.payoutRules && paging.withdrawals.myRequests, 'withdrawals page should include request history');
     assert(!paging.withdrawals.quizzes && !paging.withdrawals.chat && !paging.withdrawals.overview, 'other sections hidden on withdrawals page');
     assert.deepStrictEqual(paging.withdrawals.activeLinks, ['#withdrawals']);
     assert.strictEqual(paging.overview.active, 'overview');
@@ -578,7 +578,7 @@ function check(name, detail) {
     try {
       await downloadPage.goto(base + '/parent.html', { waitUntil: 'domcontentloaded' });
       await downloadPage.waitForFunction(() => /NP-TEST-1/.test((document.getElementById('parentDepositsBody') || {}).textContent || ''), { timeout: 15000 });
-      await downloadPage.evaluate(() => { document.querySelector('#portalSidebar a.side-link[href="#wallet"]').click(); });
+      await downloadPage.evaluate(() => { document.querySelector('#portalSidebar a.side-link[href="#parentDeposits"]').click(); });
       await new Promise((resolve) => setTimeout(resolve, 120));
       const depositView = await downloadPage.evaluate(() => {
         const btn = document.querySelector('#parentDepositsBody .js-download-receipt');
@@ -594,7 +594,7 @@ function check(name, detail) {
           nativeClass: document.documentElement.classList.contains('schoolar-native-app')
         };
       });
-      assert.strictEqual(depositView.active, 'wallet', 'deposits section should open with the wallet tab');
+      assert.strictEqual(depositView.active, 'parentDeposits', 'deposits section should open its own page');
       assert(/NP-TEST-1/.test(depositView.rowText) && /UGX 1,840/.test(depositView.rowText), 'deposit history should show the friendly reference and credited net');
       assert(/NP-TEST-2/.test(depositView.rowText) && /CREDIT PENDING/.test(depositView.rowText), 'credited-but-uncredited deposit should be flagged CREDIT PENDING');
       assert(/NP-TEST-3/.test(depositView.rowText) && /FAILED/.test(depositView.rowText), 'failed deposit should be listed as FAILED');
@@ -602,7 +602,7 @@ function check(name, detail) {
       assert(depositView.guidanceVisible && /has not been credited yet/.test(depositView.guidanceText), 'guidance card should explain the uncredited deposit');
       assert(/Do not pay twice/.test(depositView.guidanceText) && /NP-TEST-2/.test(depositView.guidanceText), 'guidance card should give clear next steps and the friendly reference');
       assert.strictEqual(depositView.buttonText, 'Download receipt (PDF)');
-      assert(depositView.buttonVisible, 'receipt download button should be visible on the wallet page');
+      assert(depositView.buttonVisible, 'receipt download button should be visible on the deposits page');
       assert(depositView.sidebarLogo && depositView.nativeClass, 'original logo and native theme should be applied on the parent portal');
 
       await downloadPage.evaluate(() => { document.querySelector('#parentDepositsBody .js-download-receipt').click(); });
@@ -732,8 +732,8 @@ function check(name, detail) {
         await portalPage.close();
       }
     }
-    await checkPortalDeposits('finance', FINANCE, FINANCE_TOKEN, '#deposit', 'financeDepositsBody', 'financeDepositGuidance');
-    await checkPortalDeposits('admin', ADMIN, ADMIN_TOKEN, '#withdrawals', 'adminDepositsBody', 'adminDepositGuidance');
+    await checkPortalDeposits('finance', FINANCE, FINANCE_TOKEN, '#financeDeposits', 'financeDepositsBody', 'financeDepositGuidance');
+    await checkPortalDeposits('admin', ADMIN, ADMIN_TOKEN, '#adminDeposits', 'adminDepositsBody', 'adminDepositGuidance');
 
     // Restore the original test session so cached dashboard checks below use the original cache.
     await page.evaluate((student, token) => {
@@ -902,8 +902,8 @@ function check(name, detail) {
       },
       {
         file: 'parent.html',
-        links: ['overview', 'children', 'wallet', 'transactions', 'requests', 'chat', 'performance'],
-        totalBlocks: 10
+        links: ['overview', 'children', 'wallet', 'parentDeposits', 'transactions', 'requests', 'chat', 'performance'],
+        totalBlocks: 11
       },
       {
         file: 'teacher.html',
@@ -917,13 +917,13 @@ function check(name, detail) {
       },
       {
         file: 'finance.html',
-        links: ['overview', 'school-wallets', 'deposit', 'search', 'withdrawals', 'parents-chat'],
-        totalBlocks: 7
+        links: ['overview', 'school-wallets', 'deposit', 'financeDeposits', 'search', 'withdrawals', 'parents-chat'],
+        totalBlocks: 8
       },
       {
         file: 'admin.html',
-        links: ['overview', 'roster', 'schools', 'users', 'data-tools', 'withdrawals', 'top-students', 'developer-fees', 'register-school', 'lock'],
-        totalBlocks: 13
+        links: ['overview', 'roster', 'schools', 'users', 'data-tools', 'withdrawals', 'adminDeposits', 'top-students', 'developer-fees', 'revoke-funds', 'register-school', 'lock'],
+        totalBlocks: 14
       }
     ];
     const pagingPage = await browser.newPage();

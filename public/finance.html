@@ -6,9 +6,9 @@
   <meta name="description" content="Finance super admin portal - manage your selected school's student wallet deposits via NardoPay secure checkout, withdrawal reviews and manual payout records on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Finance portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
-  <link rel="stylesheet" href="style.css?v=2026122904">
+  <link rel="icon" type="image/png" href="logo.png?v=2026123001">
+  <link rel="apple-touch-icon" href="logo.png?v=2026123001">
+  <link rel="stylesheet" href="style.css?v=2026123001">
 </head>
 <body data-page="finance" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Finance admin portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="finance.html" aria-label="Schoolar Hub UG finance portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122904" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026123001" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Finance admin</span>
@@ -149,11 +149,10 @@
             <div class="card-head">
               <div>
                 <h2 id="financeDepositTitle">Top up a student wallet</h2>
-                <p>Start a NardoPay checkout for a student in your school. NardoPay checkout opens in a new tab. The wallet is credited with the net amount after the 8% developer fee only after NardoPay confirms payment with a verified webhook. An SMS with the deposit reference (NP-...) and a 6-digit confirmation code is sent to your registered phone when you start a deposit; enter it from the deposit list to confirm your payment details. SMS confirmation never credits the wallet by itself.</p>
+                <p>Start a NardoPay checkout for a student in your school. NardoPay checkout opens in a new tab. The wallet is credited with the net amount after the 8% developer fee. An SMS with the deposit reference (NP-...) and a 6-digit confirmation code is sent to your registered phone; confirming it checks the deposit status, credits a pending deposit once and marks it complete, while a failed deposit needs no SMS confirmation. A verified NardoPay webhook also credits the same deposit once.</p>
               </div>
             </div>
             <div id="financeDepositAlert" class="alert" role="alert" hidden></div>
-            <div id="financeDepositGuidance" class="alert warning mt-3" role="status" hidden></div>
             <form id="financeDepositForm" class="stack-sm mt-3" novalidate>
               <div class="field">
                 <label for="financeDepositStudent">Student</label>
@@ -172,7 +171,7 @@
               <div class="field">
                 <label>Payment method</label>
                 <div class="strong">NardoPay secure checkout</div>
-                <span class="help">NardoPay secure checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.</span>
+                <span class="help">NardoPay secure checkout opens in a new tab so this dashboard stays open. Confirming the 6-digit SMS code credits a pending deposit once; a verified NardoPay webhook credits it once too.</span>
               </div>
               <button type="submit" class="btn forest block" id="financeDepositBtn">Create NardoPay checkout</button>
             </form>
@@ -227,6 +226,7 @@
                 </div>
                 <button type="button" class="btn outline sm" id="financeDepositsRefreshBtn">Refresh deposits</button>
               </div>
+              <div id="financeDepositGuidance" class="alert warning mb-4" role="status" hidden></div>
             </div>
             <div class="table-wrap">
               <table class="table" style="min-width: 820px;">
@@ -392,6 +392,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122904"></script>
+  <script src="app.js?v=2026123001"></script>
 </body>
 </html>

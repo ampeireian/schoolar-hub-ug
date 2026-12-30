@@ -1909,7 +1909,7 @@
       html += '<div class="mt-2"><button type="button" class="btn outline sm js-open-deposit-confirm" data-reference="' + esc(info.referenceId) + '">Confirm deposit by SMS</button></div>';
     }
     if (pending && info.smsConfirmed) {
-      html += '<div class="small mt-1"><strong>SMS confirmation verified.</strong> If NardoPay already approved this payment, your school finance admin can reconcile it using this confirmation.</div>';
+      html += '<div class="small mt-1"><strong>SMS confirmation verified.</strong> Refresh the deposit list or contact support if the credit has not appeared; do not pay twice.</div>';
     }
     if (credited && info.referenceId) {
       html += '<div class="mt-2"><button type="button" class="btn outline sm js-download-receipt" data-reference="' + esc(info.referenceId) + '">Download receipt (PDF)</button></div>';
@@ -1959,12 +1959,14 @@
     var text = (item && (item.nextStep || item.message)) || guidance.nextStep || guidance.message || 'Waiting for payment confirmation.';
     var html = '<div class="cell-sub" style="white-space:normal;max-width:340px;">' + esc(text) + '</div>';
     var ref = item && item.referenceId ? String(item.referenceId) : '';
+    var failed = String((item && item.status) || '').toUpperCase() === 'FAILED';
+    var creditedNow = item && item.credited === true && String(item.status || '').toUpperCase() === 'SUCCESSFUL';
     if (ref) {
       var buttons = '';
-      if (item.canConfirm && !item.smsConfirmed) {
+      if (item.canConfirm && !item.smsConfirmed && !failed && !creditedNow) {
         buttons += '<button type="button" class="btn outline sm js-open-deposit-confirm" data-reference="' + esc(ref) + '">Confirm by SMS</button>';
       }
-      if (item.canReconcile && item.smsConfirmed) {
+      if (item.canReconcile && item.smsConfirmed && !failed && !creditedNow) {
         buttons += (buttons ? ' ' : '') + '<button type="button" class="btn forest sm js-reconcile-deposit" data-reference="' + esc(ref) + '">Reconcile &amp; credit</button>';
       }
       if (buttons) html += '<div class="mt-1 btn-row">' + buttons + '</div>';
@@ -1996,7 +1998,7 @@
           '<input id="depositConfirmCode" class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter the 6-digit code from the SMS">' +
           '<span class="help">We send the reference and code to your registered phone. If you did not receive it, tap Send SMS code.</span>' +
         '</div>' +
-        '<div class="alert info">SMS confirmation records your payment details. It never credits the wallet by itself: NardoPay must confirm the payment with a verified webhook, or your school finance admin can reconcile it using this SMS confirmation.</div>' +
+        '<div class="alert info">Confirming the 6-digit SMS code checks the stored deposit status: a pending NardoPay deposit is credited once and marked complete; an already credited deposit stays unchanged; a failed deposit needs no SMS confirmation.</div>' +
       '</div>';
     openModal({
       title: 'Confirm deposit by SMS',
@@ -4565,7 +4567,7 @@
           '<div class="field">' +
             '<label for="depositAmount">Amount</label>' +
             '<div class="input-prefix-wrap"><span class="input-prefix">UGX</span><input id="depositAmount" class="input" type="number" inputmode="numeric" min="100" step="100" value="1000" data-autofocus></div>' +
-            '<span class="help">Deposits credit the play balance with the net amount after an ' + DEVELOPER_FEE_PERCENT + '% developer fee. The wallet is credited only after the payment provider confirms with a verified webhook or callback.</span>' +
+            '<span class="help">Deposits credit the play balance with the net amount after an ' + DEVELOPER_FEE_PERCENT + '% developer fee. The wallet is credited once when the payer confirms the SMS code for a pending deposit or when NardoPay confirms with a verified webhook.</span>' +
           '</div>' +
           '<div class="row" aria-label="Quick deposit amounts">' +
             '<button type="button" class="chip js-deposit-quick" data-amount="1000">UGX 1,000</button>' +
@@ -4575,7 +4577,7 @@
           '<div class="field">' +
             '<label>Payment method</label>' +
             '<div class="strong">NardoPay secure checkout</div>' +
-            '<span class="help">NardoPay checkout opens in a new tab so this dashboard stays open. The wallet is credited only after NardoPay confirms with a verified webhook.</span>' +
+            '<span class="help">NardoPay checkout opens in a new tab so this dashboard stays open. After paying, confirm the 6-digit SMS code to credit a pending deposit; a verified NardoPay webhook also credits it once.</span>' +
           '</div>' +
         '</div>';
       openModal({

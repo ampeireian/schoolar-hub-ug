@@ -10,11 +10,11 @@
   <meta property="og:description" content="Timed quizzes, protected savings and clear school wallets for students, parents, teachers and school teams.">
   <meta property="og:image" content="https://schoolarhubug.com/images/schools/school-1.jpg">
   <title>Schoolar Hub UG | Learning, saving and school oversight</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
+  <link rel="icon" type="image/png" href="logo.png?v=2026123001">
+  <link rel="apple-touch-icon" href="logo.png?v=2026123001">
   <link rel="preload" as="image" href="images/schools/school-1.jpg" fetchpriority="high">
-  <link rel="stylesheet" href="style.css?v=2026122904">
-  <link rel="stylesheet" href="home.css?v=2026122904">
+  <link rel="stylesheet" href="style.css?v=2026123001">
+  <link rel="stylesheet" href="home.css?v=2026123001">
 </head>
 <body data-page="landing" class="home-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -22,7 +22,7 @@
   <div class="home-shell">
     <header class="home-nav">
       <a class="home-brand" href="index.html" aria-label="Schoolar Hub UG home">
-        <span class="brand-mark brand-mark-logo home-brand-mark" aria-hidden="true"><img src="logo.png?v=2026122904" alt="" width="192" height="192"></span>
+        <span class="brand-mark brand-mark-logo home-brand-mark" aria-hidden="true"><img src="logo.png?v=2026123001" alt="" width="192" height="192"></span>
         <span class="home-brand-copy">
           <span class="home-brand-name">Schoolar Hub UG</span>
           <span class="home-brand-sub">Learn. Stake. Save.</span>
@@ -88,7 +88,7 @@
               </li>
               <li>
                 <h3>NardoPay deposits with SMS confirmation</h3>
-                <p>Parents and finance admins top up through NardoPay only. The payer receives the NP-... reference and a 6-digit SMS code; the wallet is credited once after NardoPay confirms or finance reconciles.</p>
+                <p>Parents and finance admins top up through NardoPay only. The payer receives the NP-... reference and a 6-digit SMS code; confirming the code checks the deposit status and credits a pending payment once, while failed payments need no confirmation.</p>
               </li>
               <li>
                 <h3>Oversight that reaches every school</h3>
@@ -124,7 +124,7 @@
             </article>
             <article class="home-role">
               <h3>Finance admins</h3>
-              <p>Work inside one school: view student wallets, reconcile SMS-confirmed NardoPay deposits, review withdrawal requests, record payouts and download school statements.</p>
+              <p>Work inside one school: view student wallets, review SMS-confirmed NardoPay deposits, reconcile edge cases, review withdrawal requests, record payouts and download school statements.</p>
             </article>
             <article class="home-role">
               <h3>Super admin</h3>
@@ -138,7 +138,7 @@
         <div class="home-wrap home-money-grid">
           <div class="home-section-head">
             <h2 id="moneyTitle">Money parents can follow</h2>
-            <p class="home-lead">NardoPay is the only payment provider. A deposit is credited once after NardoPay confirms it.</p>
+            <p class="home-lead">NardoPay is the only payment provider. A pending deposit is credited once after the payer confirms the SMS code or NardoPay confirms it.</p>
           </div>
           <ol class="home-steps">
             <li>
@@ -147,11 +147,11 @@
             </li>
             <li>
               <h3>Confirm by SMS</h3>
-              <p>The payer receives the NP-... reference and a 6-digit code. SMS confirmation records the claim and never credits the wallet by itself.</p>
+              <p>The payer receives the NP-... reference and a 6-digit code. Confirming the code checks the deposit status and credits a pending payment once; failed payments need no SMS confirmation.</p>
             </li>
             <li>
               <h3>Credit once, after verification</h3>
-              <p>A verified NardoPay webhook credits the net amount after the 8% developer fee. Finance can reconcile a paid deposit after the SMS confirmation.</p>
+              <p>The net amount after the 8% developer fee is added once and the deposit is marked complete. A verified NardoPay webhook does the same idempotently, and finance can still reconcile edge cases.</p>
             </li>
           </ol>
           <p class="home-note">The 8% developer fee is shown on every deposit, withdrawal and quiz profit. The parent term subscription is UGX 5,000 while the platform is locked.</p>
@@ -226,7 +226,7 @@
       <div class="home-wrap home-footer-grid">
         <div class="home-footer-brand">
           <a class="home-brand home-brand-footer" href="index.html" aria-label="Schoolar Hub UG home">
-            <span class="brand-mark brand-mark-logo home-brand-mark" aria-hidden="true"><img src="logo.png?v=2026122904" alt="" width="192" height="192"></span>
+            <span class="brand-mark brand-mark-logo home-brand-mark" aria-hidden="true"><img src="logo.png?v=2026123001" alt="" width="192" height="192"></span>
             <span class="home-brand-copy">
               <span class="home-brand-name">Schoolar Hub UG</span>
               <span class="home-brand-sub">Learn. Stake. Save.</span>
@@ -256,6 +256,6 @@
   </div>
 
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
-  <script src="app.js?v=2026122904"></script>
+  <script src="app.js?v=2026123001"></script>
 </body>
 </html>

@@ -496,7 +496,7 @@ async function main() {
   check('Schools page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(schoolsCsp) && /script-src-attr\s+'none'/.test(schoolsCsp) && /frame-ancestors\s+'none'/.test(schoolsCsp) && String(schoolsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
   check('Schools page has search controls and directory containers', ['id="schoolSearchForm"', 'id="schoolSearch"', 'id="schoolSearchClear"', 'id="schoolDirectoryStatus"', 'id="schoolDirectoryList"', 'role="search"', 'aria-live="polite"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page table of contents links to matching section anchors', ['before-you-search', 'school-directory', 'find-code', 'register-school', 'join-partnership', 'contact-schools'].every(function (id) { return schoolsText.indexOf('href="#' + id + '"') !== -1 && schoolsText.indexOf('id="' + id + '"') !== -1; }));
-  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css?v=2026122904"', 'src="/app.js?v=2026122904"', 'src="/logo.png?v=2026122904"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
+  check('Schools page uses schools subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://schools.schoolarhubug.com/"', 'href="/style.css?v=2026123001"', 'src="/app.js?v=2026123001"', 'src="/logo.png?v=2026123001"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/partnership.html"', 'href="https://schoolarhubug.com/careers.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   check('Schools page explains approved-only listings, sign-in codes and terms', ['Approved schools only', '8% developer fee', 'UGX 5,000 per term', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return schoolsText.indexOf(s) !== -1; }));
   const homeText = pageTexts['/index.html'];
   const loginText = pageTexts['/login.html'];
@@ -510,14 +510,14 @@ async function main() {
   const paymentsCsp = String(paymentsPageRes.headers.get('content-security-policy') || '');
   check('Payments page has no inline event handlers or inline scripts', !/\son(?:click|change|submit|input|keydown|keyup|load|error)\s*=/i.test(paymentsText) && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(paymentsText));
   check('Payments page keeps strict CSP and nosniff headers', /script-src\s+'self'/.test(paymentsCsp) && /script-src-attr\s+'none'/.test(paymentsCsp) && /frame-ancestors\s+'none'/.test(paymentsCsp) && String(paymentsPageRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff');
-  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css?v=2026122904"', 'src="/app.js?v=2026122904"', 'src="/logo.png?v=2026122904"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
+  check('Payments page uses payments subdomain canonical, origin-relative assets and absolute apex links', ['rel="canonical" href="https://payments.schoolarhubug.com/"', 'href="/style.css?v=2026123001"', 'src="/app.js?v=2026123001"', 'src="/logo.png?v=2026123001"', 'href="https://schools.schoolarhubug.com/"', 'href="https://partnership.schoolarhubug.com/"', 'href="https://schoolarhubug.com/index.html"', 'href="https://schoolarhubug.com/login.html"', 'href="https://schoolarhubug.com/support.html"', 'href="https://schoolarhubug.com/terms.html"', 'href="https://schoolarhubug.com/privacy.html"', 'href="https://schoolarhubug.com/data-protection.html"'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
   check('Payments page table of contents links to matching section anchors', ['deposits', 'subscription', 'withdrawals', 'fees'].every(function (id) { return paymentsText.indexOf('href="#' + id + '"') !== -1 && paymentsText.indexOf('id="' + id + '"') !== -1; }));
   check('Payments page explains the 8% developer fee, UGX 5,000 term subscription, deposits and withdrawals', ['8% developer fee', 'UGX 5,000 per parent per term', 'UGX 400', 'UGX 4,600', 'UGX 160', 'UGX 1,840', 'UGX 800', 'UGX 9,200', 'Student deposits', 'Withdrawal requests', 'NardoPay', 'schoolarhubug@gmail.com', 'not legal advice'].every(function (s) { return paymentsText.indexOf(s) !== -1; }));
 
   const signInMarkup = [loginText];
   check('Public home page and /login.html are separate pages with distinct markup', homeText !== loginText && homeText.indexOf('data-page="landing"') !== -1 && loginText.indexOf('data-page="login"') !== -1 && loginText.indexOf('id="loginForm"') !== -1 && loginText.indexOf('id="registerForm"') !== -1);
   check('Public home page explains Schoolar Hub UG importance and how every role gains', ['id="whyTitle"', 'Why Schoolar Hub UG matters', 'id="rolesTitle"', 'How everyone gains', '<h3>Students</h3>', '<h3>Parents</h3>', '<h3>Teachers</h3>', '<h3>School admins</h3>', '<h3>Finance admins</h3>', '<h3>Super admin</h3>', 'id="moneyTitle"', 'NardoPay is the only payment provider', 'id="schoolsTitle"'].every(function (s) { return homeText.indexOf(s) !== -1; }));
-  check('Public home page keeps all seven school photographs and loads the home stylesheet', [1, 2, 3, 4, 5, 6, 7].every(function (n) { return homeText.indexOf('images/schools/school-' + n + '.jpg') !== -1; }) && homeText.indexOf('href="home.css?v=2026122904"') !== -1);
+  check('Public home page keeps all seven school photographs and loads the home stylesheet', [1, 2, 3, 4, 5, 6, 7].every(function (n) { return homeText.indexOf('images/schools/school-' + n + '.jpg') !== -1; }) && homeText.indexOf('href="home.css?v=2026123001"') !== -1);
   check('Public home page links to sign in, partnership, careers, support, schools, payments and legal pages', ['href="login.html"', 'href="https://schools.schoolarhubug.com/"', 'href="https://payments.schoolarhubug.com/"', 'href="partnership.html"', 'href="careers.html"', 'href="support.html"', 'href="terms.html"', 'href="privacy.html"', 'href="data-protection.html"', 'schoolarhubug@gmail.com'].every(function (marker) { return homeText.indexOf(marker) !== -1; }));
   check('Public home page preloads its hero photograph and keeps strict CSP-compatible markup', ['rel="preload" as="image" href="images/schools/school-1.jpg"', 'fetchpriority="high"', 'rel="canonical" href="https://schoolarhubug.com/"', 'meta property="og:image" content="https://schoolarhubug.com/images/schools/school-1.jpg"', 'data-page="landing"'].every(function (marker) { return homeText.indexOf(marker) !== -1; }));
   check('Sign-in page contains only sign-in and registration UI, with no landing or careers marketing', signInMarkup.every(function (text) {
@@ -2846,7 +2846,7 @@ async function main() {
     JSON.stringify(receiptUuidSearchRow));
 
   /* ------------------------------------------------------------------ */
-  group('18. SMS deposit confirmation: reference + hashed 6-digit code, never auto-credits');
+  group('18. SMS deposit confirmation: reference + hashed 6-digit code, pending credits once, failed needs no SMS');
   /* ------------------------------------------------------------------ */
 
   const smsDepositTemplate = smsService.buildOtpMessage('deposit_confirmation', '654321', { reference: 'NP-TEST-REFERENCE' });
@@ -2888,22 +2888,33 @@ async function main() {
   const smsVerify = await req('POST', '/api/payments/deposit-confirmation/verify', { referenceId: smsRef, code: smsSecondCode }, tokens.PARENT);
   const smsWalletAfterVerify = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
   const smsAdminAfterVerify = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Correct SMS code confirms the deposit reference but does NOT credit the wallet',
+  check('Correct SMS code checks the pending deposit, credits the net once and marks it complete',
     ok(smsVerify) && smsVerify.data && smsVerify.data.confirmed === true && smsVerify.data.smsConfirmed === true &&
-    smsVerify.data.status === 'PENDING' && smsVerify.data.credited === false &&
-    Number(smsVerify.data.newBalance) === smsBalanceBefore &&
-    Number(smsWalletAfterVerify.data.play_balance) === smsBalanceBefore &&
-    Number(smsAdminAfterVerify.data.play_balance) === smsAdminBalanceBefore,
+    smsVerify.data.status === 'SUCCESSFUL' && smsVerify.data.credited === true && smsVerify.data.newlyCredited === true &&
+    Number(smsVerify.data.amount) === 300 && Number(smsVerify.data.fee) === 24 && Number(smsVerify.data.netAmount) === 276 &&
+    Number(smsVerify.data.newBalance) === smsBalanceBefore + 276 &&
+    Number(smsWalletAfterVerify.data.play_balance) === smsBalanceBefore + 276 &&
+    Number(smsAdminAfterVerify.data.play_balance) === smsAdminBalanceBefore + 24,
     'status ' + smsVerify.status + ' ' + JSON.stringify(smsVerify.data));
-  check('Verified SMS confirmation response carries reference, next step and no raw phone or hash',
-    smsVerify.data && smsVerify.data.referenceId === smsRef && /NardoPay/i.test(String(smsVerify.data.message || '')) &&
-    Boolean(smsVerify.data.nextStep) && !/256771000001/.test(JSON.stringify(smsVerify.data)) &&
-    !/[a-f0-9]{64}/i.test(JSON.stringify(smsVerify.data)));
+  check('Verified SMS confirmation response carries reference, receipt guidance and no raw phone or hash',
+    smsVerify.data && smsVerify.data.referenceId === smsRef && /credited/i.test(String(smsVerify.data.message || '')) &&
+    smsVerify.data.code === 'PAYMENT_CREDITED' && Boolean(smsVerify.data.nextStep) && Boolean(smsVerify.data.receiptPath) &&
+    !/256771000001/.test(JSON.stringify(smsVerify.data)) && !/[a-f0-9]{64}/i.test(JSON.stringify(smsVerify.data)));
+
+  const smsVerifyAgain = await req('POST', '/api/payments/deposit-confirmation/verify', { referenceId: smsRef, code: smsSecondCode }, tokens.PARENT);
+  const smsWalletAfterReplay = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Confirming the same SMS code again is idempotent and does not double-credit',
+    ok(smsVerifyAgain) && smsVerifyAgain.data && smsVerifyAgain.data.status === 'SUCCESSFUL' &&
+    smsVerifyAgain.data.credited === true && smsVerifyAgain.data.newlyCredited === false &&
+    Number(smsVerifyAgain.data.newBalance) === smsBalanceBefore + 276 &&
+    Number(smsWalletAfterReplay.data.play_balance) === smsBalanceBefore + 276,
+    'status ' + smsVerifyAgain.status + ' ' + JSON.stringify(smsVerifyAgain.data));
 
   const smsStatus = await req('POST', '/api/payments/status', { referenceId: smsRef }, tokens.PARENT);
-  check('Status exposes smsConfirmed while the payment is still PENDING and uncredited',
-    ok(smsStatus) && smsStatus.data && smsStatus.data.smsConfirmed === true && smsStatus.data.status === 'PENDING' &&
-    smsStatus.data.credited === false && smsStatus.data.smsConfirmation && smsStatus.data.smsConfirmation.confirmed === true &&
+  check('Status exposes smsConfirmed, SUCCESSFUL and credited after SMS confirmation',
+    ok(smsStatus) && smsStatus.data && smsStatus.data.smsConfirmed === true && smsStatus.data.status === 'SUCCESSFUL' &&
+    smsStatus.data.credited === true && smsStatus.data.canConfirm === false && smsStatus.data.smsConfirmation &&
+    smsStatus.data.smsConfirmation.confirmed === true &&
     !/[a-f0-9]{64}/i.test(JSON.stringify(smsStatus.data.smsConfirmation)),
     'status ' + smsStatus.status + ' ' + JSON.stringify(smsStatus.data));
 
@@ -2911,16 +2922,18 @@ async function main() {
   const smsParentRow = ok(smsParentDeposits) && smsParentDeposits.data && Array.isArray(smsParentDeposits.data.deposits)
     ? smsParentDeposits.data.deposits.find(function (r) { return r.referenceId === smsRef; })
     : null;
-  check('Deposit history marks the payer SMS-confirmed pending deposit as confirmable',
-    smsParentRow && smsParentRow.smsConfirmed === true && smsParentRow.canConfirm === true && smsParentRow.status === 'PENDING',
+  check('Deposit history shows the SMS-confirmed deposit as SUCCESSFUL and no longer confirmable',
+    smsParentRow && smsParentRow.smsConfirmed === true && smsParentRow.canConfirm === false &&
+    smsParentRow.status === 'SUCCESSFUL' && smsParentRow.credited === true,
     JSON.stringify(smsParentRow));
 
   const smsFinanceDeposits = await req('GET', '/api/payments/deposits', null, tokens.FINANCE);
   const smsFinanceRow = ok(smsFinanceDeposits) && smsFinanceDeposits.data && Array.isArray(smsFinanceDeposits.data.deposits)
     ? smsFinanceDeposits.data.deposits.find(function (r) { return r.referenceId === smsRef; })
     : null;
-  check('Finance deposit history sees the SMS-confirmed pending deposit as reconcilable',
-    smsFinanceRow && smsFinanceRow.smsConfirmed === true && smsFinanceRow.canReconcile === true && smsFinanceRow.canConfirm === false,
+  check('Finance deposit history sees the SMS-credited deposit as complete and not reconcilable',
+    smsFinanceRow && smsFinanceRow.smsConfirmed === true && smsFinanceRow.status === 'SUCCESSFUL' &&
+    smsFinanceRow.credited === true && smsFinanceRow.canReconcile === false && smsFinanceRow.canConfirm === false,
     JSON.stringify(smsFinanceRow));
 
   const smsReconcileDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 500, currency: 'UGX' }, tokens.PARENT);
@@ -2934,25 +2947,28 @@ async function main() {
     smsFinanceReconcileUnconfirmed.status === 403 && smsFinanceReconcileUnconfirmed.data && smsFinanceReconcileUnconfirmed.data.code === 'SMS_CONFIRMATION_REQUIRED',
     'status ' + smsFinanceReconcileUnconfirmed.status + ' ' + JSON.stringify(smsFinanceReconcileUnconfirmed.data));
   const smsWalletBeforeReconcile = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-  check('Unconfirmed reconciliation leaves the wallet unchanged', Number(smsWalletBeforeReconcile.data.play_balance) === smsBalanceBefore);
+  check('Unconfirmed reconciliation leaves the wallet unchanged', Number(smsWalletBeforeReconcile.data.play_balance) === smsBalanceBefore + 276);
 
   const smsReconcileVerify = await req('POST', '/api/payments/deposit-confirmation/verify', { referenceId: smsReconcileRef, code: smsReconcileCode }, tokens.PARENT);
-  check('Payer verifies the second deposit SMS code without crediting',
-    ok(smsReconcileVerify) && smsReconcileVerify.data && smsReconcileVerify.data.confirmed === true && smsReconcileVerify.data.credited === false && smsReconcileVerify.data.status === 'PENDING');
-  const smsFinanceReconcile = await req('POST', '/api/payments/deposit-confirmation/reconcile', { referenceId: smsReconcileRef, note: 'Verified NardoPay receipt in dashboard' }, tokens.FINANCE);
-  check('Finance reconciles an SMS-confirmed NardoPay deposit and credits net once (500 -> 460)',
-    ok(smsFinanceReconcile) && smsFinanceReconcile.data && smsFinanceReconcile.data.status === 'SUCCESSFUL' &&
-    smsFinanceReconcile.data.credited === true && smsFinanceReconcile.data.duplicate === false &&
-    smsFinanceReconcile.data.reconciledBySms === true && Number(smsFinanceReconcile.data.amount) === 500 &&
-    Number(smsFinanceReconcile.data.fee) === 40 && Number(smsFinanceReconcile.data.netAmount) === 460 &&
-    Number(smsFinanceReconcile.data.newBalance) === smsBalanceBefore + 460,
-    'status ' + smsFinanceReconcile.status + ' ' + JSON.stringify(smsFinanceReconcile.data));
+  check('Payer verifies the second deposit SMS code and credits net once (500 -> 460)',
+    ok(smsReconcileVerify) && smsReconcileVerify.data && smsReconcileVerify.data.confirmed === true &&
+    smsReconcileVerify.data.credited === true && smsReconcileVerify.data.newlyCredited === true &&
+    smsReconcileVerify.data.status === 'SUCCESSFUL' && Number(smsReconcileVerify.data.fee) === 40 &&
+    Number(smsReconcileVerify.data.netAmount) === 460 &&
+    Number(smsReconcileVerify.data.newBalance) === smsBalanceBefore + 276 + 460,
+    'status ' + smsReconcileVerify.status + ' ' + JSON.stringify(smsReconcileVerify.data));
   const smsWalletAfterReconcile = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
   const smsAdminAfterReconcile = await req('GET', '/api/wallet/' + encodeURIComponent(U.admin.id), null, tokens.ADMIN);
-  check('Reconciled deposit credits the student 460 net and the developer fee 40 exactly once',
-    Number(smsWalletAfterReconcile.data.play_balance) === smsBalanceBefore + 460 &&
-    Number(smsAdminAfterReconcile.data.play_balance) === smsAdminBalanceBefore + 40,
+  check('SMS-confirmed deposits credit the student net and the developer fee exactly once',
+    Number(smsWalletAfterReconcile.data.play_balance) === smsBalanceBefore + 276 + 460 &&
+    Number(smsAdminAfterReconcile.data.play_balance) === smsAdminBalanceBefore + 24 + 40,
     'student ' + Number(smsWalletAfterReconcile.data.play_balance) + ' admin ' + Number(smsAdminAfterReconcile.data.play_balance));
+  const smsFinanceReconcile = await req('POST', '/api/payments/deposit-confirmation/reconcile', { referenceId: smsReconcileRef, note: 'Already credited by SMS' }, tokens.FINANCE);
+  check('Finance reconciliation of an SMS-credited deposit reports it already credited without double-crediting',
+    ok(smsFinanceReconcile) && smsFinanceReconcile.data && smsFinanceReconcile.data.duplicate === true &&
+    smsFinanceReconcile.data.credited === false && smsFinanceReconcile.data.status === 'SUCCESSFUL' &&
+    Number(smsFinanceReconcile.data.newBalance) === smsBalanceBefore + 276 + 460,
+    'status ' + smsFinanceReconcile.status + ' ' + JSON.stringify(smsFinanceReconcile.data));
   const smsFinanceReconcileAgain = await req('POST', '/api/payments/deposit-confirmation/reconcile', { referenceId: smsReconcileRef }, tokens.FINANCE);
   check('Reconciling an already credited deposit is idempotent',
     ok(smsFinanceReconcileAgain) && smsFinanceReconcileAgain.data && smsFinanceReconcileAgain.data.duplicate === true && smsFinanceReconcileAgain.data.credited === false,
@@ -2964,15 +2980,48 @@ async function main() {
     customer_id: String(U.student.id),
     metadata: { deposit_reference: smsReconcileRef, user_id: U.student.id }
   }, NARDO_WEBHOOK_SECRET);
-  check('A later NardoPay webhook for an SMS-reconciled deposit does not double-credit',
+  check('A later NardoPay webhook for an SMS-credited deposit does not double-credit',
     ok(smsLateWebhook) && smsLateWebhook.data && smsLateWebhook.data.credited === false && smsLateWebhook.data.duplicate === true,
     JSON.stringify(smsLateWebhook.data));
   const smsWalletAfterLateWebhook = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
-  check('Reconciled deposit balance stays UGX 460 net after duplicate events', Number(smsWalletAfterLateWebhook.data.play_balance) === smsBalanceBefore + 460);
+  check('SMS-credited deposit balance stays UGX net after duplicate events', Number(smsWalletAfterLateWebhook.data.play_balance) === smsBalanceBefore + 276 + 460);
   const smsSendCredited = await req('POST', '/api/payments/deposit-confirmation/send', { referenceId: smsReconcileRef }, tokens.PARENT);
   check('SMS confirmation is not sent for an already credited deposit (409 PAYMENT_ALREADY_CREDITED)',
     smsSendCredited.status === 409 && smsSendCredited.data && smsSendCredited.data.code === 'PAYMENT_ALREADY_CREDITED',
     'status ' + smsSendCredited.status + ' ' + JSON.stringify(smsSendCredited.data));
+
+  const smsFailedDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 100, currency: 'UGX' }, tokens.PARENT);
+  const smsFailedRef = smsFailedDeposit.data && smsFailedDeposit.data.referenceId;
+  const smsFailedCode = String(smsFailedDeposit.data && smsFailedDeposit.data.smsConfirmation && smsFailedDeposit.data.smsConfirmation.code || '');
+  const smsFailedWebhook = await sendNardoWebhook('/api/payments/nardo-webhook', {
+    event: 'payment.failed', status: 'failed', amount: 100, currency: 'UGX', livemode: NARDO_LIVEMODE,
+    transaction_id: 'TXN-SMS-FAIL-' + smsFailedRef,
+    client_reference_id: smsFailedRef,
+    reference: 'nardo_' + smsFailedRef,
+    metadata: { deposit_reference: smsFailedRef, user_id: U.student.id }
+  }, NARDO_WEBHOOK_SECRET);
+  check('Signed failed webhook marks the SMS deposit FAILED before confirmation', ok(smsFailedWebhook) && smsFailedWebhook.data && smsFailedWebhook.data.status === 'FAILED' && smsFailedWebhook.data.credited === false, JSON.stringify(smsFailedWebhook.data));
+  const smsFailedVerify = await req('POST', '/api/payments/deposit-confirmation/verify', { referenceId: smsFailedRef, code: smsFailedCode }, tokens.PARENT);
+  check('Failed deposit needs no SMS confirmation and verify is rejected (409 PAYMENT_FAILED)',
+    smsFailedVerify.status === 409 && smsFailedVerify.data && smsFailedVerify.data.code === 'PAYMENT_FAILED' &&
+    smsFailedVerify.data.status === 'FAILED' && smsFailedVerify.data.confirmed === false &&
+    smsFailedVerify.data.credited === false && smsFailedVerify.data.smsConfirmed === false &&
+    /no SMS confirmation is needed/i.test(String(smsFailedVerify.data.message || '')),
+    'status ' + smsFailedVerify.status + ' ' + JSON.stringify(smsFailedVerify.data));
+  const smsFailedSend = await req('POST', '/api/payments/deposit-confirmation/send', { referenceId: smsFailedRef }, tokens.PARENT);
+  check('SMS confirmation code is not sent for a failed deposit (409 PAYMENT_FAILED)',
+    smsFailedSend.status === 409 && smsFailedSend.data && smsFailedSend.data.code === 'PAYMENT_FAILED',
+    'status ' + smsFailedSend.status + ' ' + JSON.stringify(smsFailedSend.data));
+  const smsFailedDeposits = await req('GET', '/api/payments/deposits', null, tokens.PARENT);
+  const smsFailedRow = ok(smsFailedDeposits) && smsFailedDeposits.data && Array.isArray(smsFailedDeposits.data.deposits)
+    ? smsFailedDeposits.data.deposits.find(function (r) { return r.referenceId === smsFailedRef; })
+    : null;
+  check('Failed deposit row is not confirmable in deposit history',
+    smsFailedRow && smsFailedRow.status === 'FAILED' && smsFailedRow.credited === false &&
+    smsFailedRow.canConfirm === false && smsFailedRow.smsConfirmed === false,
+    JSON.stringify(smsFailedRow));
+  const smsWalletAfterFailed = await req('GET', '/api/wallet/' + encodeURIComponent(U.student.id), null, tokens.STUDENT);
+  check('Failed SMS deposit leaves the wallet unchanged', Number(smsWalletAfterFailed.data.play_balance) === smsBalanceBefore + 276 + 460);
 
   const smsLockDeposit = await req('POST', '/api/payments/nardo-deposit', { userId: U.student.id, amount: 100, currency: 'UGX' }, tokens.PARENT);
   const smsLockRef = smsLockDeposit.data && smsLockDeposit.data.referenceId;

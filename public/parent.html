@@ -6,9 +6,9 @@
   <meta name="description" content="Parent portal - follow your children's wallets, review withdrawal requests with teacher payout phones, top up via NardoPay secure checkout, record manual payouts and chat with your child on Schoolar Hub UG.">
   <meta name="theme-color" content="#1f2a24">
   <title>Parent portal · Schoolar Hub UG</title>
-  <link rel="icon" type="image/png" href="logo.png?v=2026122904">
-  <link rel="apple-touch-icon" href="logo.png?v=2026122904">
-  <link rel="stylesheet" href="style.css?v=2026122904">
+  <link rel="icon" type="image/png" href="logo.png?v=2026123001">
+  <link rel="apple-touch-icon" href="logo.png?v=2026123001">
+  <link rel="stylesheet" href="style.css?v=2026123001">
 </head>
 <body data-page="parent" class="portal-body">
   <a class="skip-link" href="#mainContent">Skip to main content</a>
@@ -17,7 +17,7 @@
     <aside class="portal-sidebar" id="portalSidebar" aria-label="Parent portal navigation">
       <div class="sidebar-head">
         <a class="brand" href="parent.html" aria-label="Schoolar Hub UG parent portal">
-          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026122904" alt=""></span>
+          <span class="brand-mark brand-mark-logo" aria-hidden="true"><img src="logo.png?v=2026123001" alt=""></span>
           <span class="brand-text">
             <span class="brand-name">Schoolar Hub</span>
             <span class="brand-sub">Parent portal</span>
@@ -183,9 +183,8 @@
                 </div>
               </div>
               <div class="alert info mt-4">
-                Deposits credit your child's play balance with the net amount after an 8% developer fee. Choose <strong>NardoPay secure checkout</strong> (opens in a new tab). The wallet is credited only after NardoPay confirms payment with a verified webhook. When you start a deposit, an SMS with your deposit reference (NP-...) and a 6-digit confirmation code is sent to your registered phone; enter the code from the deposit list to confirm your payment details. SMS confirmation never credits the wallet by itself: your school finance admin can reconcile a pending deposit using the SMS confirmation if NardoPay approved it but the webhook was delayed. If NardoPay has already sent you a payment receipt (HTML, PDF, image or TXT), you can upload it here: we scan it for the payment reference (the NP-... reference shown in your deposit list, or the NardoPay Reference UUID on the receipt/dashboard), match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
+                Deposits credit your child's play balance with the net amount after an 8% developer fee. Choose <strong>NardoPay secure checkout</strong> (opens in a new tab). When you start a deposit, an SMS with your deposit reference (NP-...) and a 6-digit confirmation code is sent to your registered phone. Confirming the code checks the deposit status: a pending deposit is credited once and marked complete, an already credited deposit stays unchanged, and a failed deposit needs no SMS confirmation and is not credited. If NardoPay has already sent you a payment receipt (HTML, PDF, image or TXT), you can upload it here: we scan it for the payment reference (the NP-... reference shown in your deposit list, or the NardoPay Reference UUID on the receipt/dashboard), match it to your deposit and reject receipts that were already used or already credited. Returning from checkout without paying does not credit the wallet.
               </div>
-              <div id="parentDepositGuidance" class="alert warning mt-4" role="status" hidden></div>
             </section>
 
             <section class="card flush" id="parentDeposits" aria-labelledby="parentDepositsTitle" data-portal-page="parentDeposits">
@@ -197,6 +196,7 @@
                   </div>
                   <button type="button" class="btn outline sm" id="parentDepositsRefreshBtn">Refresh deposits</button>
                 </div>
+                <div id="parentDepositGuidance" class="alert warning mb-4" role="status" hidden></div>
               </div>
               <div class="table-wrap">
                 <table class="table">
@@ -344,6 +344,6 @@
   </div>
   <div id="toastRegion" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <script src="app.js?v=2026122904"></script>
+  <script src="app.js?v=2026123001"></script>
 </body>
 </html>
